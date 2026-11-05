@@ -4,6 +4,10 @@ All notable changes to Runrail Desktop will be documented here.
 
 ## [Unreleased]
 
+- The pull request review template reviews each new commit once, skips drafts
+  and very large pull requests, and the workflow's Runs tab lists what it left
+  alone and why.
+
 ## [0.4.1] - 2026-11-05
 
 - The Custom screen is no longer in the left rail, the Go menu, or on Cmd+9. It

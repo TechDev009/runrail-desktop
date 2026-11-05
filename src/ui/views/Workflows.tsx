@@ -1060,6 +1060,15 @@ function StepFields({
 // ---------------------------------------------------------------------------------------------
 // Runs
 
+const SKIP_WORDS = { draft: "a draft", "too-large": "too large to review", "rate-limited": "held back by the hourly limit" } as const
+
+/** The pull requests a PR trigger left alone, each with its reason, or nothing when it left none. */
+export function skippedNote(workflow: WorkflowInfo): string | undefined {
+  const skipped = workflow.watch?.skipped ?? []
+  if (skipped.length === 0) return undefined
+  return `Left alone: ${skipped.map((entry) => `#${String(entry.number)} (${SKIP_WORDS[entry.reason]})`).join(", ")}.`
+}
+
 function Runs({ projectId, workflow, runId, now }: { readonly projectId: string; readonly workflow: WorkflowInfo; readonly runId?: string | undefined; readonly now: number }) {
   const live = useWorkflows((state) => state.runs)
   const runs = useMemo(() => {
@@ -1075,10 +1084,19 @@ function Runs({ projectId, workflow, runId, now }: { readonly projectId: string;
   useEffect(() => {
     if (runId !== undefined) setSelected(runId)
   }, [runId])
-  if (runs.length === 0) return <p className="agents-note">No runs yet. Start one with Run once now.</p>
+  const skipped = skippedNote(workflow)
+  if (runs.length === 0) {
+    return (
+      <>
+        {skipped !== undefined && <p className="agents-note">{skipped}</p>}
+        <p className="agents-note">No runs yet. Start one with Run once now.</p>
+      </>
+    )
+  }
   const chosen = runs.find((run) => run.runId === selected) ?? runs[0]
   return (
     <div className="workflows-runs">
+      {skipped !== undefined && <p className="agents-note">{skipped}</p>}
       <ul className="workflows-run-list" aria-label="Runs">
         {runs.map((entry) => {
           const state = entry.live?.state ?? entry.record?.state ?? "failed"

@@ -17,7 +17,7 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
   {
     id: "review-prs",
     name: "Review new pull requests",
-    summary: "When a pull request is opened, an agent reads it in a worktree of its own and writes findings. It asks before running anything, and posts nothing.",
+    summary: "When a pull request is opened or gets a new commit, an agent reads it in a worktree of its own and writes findings, once per commit. It skips drafts and very large pull requests, asks before running anything, and posts nothing.",
   },
   {
     id: "model-relay",

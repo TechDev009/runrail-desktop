@@ -40,3 +40,10 @@ describe("workflow templates", () => {
     expect(draft.steps.every((step) => step.kind === "agent" && step.runsOn.model === "m")).toBe(true)
   })
 })
+
+test("a PR workflow lists the pull requests it left alone with their reasons", async () => {
+  const { skippedNote } = await import("../src/ui/views/Workflows")
+  const base = { watch: { skipped: [{ number: 7, reason: "draft", at: 1 }, { number: 9, reason: "too-large", at: 2 }] } }
+  expect(skippedNote(base as never)).toBe("Left alone: #7 (a draft), #9 (too large to review).")
+  expect(skippedNote({} as never)).toBeUndefined()
+})

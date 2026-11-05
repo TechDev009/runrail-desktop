@@ -1286,6 +1286,8 @@ const WorkflowRunRecordSchema = z.looseObject({
 })
 export type WorkflowRunRecord = z.infer<typeof WorkflowRunRecordSchema>
 
+const SkippedPullRequestSchema = z.looseObject({ number: z.number().int().positive(), reason: z.enum(["draft", "too-large", "rate-limited"]), at: z.number() })
+
 /** One workflow from `workflow.list`, with the store's fields beside it. */
 export const WorkflowSchema = z.looseObject({
   id: z.string().max(64),
@@ -1301,6 +1303,17 @@ export const WorkflowSchema = z.looseObject({
   createdAt: z.number(),
   updatedAt: z.number(),
   enabledAt: z.number().optional(),
+  /** The pull requests a PR trigger left alone, and why; one that does not read is left out. */
+  watch: z
+    .looseObject({
+      skipped: z
+        .array(z.unknown())
+        .max(10)
+        .catch([])
+        .transform((items) => parseList(SkippedPullRequestSchema, items, 10)),
+    })
+    .optional()
+    .catch(undefined),
   /** The runs that still read; one that does not is left out, not the workflow. */
   runs: z
     .array(z.unknown())
