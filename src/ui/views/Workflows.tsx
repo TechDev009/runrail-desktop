@@ -471,15 +471,15 @@ function runsOnLine(role: SetupRole): string {
 export function proposalReview(draft: Pick<WorkflowDraft, "trigger" | "where" | "steps">, setups: readonly SetupInfo[]): { readonly body: string; readonly danger: boolean } {
   const lines = [`Runs: ${describeTrigger(draft.trigger)}, ${draft.where === "worktree" ? "in a new worktree each run" : "in the project's checkout"}`]
   let danger = false
-  const access = (title: string, role: SetupRole | undefined): void => {
+  const access = (title: string, role: SetupRole | undefined, readOnly = false): void => {
     const level = role?.access ?? "ask"
-    if (level === "auto" || level === "full") danger = true
-    lines.push(role === undefined ? `${title}: a setup that is not here` : `${title}: ${runsOnLine(role)}, ${PERMISSION_LABELS[level]}`)
+    if (!readOnly && (level === "auto" || level === "full")) danger = true
+    lines.push(role === undefined ? `${title}: a setup that is not here` : `${title}: ${runsOnLine(role)}, ${readOnly ? "read only" : PERMISSION_LABELS[level]}`)
   }
   for (const step of draft.steps) {
     switch (step.kind) {
       case "agent":
-        access(step.title, step.runsOn)
+        access(step.title, step.runsOn, step.readOnly === true)
         break
       case "setup":
         access(step.title, setups.find((item) => item.id === step.setupId)?.roles.executor)
@@ -505,7 +505,7 @@ export function proposalReview(draft: Pick<WorkflowDraft, "trigger" | "where" | 
 function stepLine(step: WorkflowStep, setups: readonly SetupInfo[]): string {
   switch (step.kind) {
     case "agent":
-      return `${runsOnLine(step.runsOn)} · ${PERMISSION_LABELS[step.runsOn.access ?? "ask"]}${step.prompt.trim().length === 0 ? "" : ` · ${firstLine(step.prompt, 60)}`}`
+      return `${runsOnLine(step.runsOn)} · ${step.readOnly === true ? "Read only" : PERMISSION_LABELS[step.runsOn.access ?? "ask"]}${step.prompt.trim().length === 0 ? "" : ` · ${firstLine(step.prompt, 60)}`}`
     case "setup": {
       const setup = setups.find((item) => item.id === step.setupId)
       return setup === undefined
@@ -902,7 +902,14 @@ function StepFields({
               </Select>
             </div>
           </div>
-          {step.runsOn.access === "ask" && <p className="form-hint">Ask stops at each change for you in the step's thread.</p>}
+          <Toggle label="Read only" checked={step.readOnly === true} onChange={(on) => onChange({ ...step, readOnly: on ? true : undefined })} />
+          <p className="form-hint">
+            {step.readOnly === true
+              ? "The tool can read the code but cannot edit files or run commands, whatever its access says. Use it for text that comes from outside, such as a pull request."
+              : step.runsOn.access === "ask"
+                ? "Ask stops at each change for you in the step's thread."
+                : undefined}
+          </p>
         </>
       )
     case "setup":

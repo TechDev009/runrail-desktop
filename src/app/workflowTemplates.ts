@@ -17,7 +17,7 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
   {
     id: "review-prs",
     name: "Review new pull requests",
-    summary: "When a pull request is opened or gets a new commit, an agent reads it in a worktree of its own and writes findings, once per commit. It skips drafts and very large pull requests, asks before running anything, and posts nothing.",
+    summary: "When a pull request is opened or gets a new commit, an agent reads it in a worktree of its own and writes findings, once per commit. It skips drafts and very large pull requests, cannot edit files or run commands, and posts nothing.",
   },
   {
     id: "model-relay",
@@ -46,6 +46,7 @@ export function templateDraft(id: string | undefined, runsOn: SetupRole, git: bo
           kind: "agent",
           title: "Review the pull request",
           runsOn: { ...runsOn, access: "ask" },
+          readOnly: true,
           prompt: [
             "Review the pull request {pr}.",
             UNTRUSTED,
@@ -86,6 +87,7 @@ export function templateDraft(id: string | undefined, runsOn: SetupRole, git: bo
           kind: "agent",
           title: "Review",
           runsOn: { ...runsOn, access: "ask" },
+          readOnly: true,
           prompt: ["Review the changes made in this worktree against PLAN-RELAY.md. Do not edit anything.", FINDINGS_FORMAT].join("\n\n"),
         },
       ],

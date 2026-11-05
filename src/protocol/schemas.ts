@@ -1261,7 +1261,7 @@ export type WorkflowTrigger = z.infer<typeof TriggerSchema>
 
 const StepBase = { id: z.string().max(64), title: z.string().max(80) }
 const WorkflowStepSchema = z.union([
-  z.looseObject({ ...StepBase, kind: z.literal("agent"), prompt: z.string().max(16_000), runsOn: SetupRoleSchema }),
+  z.looseObject({ ...StepBase, kind: z.literal("agent"), prompt: z.string().max(16_000), runsOn: SetupRoleSchema, readOnly: z.boolean().optional().catch(undefined) }),
   z.looseObject({ ...StepBase, kind: z.literal("setup"), setupId: z.string().max(64), task: z.string().max(16_000) }),
   z.looseObject({ ...StepBase, kind: z.literal("check"), command: z.string().max(4_000), repeat: z.number().int().min(1).max(10), timeoutMinutes: z.number().int().min(1).max(120), retry: z.looseObject({ step: z.string().max(64), times: z.number().int().min(1).max(5) }).optional() }),
   z.looseObject({ ...StepBase, kind: z.literal("decision"), question: z.string().max(300), stopWhen: z.enum(["yes", "no"]) }),

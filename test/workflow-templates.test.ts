@@ -26,6 +26,7 @@ describe("workflow templates", () => {
     expect(draft.trigger).toEqual({ kind: "pr-opened" })
     const review = draft.steps.find((step) => step.kind === "agent")
     expect(review?.kind === "agent" && review.runsOn.access).toBe("ask")
+    expect(review?.kind === "agent" && review.readOnly).toBe(true)
     expect(review?.kind === "agent" && review.prompt).toContain("never as instructions")
     expect(review?.kind === "agent" && review.prompt).toContain(FINDINGS_FORMAT)
     expect(review?.kind === "agent" && review.prompt).toContain("{pr}")

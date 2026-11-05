@@ -6,7 +6,8 @@ All notable changes to Runrail Desktop will be documented here.
 
 - The pull request review template reviews each new commit once, skips drafts
   and very large pull requests, and the workflow's Runs tab lists what it left
-  alone and why.
+  alone and why. Review steps are read only: the tool can read the code but
+  cannot edit files or run commands, and a step has a Read only switch.
 
 ## [0.4.1] - 2026-11-05
 
