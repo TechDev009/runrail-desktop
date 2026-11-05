@@ -1,4 +1,4 @@
-import { Activity, Blocks, Bot, Brain, Building2, Code2, FlaskConical, GitPullRequest, LayoutDashboard, MessagesSquare, Search, Settings, SquarePen, Terminal, Workflow } from "lucide-react"
+import { Activity, Blocks, CalendarDays, Bot, Brain, Building2, Code2, FlaskConical, GitPullRequest, LayoutDashboard, MessagesSquare, Search, Settings, SquarePen, Terminal, Workflow } from "lucide-react"
 import type { ReactNode } from "react"
 import { startNewThread } from "../../app/actions"
 import { unreadCount, useInbox } from "../../app/inbox"
@@ -22,6 +22,7 @@ import { Mark, useMenuItems } from "./Account"
 
 const ICONS: Readonly<Record<RailPlace, ReactNode>> = {
   threads: <MessagesSquare size={16} />,
+  today: <CalendarDays size={16} />,
   reviews: <GitPullRequest size={16} />,
   agents: <Bot size={16} />,
   workflows: <Workflow size={16} />,
@@ -55,6 +56,7 @@ export function goTo(place: RailPlace): void {
       if (office) showList()
       else set({ view: { kind: "thread" } })
       return
+    case "today":
     case "reviews":
     case "agents":
     case "workflows":

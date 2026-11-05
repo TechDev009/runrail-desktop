@@ -41,6 +41,7 @@ const VIEW: readonly Entry[] = [
   { id: "palette", text: "Command Palette…" },
   "separator",
   { id: "go-threads", text: "Threads" },
+  { id: "go-today", text: "Today" },
   { id: "go-reviews", text: "Reviews" },
   { id: "go-agents", text: "Agents" },
   { id: "go-workflows", text: "Workflows" },

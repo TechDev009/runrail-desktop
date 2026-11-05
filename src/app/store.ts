@@ -116,6 +116,8 @@ export type View =
   | { readonly kind: "evals"; readonly runId?: string }
   | { readonly kind: "memory" }
   | { readonly kind: "usage" }
+  /** A day's threads; `day` is a local "YYYY-MM-DD", today when absent. */
+  | { readonly kind: "today"; readonly day?: string }
   /** Workflows: a project's, one workflow, one of its runs. */
   | { readonly kind: "workflows"; readonly projectId?: string; readonly workflowId?: string; readonly runId?: string }
   /** Integrations: connectors, MCP servers, who may use what, plugins and skills. */

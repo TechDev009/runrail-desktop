@@ -36,6 +36,7 @@ const ReviewsView = lazy(() => import("../views/Reviews").then((module) => ({ de
 const AgentsView = lazy(() => import("../views/Agents").then((module) => ({ default: module.AgentsView })))
 const EvalsView = lazy(() => import("../views/Evals").then((module) => ({ default: module.EvalsView })))
 const MemoryView = lazy(() => import("../views/Memory").then((module) => ({ default: module.MemoryView })))
+const TodayView = lazy(() => import("../views/Today").then((module) => ({ default: module.TodayView })))
 const UsageView = lazy(() => import("../views/Usage").then((module) => ({ default: module.UsageView })))
 const WorkflowsView = lazy(() => import("../views/Workflows").then((module) => ({ default: module.WorkflowsView })))
 const CompareView = lazy(() => import("../views/Compare").then((module) => ({ default: module.CompareView })))
@@ -114,6 +115,8 @@ export function App() {
       <EvalsView runId={view.runId} />
     ) : view.kind === "memory" ? (
       <MemoryView />
+    ) : view.kind === "today" ? (
+      <TodayView day={view.day} />
     ) : view.kind === "usage" ? (
       <UsageView />
     ) : view.kind === "workflows" ? (
@@ -195,6 +198,7 @@ function useWindowTitle(): void {
     if (state.view.kind === "workflows") return "Workflows"
     if (state.view.kind === "evals") return "Evals"
     if (state.view.kind === "memory") return "Memory"
+    if (state.view.kind === "today") return "Today"
     if (state.view.kind === "usage") return "Usage"
     if (state.view.kind === "custom-screen") return state.customScreen.name
     if (state.view.kind === "integrations") return "Integrations"
@@ -350,6 +354,9 @@ function run(id: ShortcutId): void {
       return
     case "go-memory":
       goTo("memory")
+      return
+    case "go-today":
+      goTo("today")
       return
     case "go-usage":
       goTo("usage")
