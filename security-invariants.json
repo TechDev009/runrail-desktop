@@ -1,0 +1,32 @@
+[
+  {
+    "id": "screen-permission",
+    "file": "test/thread-indicators.test.tsx",
+    "test": "custom screens create a thread with exactly the permission shown at confirmation"
+  },
+  {
+    "id": "approval-text",
+    "file": "test/approval-detail.test.ts",
+    "test": "an approval writes out characters that hide or reorder text"
+  },
+  {
+    "id": "approval-preview",
+    "file": "test/proposed-plan.test.tsx",
+    "test": "an approval shows the end of a long write and exposes hidden direction controls"
+  },
+  {
+    "id": "risk-default",
+    "file": "test/timeline-rows.test.ts",
+    "test": "approval badges reserve low risk for known reads and catch pushes without a tool row"
+  },
+  {
+    "id": "phone-boundary",
+    "file": "test/phone.test.ts",
+    "test": "is refused for a thread that is gone and for anything else"
+  },
+  {
+    "id": "webhook-signature",
+    "file": "services/github-relay/test/relay.test.ts",
+    "test": "accepts only an exact HMAC-SHA256 signature"
+  }
+]

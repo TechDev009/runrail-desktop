@@ -595,10 +595,10 @@ export class FakeConnections {
       ready: this.claudeSdkReady,
       source: this.claudeSdkReady ? "downloaded" : "installable",
       package: "@anthropic-ai/claude-agent-sdk",
-      version: "0.3.288",
+      version: "0.3.347",
       npmUrl: "https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk",
       termsUrl: "https://code.claude.com/docs/en/legal-and-compliance",
-      installCommand: "bun add -g @anthropic-ai/claude-agent-sdk@^0.3.288",
+      installCommand: "bun add -g @anthropic-ai/claude-agent-sdk@^0.3.347",
     }
   }
 

@@ -5,6 +5,7 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  merge_group:
   workflow_dispatch:
     inputs:
       engine-ref:
@@ -19,15 +20,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  security:
+    # Keep the local syntax accepted by the pinned actionlint version.
+    uses: ./.github/workflows/security.yml # zizmor: ignore[self-repository]
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+
   check:
     name: Typecheck and test
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.2"
+          no-cache: true
 
       - name: Check the tag matches the app version and the changelog
         if: startsWith(github.ref, 'refs/tags/v')
@@ -70,6 +83,7 @@ jobs:
 
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
+      - run: bun run check:security
       - run: bun test
 
   # Builds never get the updater key or the Apple credentials: Vite plugins, Cargo build scripts, and
@@ -103,24 +117,27 @@ jobs:
             bundles: nsis,msi
             artifact: windows-x64
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
     env:
       # The updater is compiled in when the repository has its public key (docs/RELEASE.md), never on
       # pull requests. Clients read the feed from the latest published release.
-      RUNRAIL_UPDATER_PUBKEY: ${{ github.event_name != 'pull_request' && vars.RUNRAIL_UPDATER_PUBKEY || '' }}
+      RUNRAIL_UPDATER_PUBKEY: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' && vars.RUNRAIL_UPDATER_PUBKEY || '' }}
       RUNRAIL_UPDATE_URL: ${{ vars.RUNRAIL_UPDATE_URL || format('https://github.com/{0}/releases/latest/download/latest.json', github.repository) }}
       RUNRAIL_GITHUB_RELAY_URL: ${{ vars.RUNRAIL_GITHUB_RELAY_URL || '' }}
       RUNRAIL_GITHUB_APP_SLUG: ${{ vars.RUNRAIL_GITHUB_APP_SLUG || '' }}
     steps:
       # Side by side, so the sidecar script finds the engine at ../runrail.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           path: runrail-desktop
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           repository: TechDev009/runrail
           # A tag builds against the engine's tag of the same name.
           ref: ${{ inputs.engine-ref || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || 'main' }}
@@ -129,13 +146,16 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.2"
+          no-cache: true
 
-      # Pinned by commit, so the toolchain is named here rather than by the ref.
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: stable
+      - name: Set up stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
 
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - if: github.event_name == 'pull_request'
+        # Only PR builds use a cache. Tags and signing jobs never restore it.
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2  # zizmor: ignore[cache-poisoning]
         with:
           workspaces: runrail-desktop/src-tauri -> target
 
@@ -159,7 +179,7 @@ jobs:
       - name: Rust tests
         if: matrix.rust-tests
         working-directory: runrail-desktop/src-tauri
-        run: cargo test --lib
+        run: cargo test --locked --lib
 
       # The public key is compiled in here, but with createUpdaterArtifacts on, tauri build would sign
       # the bundles and so need the private key. The sign job signs them instead.
@@ -172,11 +192,13 @@ jobs:
 
       - name: Build the app
         if: runner.os != 'macOS'
+        env:
+          BUNDLES: ${{ matrix.bundles }}
         working-directory: runrail-desktop
         run: |
           updater=()
           [ -n "$RUNRAIL_UPDATER_PUBKEY" ] && updater=(--features updater --config src-tauri/tauri.release.conf.json --config src-tauri/tauri.unsigned.conf.json)
-          bun run tauri build --bundles ${{ matrix.bundles }} "${updater[@]}"
+          bun run tauri build --bundles "$BUNDLES" "${updater[@]}"
 
       # Unsigned: the sign job signs and notarizes it and makes the DMG. A tarball keeps the bundle's
       # symlinks and executable bits, which upload-artifact drops.
@@ -226,9 +248,10 @@ jobs:
   # release environment, which can require a reviewer's approval and allow only v* tags.
   sign:
     name: Sign
-    needs: build
+    needs: [build, security]
     if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-latest
+    timeout-minutes: 30
     environment: release
     defaults:
       run:
@@ -238,10 +261,10 @@ jobs:
       UPDATER: ${{ vars.RUNRAIL_UPDATER_PUBKEY != '' }}
     steps:
       # Entitlements come from the tag, not the build, so a build cannot sign itself more of them.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: runrail-desktop
           persist-credentials: false
+          path: runrail-desktop
           sparse-checkout: |
             bun.lock
             src-tauri/tauri.conf.json
@@ -255,7 +278,7 @@ jobs:
           path: artifacts
 
       # Only the CLI is installed, without install scripts, and only if npm served the files bun.lock pins.
-      - name: Install the Tauri CLI
+      - name: Install the Tauri CLI # zizmor: ignore[adhoc-packages]
         if: env.UPDATER == 'true'
         run: |
           cli="$(grep -o '"@tauri-apps/cli@[0-9][^"]*"' runrail-desktop/bun.lock | head -n 1 | tr -d '"')"
@@ -450,11 +473,13 @@ jobs:
     needs: sign
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           path: runrail-desktop
           sparse-checkout: |
             scripts/release.ts
@@ -464,6 +489,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.2"
+          no-cache: true
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:

@@ -774,3 +774,35 @@ environment and are read only by the Tauri CLI (see
 - [ ] Control protocol compatibility is checked before mutating actions enable.
 - [ ] Clean-machine packaging tests pass without depending on a developer's
       checkout or shell environment.
+
+## Security checks
+
+Run `bun install --frozen-lockfile` and `bun run check:security` with Bun and
+Python 3 installed. The command runs the suites in `security-invariants.json`
+and checks their JUnit results. Each named regression must run, pass and make
+at least one assertion. When a boundary changes, update the regression and
+its entry together. Run `bun run typecheck` and `bun test` for the wider suite.
+
+Pull requests, merge groups, main and version tags run the security workflow.
+It also runs weekly. Actionlint checks workflow syntax, zizmor audits actions
+and permissions, and Gitleaks scans the current checkout with redacted output.
+A finding needs investigation. Revoke exposed credentials before cleaning up
+the source. Avoid exceptions covering whole test directories.
+
+Use full commit hashes for external actions and disable checkout credential
+persistence. Dependabot groups monthly version updates with a 14-day cooldown.
+Review new permissions and lockfile changes before merging. CodeQL uses
+security-extended queries. OpenSSF Scorecard sends results to GitHub code
+scanning with public score publication disabled. Review those alerts separately
+from the checks that block release jobs.
+
+The security workflow must pass before signing. OSV checks the Bun lockfile
+for advisories. For Rust, run `python3 scripts/check-rust-advisories.py`
+with OSV Scanner 2.7.1 on PATH. The check compares each Cargo package, exact
+version and advisory ID with `rust-advisories.json`. New findings and stale
+entries fail. Remove resolved entries in the patch that fixes them.
+
+The Rust baseline tracks three maintenance notices for the standalone
+`zbus_names`, `zvariant` and `zvariant_derive` crates used by zbus 5. Check
+the Linux dependency tree before migrating to zbus 6. Other desktop
+dependencies can still pull in zbus 5 even after a direct upgrade.

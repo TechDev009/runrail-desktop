@@ -167,8 +167,7 @@ fn build_tray(app: &AppHandle) -> Option<Tray> {
     let _ = menu.append(&open);
     let _ = menu.append(&quit);
     let icon = TrayIconBuilder::with_id("runrail")
-        .icon(Image::from_bytes(TRAY_ICON).ok()?)
-        .icon_as_template(true)
+        .icon_templated(Image::from_bytes(TRAY_ICON).ok()?)
         .tooltip("Runrail")
         .menu(&menu)
         .show_menu_on_left_click(true)

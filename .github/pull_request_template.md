@@ -9,6 +9,7 @@
 ## Verification
 
 - [ ] `bun run typecheck`
+- [ ] `bun run check:security`
 - [ ] `bun test`
 - [ ] `cargo test --manifest-path src-tauri/Cargo.toml`, if `src-tauri` changed
 - [ ] `bun run e2e:native`, if a user flow changed

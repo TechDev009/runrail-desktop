@@ -1,0 +1,11 @@
+{
+  "pkg:cargo/zbus_names@4.3.5": [
+    "RUSTSEC-2026-0371"
+  ],
+  "pkg:cargo/zvariant@5.15.1": [
+    "RUSTSEC-2026-0370"
+  ],
+  "pkg:cargo/zvariant_derive@5.15.1": [
+    "RUSTSEC-2026-0372"
+  ]
+}

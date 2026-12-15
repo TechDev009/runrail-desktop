@@ -48,7 +48,7 @@ const PACKAGE = tar(
 
 function served(archive: Uint8Array<ArrayBuffer>): { readonly pin: AgentSdkPin; readonly tgz: Uint8Array<ArrayBuffer> } {
   const tgz = Bun.gzipSync(archive)
-  return { pin: { version: "0.3.288", integrity: `sha512-${new Bun.CryptoHasher("sha512").update(tgz).digest("base64")}` }, tgz }
+  return { pin: { version: "0.3.347", integrity: `sha512-${new Bun.CryptoHasher("sha512").update(tgz).digest("base64")}` }, tgz }
 }
 
 function registry(tgz: Uint8Array<ArrayBuffer>, status = 200): { readonly fetch: (url: string) => Promise<Response>; readonly urls: string[] } {
@@ -69,14 +69,14 @@ test("loading never downloads; the SDK comes from npm once, when the installer i
   const load = agentSdkLoader(pin, folder)
   const installer = agentSdkInstaller(pin, folder, npm.fetch)
   expect(await load()).toBeUndefined()
-  expect([installer.version, installer.installed(), npm.urls]).toEqual(["0.3.288", false, []])
+  expect([installer.version, installer.installed(), npm.urls]).toEqual(["0.3.347", false, []])
   await installer.install()
-  expect(npm.urls).toEqual(["https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk/-/claude-agent-sdk-0.3.288.tgz"])
+  expect(npm.urls).toEqual(["https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk/-/claude-agent-sdk-0.3.347.tgz"])
   expect(installer.installed()).toBe(true)
   const sdk = (await load()) as { query: () => string }
   expect(sdk.query()).toBe("from npm")
   expect(npm.urls).toHaveLength(1)
-  expect(await readdir(folder)).toEqual(["0.3.288"])
+  expect(await readdir(folder)).toEqual(["0.3.347"])
 })
 
 test("files changed on disk after the download are never loaded; installing again puts the download back", async () => {
@@ -126,7 +126,7 @@ test("files changed on disk after the download are never loaded; installing agai
   expect(installer.installed()).toBe(false)
   await installer.install()
   await works()
-  expect(await readdir(folder)).toEqual(["0.3.288"])
+  expect(await readdir(folder)).toEqual(["0.3.347"])
 })
 
 test("a package with a file where the download is kept is refused", async () => {
@@ -151,8 +151,8 @@ test("engines that install at once end with one copy", async () => {
   const folder = await scratch()
   const { pin, tgz } = served(PACKAGE)
   await Promise.all([1, 2, 3].map(() => installAgentSdk(pin, join(folder, pin.version), registry(tgz).fetch)))
-  expect(await readdir(folder)).toEqual(["0.3.288"])
-  expect(existsSync(join(folder, "0.3.288", "sdk.mjs"))).toBe(true)
+  expect(await readdir(folder)).toEqual(["0.3.347"])
+  expect(existsSync(join(folder, "0.3.347", "sdk.mjs"))).toBe(true)
 })
 
 test("the tarball reader takes plain files under package/ and refuses links and escapes", () => {

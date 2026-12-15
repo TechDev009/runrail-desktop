@@ -23,10 +23,10 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 # `unstable` adds child webviews (browser previews). Pinned exactly: the unstable API may change
 # in any release.
-tauri = { version = "=2.12.0", features = ["macos-private-api", "unstable", "tray-icon", "image-png"] }
+tauri = { version = "=2.13.1", features = ["macos-private-api", "unstable", "tray-icon", "image-png"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
-tauri-plugin-updater = { version = "2", optional = true }
+tauri-plugin-updater = { version = "2.14.1", optional = true }
 serde = { version = "1", features = ["derive"] }
 # `raw_value` passes engine event frames to the page without re-encoding them.
 serde_json = { version = "1", features = ["raw_value"] }
@@ -35,9 +35,9 @@ zeroize = "1"
 # Reads Codex's config.toml for the import from other tools. Already in the dependency tree.
 toml = "1"
 # Checks a downloaded Whisper model against its pinned SHA-256. Already in the dependency tree.
-sha2 = "0.10"
+sha2 = "0.11"
 # Encodes a browser preview's screenshot for the engine. Already in the dependency tree.
-base64 = "0.22"
+base64 = "0.23"
 # Seals a project's saved browser sign-ins (AES-256-GCM). Already in the dependency tree.
 ring = "0.17"
 # Bounded HTTPS calls to the configured GitHub event relay.
@@ -68,16 +68,16 @@ ashpd = { version = "0.13.13", default-features = false, features = ["async-io",
 futures-util = "0.3"
 futures-lite = "2"
 # Browser previews: the GTK layer they sit in and WebKitGTK's snapshot of a page. Tauri's own.
-gtk = "0.18"
-webkit2gtk = { version = "2.0", features = ["v2_40"] }
+gtk = "0.19"
+webkit2gtk = { version = "3", features = ["v2_40"] }
 # Computer use on X11: windows, captures, and input (XTest), and each window's process (XRes).
-# The same x11rb the global shortcuts use.
-x11rb = { version = "0.13", features = ["xtest", "res"] }
+x11rb = { version = "0.14", features = ["xtest", "res"] }
 # Keep awake: logind's idle and sleep inhibitors.
 keepawake = "0.6.1"
 # System notifications with a click that opens the thread; tauri-plugin-notification reports no
 # click on desktop.
-notify-rust = "4.18.2"
+# 4.19 pulls in zbus 6 alongside the existing zbus 5 stack.
+notify-rust = "~4.18.2"
 # A second launch reopens the window, for desktops without a tray.
 tauri-plugin-single-instance = "2.5.2"
 # Asks the session bus whether a Secret Service runs. Already in the dependency tree.
