@@ -1,8 +1,23 @@
 import { beforeEach, describe, expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
+import { attachPastes } from "../src/app/paste"
 import { highlightedThread } from "../src/app/sidebar"
 import { get, openThread, selectThread, set, type QueuedPrompt } from "../src/app/store"
 import { QueueCard } from "../src/ui/thread/Composer"
+import { UserRow } from "../src/ui/thread/rows"
+
+test("a pasted file stays compact in the queue and the sent message", () => {
+  const text = attachPastes("", [{ id: 1, text: "file contents\n".repeat(500) }])
+  const queue = renderToStaticMarkup(<QueueCard threadId="t" queue={[queued("q", text)]} paused={false} canSteer={false} steerKey="enter" onEdit={() => undefined} />)
+  const sent = renderToStaticMarkup(<UserRow threadId="t" item={{ kind: "user", key: "u", text, attachments: 0, state: "sent", at: 1 }} />)
+  for (const html of [queue, sent]) {
+    expect(html).toContain("paste-1.txt")
+    expect(html).not.toContain("file contents")
+    expect(html).not.toContain("[Attached file:")
+  }
+  expect(sent).toContain("Preview paste-1.txt")
+  expect(sent).not.toContain("Remove paste-1.txt")
+})
 
 function queued(id: string, text: string, attachments = 0): QueuedPrompt {
   return { id, text, attachments: Array.from({ length: attachments }, (_, index) => ({ id: `${id}-a${String(index)}`, name: "shot.png", mime: "image/png", size: 1 })) } as unknown as QueuedPrompt

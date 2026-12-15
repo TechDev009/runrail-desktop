@@ -304,7 +304,7 @@ export interface Prefs {
   readonly codeFont: CodeFont
   /** Where a file named in an answer opens: Runrail's Files pane, or the person's editor. */
   readonly fileLinks: "app" | "editor"
-  /** A paste longer than this many characters becomes one line in the composer; 0 never folds. */
+  /** A paste longer than this many characters appears as a text attachment. Zero keeps all pastes inline. */
   readonly pasteThreshold: PasteThreshold
   /** The login shell new terminals run; unset means the person's own shell. */
   readonly terminalShell?: string

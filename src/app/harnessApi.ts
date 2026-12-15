@@ -419,13 +419,14 @@ export async function dispatchCustomScreenRequest(method: string, value: unknown
     case "v1.threads.create": {
       const input: NewThreadInput = NewThreadSchema.parse(args)
       if (projectById(input.projectId) === undefined) throw new Error("Project was not found")
-      if (input.permission === "auto-edit" || input.permission === "auto" || input.permission === "full") {
+      const effectivePermission = input.permission ?? get().prefs.defaultPermission
+      if (effectivePermission === "auto-edit" || effectivePermission === "auto" || effectivePermission === "full") {
         return requireConfirmation({
-          title: `Create thread with ${input.permission} access?`,
-          body: `This custom screen wants to create a thread with ${input.permission} permissions.`,
+          title: `Create thread with ${effectivePermission} access?`,
+          body: `This custom screen wants to create a thread with ${effectivePermission} permissions.`,
           confirm: "Create thread",
           danger: true,
-          run: async () => createThread(input),
+          run: async () => createThread({ ...input, permission: effectivePermission }),
         })
       }
       const thread = createThread(input)

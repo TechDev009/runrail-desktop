@@ -37,8 +37,9 @@ import { setStartDefault } from "../../app/connectionSettings"
 import { isRunning, stopAllBackground, useBackground } from "../../app/background"
 import { openPanel, openPanelHere } from "../../app/panels"
 import { readProjectGit } from "../../app/projectGit"
-import { createThread, draftSelection, get, paneFocused, patchRuntime, set, setPrefs, sitsOnDefault, toast, useApp, type Attachment, type QueuedPrompt } from "../../app/store"
-import { expandPastes, nextPasteId, pastePlaceholder, shouldFold, type PastedBlock } from "../../app/paste"
+import { createThread, draftFromPrompt, draftSelection, get, paneFocused, patchRuntime, set, setPrefs, sitsOnDefault, toast, useApp, type Attachment, type QueuedPrompt } from "../../app/store"
+import { PasteAttachment } from "./PasteAttachment"
+import { attachPastes, nextPasteId, promptLabel, shouldFold, type PastedBlock } from "../../app/paste"
 import { continueInNewThread, createWorktreeThread, shareOffered, threadHasHistory } from "../../app/workflows"
 import { issueAsk, issueMessage, readIssue } from "../../app/issues"
 import { HEAD_START, type WorktreeStart } from "../../app/worktreeStart"
@@ -146,13 +147,13 @@ export function QueueCard({ threadId, queue, paused, attaching = false, canSteer
           <button
             type="button"
             className="queue-text"
-            title={`${item.text.slice(0, 500)}\n\nClick to edit`}
+            title={`${promptLabel(item.text).slice(0, 500)}\n\nClick to edit`}
             onClick={() => {
               const taken = editQueued(threadId, item.id)
               if (taken !== undefined) onEdit(taken)
             }}
           >
-            {firstLine(item.text, 200) || `${String(item.attachments.length)} attachment(s)`}
+            {firstLine(promptLabel(item.text), 200) || `${String(item.attachments.length)} attachment(s)`}
           </button>
           {item.attachments.length > 0 && <span className="queue-attach">+{item.attachments.length}</span>}
           {canSteer && (
@@ -280,7 +281,7 @@ function Strips({ threadId }: { readonly threadId: string }) {
       <div key="goal" className="strip is-goal">
         <Target size={13} />
         <span className="strip-text">
-          Goal · attempt {runtime.goal.iteration} of {runtime.goal.max} · <span className="muted">{firstLine(runtime.goal.objective, 80)}</span>
+          Goal · attempt {runtime.goal.iteration} of {runtime.goal.max} · <span className="muted">{firstLine(promptLabel(runtime.goal.objective), 80)}</span>
         </span>
         <Button size="sm" variant="ghost" onClick={() => stopGoal(threadId)}>
           Stop goal
@@ -727,7 +728,11 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
 
   /** `fromStore` reads the draft as stored, for dictation that wrote it since this render. */
   const submit = async (intent: "send" | "steer", fromStore = false): Promise<void> => {
-    const value = expandPastes(fromStore ? (get().drafts[draftKey] ?? "") : text, pastes).trim()
+    const value = attachPastes((fromStore ? (get().drafts[draftKey] ?? "") : text).trim(), pastes)
+    if (value.length > 256 * 1024) {
+      toast("error", "This message and its attachments exceed 262,144 characters. Shorten it or send the files separately.")
+      return
+    }
     // A thread started from an issue needs no words of its own: the issue is the task.
     const issueStart = threadId === undefined && config.worktree && config.start.kind === "issue" ? config.start : undefined
     if ((value.length === 0 && attachments.length === 0 && pageComments.length === 0 && issueStart === undefined) || uploading > 0 || creating) return
@@ -744,6 +749,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
         return
       }
       setText("")
+      clearPastes()
       setTokens([])
       // A new thread's Local checkout choice holds for the run; from a thread it gets its own worktree.
       void runSetupOn(project, setupToken, value, threadId === undefined && !config.worktree)
@@ -791,7 +797,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
           mode: config.mode,
           permission: config.permission,
         }
-        const created = config.worktree && project.git ? await createWorktreeThread(input, config.start, { firstMessage: value }) : createThread(input)
+        const created = config.worktree && project.git ? await createWorktreeThread(input, config.start, { firstMessage: promptLabel(value) }) : createThread(input)
         if (config.backend === "native" && config.model !== undefined && config.connectionId !== undefined) remember(config.model, config.connectionId)
         let moved = outgoing
         // Images were written to the project root; a worktree thread needs them in its own tree.
@@ -881,7 +887,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
     if (event.key === "Enter" && !event.shiftKey) {
       const mod = event.metaKey || event.ctrlKey
       // Nothing to send: leave the key to a pending approval.
-      if (mod && text.trim().length === 0 && attachments.length === 0) return
+      if (mod && text.trim().length === 0 && pastes.length === 0 && attachments.length === 0) return
       // Settings can make the send key steer and the other key queue.
       const other = sendKey === "enter" ? mod : event.altKey
       if (sendKey === "enter" || mod) {
@@ -890,7 +896,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
       }
       return
     }
-    if (event.key === "ArrowUp" && text.length === 0 && threadId !== undefined) {
+    if (event.key === "ArrowUp" && text.length === 0 && pastes.length === 0 && threadId !== undefined) {
       const last = runtime.queue[runtime.queue.length - 1]
       if (last !== undefined) {
         event.preventDefault()
@@ -901,7 +907,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
   }
 
   const restoreQueued = (item: QueuedPrompt): void => {
-    setText(item.text)
+    set((state) => draftFromPrompt(state, draftKey, item.text))
     setAttachments(item.attachments)
     requestAnimationFrame(() => inputRef.current?.focus())
   }
@@ -916,13 +922,16 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
     const pastedText = event.clipboardData.getData("text/plain")
     if (!shouldFold(pastedText, prefs.pasteThreshold)) return
     event.preventDefault()
-    const block = { id: nextPasteId(pastes), text: pastedText }
-    const input = event.currentTarget
-    const placeholder = pastePlaceholder(block)
-    const next = `${text.slice(0, input.selectionStart)}${placeholder}${text.slice(input.selectionEnd)}`
-    const caret = input.selectionStart + placeholder.length
-    set((state) => ({ drafts: { ...state.drafts, [draftKey]: next }, pastes: { ...state.pastes, [draftKey]: [...(state.pastes[draftKey] ?? []), block] } }))
-    requestAnimationFrame(() => input.setSelectionRange(caret, caret))
+    if (pastes.length >= MAX_ATTACHMENTS) {
+      toast("info", `Up to ${String(MAX_ATTACHMENTS)} pasted files per message.`)
+      return
+    }
+    setPopup(undefined)
+    set((state) => {
+      const current = state.pastes[draftKey] ?? []
+      const block = { id: nextPasteId(current), text: pastedText }
+      return { pastes: { ...state.pastes, [draftKey]: [...current, block] } }
+    })
   }
 
   const onDrop = (event: DragEvent<HTMLDivElement>): void => {
@@ -939,7 +948,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
 
   // A new thread started from an issue has its task already; sending needs no words.
   const issueOnly = threadId === undefined && config.worktree && config.start.kind === "issue"
-  const empty = text.trim().length === 0 && attachments.length === 0 && pageComments.length === 0 && !issueOnly
+  const empty = text.trim().length === 0 && pastes.length === 0 && attachments.length === 0 && pageComments.length === 0 && !issueOnly
   const sendHint = sendKey === "enter" ? "enter" : "mod+enter"
   const otherKey = sendKey === "enter" ? "mod+enter" : "mod+alt+enter"
   const steerKey = steerFirst ? sendHint : otherKey
@@ -998,12 +1007,18 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
               ))}
             </div>
           )}
-          {(attachments.length > 0 || uploading > 0 || chipTokens.length > 0 || pageComments.length > 0) && (
+          {(pastes.length > 0 || attachments.length > 0 || uploading > 0 || chipTokens.length > 0 || pageComments.length > 0) && (
             <div className="composer-attachments">
               {chipTokens.map((token) => (
                 <TokenChip key={`${token.kind}:${token.id}`} token={token} onRemove={() => setTokens((current) => current.filter((item) => item !== token))} />
               ))}
               {threadId !== undefined && pageComments.map((comment) => <PageCommentChip key={comment.id} comment={comment} onRemove={() => removePageComment(threadId, comment.id)} />)}
+              {pastes.map((block) => (
+                <PasteAttachment key={block.id} block={block} onRemove={() => {
+                  set((state) => ({ pastes: { ...state.pastes, [draftKey]: pastes.filter((item) => item !== block) } }))
+                  inputRef.current?.focus()
+                }} />
+              ))}
               {attachments.map((attachment) => (
                 <div key={attachment.id} className="attachment">
                   {attachment.previewUrl !== undefined ? <img src={attachment.previewUrl} alt={attachment.name} /> : <File size={14} />}

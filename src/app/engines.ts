@@ -24,6 +24,7 @@ import {
   type Timeline,
   type TurnRun,
 } from "../thread/reducer"
+import { promptLabel } from "./paste"
 import { behaviorFor, newId, titleFromPrompt, withInstructions, withShell, type PermissionPreset, type ThreadMeta, type ThreadMode, type ThreadStatus } from "./persist"
 import { askedAt, noteAnswered, noteRescue, noteTimeline, noteTurnEnd } from "./play"
 import {
@@ -905,7 +906,7 @@ export function send(threadId: string, input: SendInput): void {
   noteSent(threadId, text)
   // A message sent before a usage limit resets takes the place of the wait for it.
   if (thread.resume !== undefined) patchThread(threadId, { resume: undefined })
-  if (!thread.titled && text.length > 0) patchThread(threadId, { title: titleFromPrompt(text), titled: true })
+  if (!thread.titled && text.length > 0) patchThread(threadId, { title: titleFromPrompt(promptLabel(text)), titled: true })
   patchThread(threadId, { updatedAt: Date.now() })
   // The thread moves on: what its imported session gains from now on stays in that tool.
   if (runtimeOf(threadId).newTurns !== undefined) patchRuntime(threadId, { newTurns: undefined })

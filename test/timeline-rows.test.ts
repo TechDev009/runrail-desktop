@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { TimelineItem, ToolItem } from "../src/thread/reducer"
-import { buildRows, rowIndex, type Row } from "../src/ui/thread/Timeline"
-import { reasoningLabel, reviewTitle, stepsSummary, toolTitle } from "../src/ui/thread/rows"
+import { buildRows, rowIndex, summarizeWork, type Row } from "../src/ui/thread/Timeline"
+import { approvalAssessment, reasoningLabel, reviewTitle, stepsSummary, toolTitle } from "../src/ui/thread/rows"
 
 const user = (key: string): TimelineItem => ({ kind: "user", key, text: "go", state: "sent", attachments: 0, at: 0 }) as unknown as TimelineItem
 const said = (key: string, text: string, turnId = "t1"): TimelineItem => ({ kind: "assistant", key, turnId, text, streaming: false, at: 1 }) as TimelineItem
@@ -146,4 +146,20 @@ describe("a coding tool's own reviewer in the timeline", () => {
     expect(title({ reviewer: "claude-code", decision: "denied", source: "mode", capability: "network.request" })).toBe("Claude Code's mode denied a network request")
     expect(title({ reviewer: "claude-code", decision: "denied", detail: "x" })).toBe("Claude Code denied")
   })
+})
+
+test("failed edits and agents count as failures without claiming proposed changes", () => {
+  const items = [tool("e", "edit", { status: "failed", additions: 10, deletions: 2 }), tool("a", "agent", { agentStatus: "failed" })]
+  const work = summarizeWork(buildRows(items, false, false, false))
+  expect(work.summary).toMatchObject({ failed: 2, additions: 0, deletions: 0 })
+  expect(work.detail).toBe("delegated 1 agent")
+})
+
+test("approval badges reserve low risk for known reads and catch pushes without a tool row", () => {
+  const assess = (capability: string) => approvalAssessment({ capability, action: "permission" })
+  expect(assess("network.request")).toEqual({ scope: "Network", risk: "medium" })
+  expect(assess("tool.use").risk).toBe("medium")
+  expect(assess("unknown").risk).toBe("medium")
+  expect(assess("filesystem.read").risk).toBe("low")
+  expect(approvalAssessment({ capability: "process.exec", action: "command", reason: "Bash: git push origin main" })).toMatchObject({ risk: "high", scope: "Git push" })
 })

@@ -691,8 +691,8 @@ function AgentSection() {
       <Row id="continue-after-limit" label="Continue after a usage limit" hint="When a coding tool's plan or a provider stops a turn at its usage limit, the thread waits for the reset and goes on by itself, as if you had chosen that on the limit's card.">
         <Toggle label="Continue after a usage limit" checked={prefs.continueAfterLimit} onChange={(continueAfterLimit) => setPrefs({ continueAfterLimit })} />
       </Row>
-      <Row id="paste-threshold" label="Fold long pastes" hint="A longer paste shows as one line in the composer and is still sent in full.">
-        <Select value={prefs.pasteThreshold} onChange={(next) => setPrefs({ pasteThreshold: Number(next) as PasteThreshold })} label="Fold long pastes">
+      <Row id="paste-threshold" label="Attach long pastes" hint="Long pastes appear as .txt files you can preview or remove. Their full text goes with your message.">
+        <Select value={prefs.pasteThreshold} onChange={(next) => setPrefs({ pasteThreshold: Number(next) as PasteThreshold })} label="Attach long pastes">
           {PASTE_THRESHOLDS.map((value) => (
             <option key={value} value={value}>
               {value === 0 ? "Never" : `Over ${value.toLocaleString("en-US")} characters`}

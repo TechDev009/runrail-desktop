@@ -1,4 +1,4 @@
-import type { PastedBlock } from "./paste"
+import { splitPastes, type PastedBlock } from "./paste"
 import { create } from "zustand"
 import type { Contract, GitRemote, GitStatus } from "../protocol/schemas"
 import type { ConnectedTo } from "./gitHosts"
@@ -230,6 +230,14 @@ export const useApp = create<AppState>()(() => ({
 
 export const get = useApp.getState
 export const set = useApp.setState
+
+export function draftFromPrompt(state: AppState, key: string, prompt: string) {
+  const { text, pastes } = splitPastes(prompt)
+  return {
+    drafts: { ...state.drafts, [key]: text },
+    pastes: { ...state.pastes, [key]: pastes },
+  }
+}
 
 export function runtimeOf(threadId: string | undefined): ThreadRuntime {
   if (threadId === undefined) return emptyRuntime()

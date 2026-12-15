@@ -199,9 +199,10 @@ export function continueInNewThread(threadId: string, selection: Selection): Thr
   })
   set((state) => {
     const draft = state.drafts[threadId]
-    if (draft === undefined || draft.length === 0) return {}
+    const { [threadId]: blocks, ...pastes } = state.pastes
+    if (!draft && !blocks?.length) return {}
     const { [threadId]: _moved, ...rest } = state.drafts
-    return { drafts: { ...rest, [created.id]: draft } }
+    return { drafts: { ...rest, [created.id]: draft ?? "" }, pastes: { ...pastes, [created.id]: blocks ?? [] } }
   })
   patchRuntime(created.id, (current) => ({
     timeline: appendNotice(current.timeline, {

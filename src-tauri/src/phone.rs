@@ -160,6 +160,7 @@ struct State {
     pairing: Option<Pairing>,
     server: Option<Server>,
     problem: Option<String>,
+    save_version: u64,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
@@ -228,8 +229,8 @@ pub struct Phone {
     /// Published pages' copies, one folder each.
     pages: PathBuf,
     state: Mutex<State>,
-    /// Serializes disk writes without holding `state` across `fsync`.
-    save_lock: Mutex<()>,
+    /// Serializes disk writes and tracks the highest persisted `save_version` without holding `state` across `fsync`.
+    save_lock: Mutex<u64>,
     waiting: Mutex<HashMap<u64, mpsc::Sender<Answer>>>,
     next: AtomicU64,
     open: AtomicUsize,
@@ -432,8 +433,8 @@ impl Phone {
         Arc::new(Self {
             path,
             pages: app_data.join("phone-pages"),
-            state: Mutex::new(State { saved, pairing: None, server: None, problem }),
-            save_lock: Mutex::new(()),
+            state: Mutex::new(State { saved, pairing: None, server: None, problem, save_version: 0 }),
+            save_lock: Mutex::new(0),
             waiting: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
             open: AtomicUsize::new(0),
@@ -445,20 +446,22 @@ impl Phone {
 
     /// Starts the server at launch when the person left phone access on.
     pub fn start_if_enabled(self: &Arc<Self>) {
-        let (to_save, tailnet_port) = {
+        let (dirty, tailnet_port) = {
             let mut state = lock(&self.state);
             let dirty = Self::unpair_idle(&mut state, now_ms());
+            if dirty {
+                state.save_version += 1;
+            }
             if state.saved.enabled {
                 if let Err(error) = self.start(&mut state) {
                     state.problem = Some(error.message);
                 }
             }
-            let bytes = dirty.then(|| Self::serialize_saved(&state).ok()).flatten();
             let port = state.server.as_ref().map(|server| server.port);
-            (bytes, port)
+            (dirty, port)
         };
-        if let Some(bytes) = to_save {
-            let _ = self.write_saved(&bytes);
+        if dirty {
+            let _ = self.persist();
         }
         if let Some(port) = tailnet_port {
             let phone = Arc::clone(self);
@@ -481,13 +484,16 @@ impl Phone {
     }
 
     pub fn status(&self) -> PhoneStatus {
-        let (status, to_save) = {
+        let (status, dirty) = {
             let mut state = lock(&self.state);
-            let to_save = Self::unpair_idle(&mut state, now_ms()).then(|| Self::serialize_saved(&state).ok()).flatten();
-            (Self::status_of(&state), to_save)
+            let dirty = Self::unpair_idle(&mut state, now_ms());
+            if dirty {
+                state.save_version += 1;
+            }
+            (Self::status_of(&state), dirty)
         };
-        if let Some(bytes) = to_save {
-            let _ = self.write_saved(&bytes);
+        if dirty {
+            let _ = self.persist();
         }
         status
     }
@@ -510,9 +516,21 @@ impl Phone {
         serde_json::to_vec_pretty(&state.saved).map_err(|_| BridgeError::new("PHONE_SAVE_FAILED", "phone access settings could not be written"))
     }
 
-    fn write_saved(&self, bytes: &[u8]) -> BridgeResult<()> {
-        let _guard = lock(&self.save_lock);
-        write_atomic(&self.path, bytes)
+    /// Persists the latest `state.saved` under `save_lock` without holding `self.state` across
+    /// `fsync`. Serializing after acquiring `save_lock` guarantees concurrent updates never write
+    /// stale snapshots out of order.
+    fn persist(&self) -> BridgeResult<()> {
+        let mut persisted = lock(&self.save_lock);
+        let (version, bytes) = {
+            let state = lock(&self.state);
+            if state.save_version <= *persisted {
+                return Ok(());
+            }
+            (state.save_version, Self::serialize_saved(&state)?)
+        };
+        write_atomic(&self.path, &bytes)?;
+        *persisted = version;
+        Ok(())
     }
 
     fn emit_changed(&self, status: PhoneStatus) {
@@ -522,7 +540,7 @@ impl Phone {
     }
 
     pub fn set(self: &Arc<Self>, on: bool) -> BridgeResult<PhoneStatus> {
-        let (status, bytes) = {
+        let status = {
             let mut state = lock(&self.state);
             state.problem = None;
             if on {
@@ -532,9 +550,10 @@ impl Phone {
                 state.pairing = None;
             }
             state.saved.enabled = on;
-            (Self::status_of(&state), Self::serialize_saved(&state)?)
+            state.save_version += 1;
+            Self::status_of(&state)
         };
-        self.write_saved(&bytes)?;
+        self.persist()?;
         Ok(status)
     }
 
@@ -580,12 +599,13 @@ impl Phone {
     }
 
     pub fn forget(&self, id: &str) -> BridgeResult<PhoneStatus> {
-        let (status, bytes) = {
+        let status = {
             let mut state = lock(&self.state);
             state.saved.devices.retain(|device| device.id != id);
-            (Self::status_of(&state), Self::serialize_saved(&state)?)
+            state.save_version += 1;
+            Self::status_of(&state)
         };
-        self.write_saved(&bytes)?;
+        self.persist()?;
         Ok(status)
     }
 
@@ -594,7 +614,7 @@ impl Phone {
         if thread_id.is_empty() || thread_id.len() > 80 || !thread_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
             return Err(BridgeError::new("PHONE_SHARE_INVALID", "That thread cannot be shared."));
         }
-        let (share, bytes) = {
+        let share = {
             let mut state = lock(&self.state);
             if state.server.is_none() {
                 return Err(BridgeError::new("PHONE_OFF", "Turn on phone access first."));
@@ -604,9 +624,10 @@ impl Phone {
             }
             let share = Self::new_share(&state, ShareKind::Thread, title, Some(thread_id.to_string()), None)?;
             state.saved.shares.push(share.clone());
-            (share, Self::serialize_saved(&state)?)
+            state.save_version += 1;
+            share
         };
-        self.write_saved(&bytes)?;
+        self.persist()?;
         Ok(share)
     }
 
@@ -620,20 +641,17 @@ impl Phone {
             Self::new_share(&state, ShareKind::Page, title, None, Some(plan))?
         };
         crate::pages::copy(root, plan, &self.pages.join(&share.id))?;
-        let bytes = {
+        {
             let mut state = lock(&self.state);
             state.saved.shares.push(share.clone());
-            match Self::serialize_saved(&state) {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    state.saved.shares.retain(|item| item.id != share.id);
-                    let _ = std::fs::remove_dir_all(self.pages.join(&share.id));
-                    return Err(error);
-                }
+            state.save_version += 1;
+        }
+        if let Err(error) = self.persist() {
+            {
+                let mut state = lock(&self.state);
+                state.saved.shares.retain(|item| item.id != share.id);
+                state.save_version += 1;
             }
-        };
-        if let Err(error) = self.write_saved(&bytes) {
-            lock(&self.state).saved.shares.retain(|item| item.id != share.id);
             let _ = std::fs::remove_dir_all(self.pages.join(&share.id));
             return Err(error);
         }
@@ -661,13 +679,14 @@ impl Phone {
 
     /// Revokes a link; a page's copy goes with it.
     pub fn unshare(&self, id: &str) -> BridgeResult<PhoneStatus> {
-        let (removed, status, bytes) = {
+        let (removed, status) = {
             let mut state = lock(&self.state);
             let removed: Vec<Share> = state.saved.shares.iter().filter(|share| share.id == id).cloned().collect();
             state.saved.shares.retain(|share| share.id != id);
-            (removed, Self::status_of(&state), Self::serialize_saved(&state)?)
+            state.save_version += 1;
+            (removed, Self::status_of(&state))
         };
-        self.write_saved(&bytes)?;
+        self.persist()?;
         for share in removed.iter().filter(|share| share.kind == ShareKind::Page) {
             let _ = std::fs::remove_dir_all(self.pages.join(&share.id));
         }
@@ -680,7 +699,7 @@ impl Phone {
         if !plain(project_id, 80) || !plain(workflow_id, 64) {
             return Err(BridgeError::new("PHONE_HOOK_INVALID", "That workflow cannot have a link."));
         }
-        let (new_hook, bytes) = {
+        let new_hook = {
             let mut state = lock(&self.state);
             if state.server.is_none() {
                 return Err(BridgeError::new("PHONE_OFF", "Turn on phone access first."));
@@ -694,19 +713,21 @@ impl Phone {
             let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(secret);
             let hook = Hook { id: format!("hk-{}", id.iter().map(|byte| format!("{byte:02x}")).collect::<String>()), project_id: project_id.into(), workflow_id: workflow_id.into(), token_hash: token_hash(&token), created_at: now_ms(), used_at: 0 };
             state.saved.hooks.push(hook.clone());
-            (NewHook { hook: hook.info(), token }, Self::serialize_saved(&state)?)
+            state.save_version += 1;
+            NewHook { hook: hook.info(), token }
         };
-        self.write_saved(&bytes)?;
+        self.persist()?;
         Ok(new_hook)
     }
 
     pub fn hook_remove(&self, id: &str) -> BridgeResult<PhoneStatus> {
-        let (status, bytes) = {
+        let status = {
             let mut state = lock(&self.state);
             state.saved.hooks.retain(|hook| hook.id != id);
-            (Self::status_of(&state), Self::serialize_saved(&state)?)
+            state.save_version += 1;
+            Self::status_of(&state)
         };
-        self.write_saved(&bytes)?;
+        self.persist()?;
         Ok(status)
     }
 
@@ -723,7 +744,7 @@ impl Phone {
             return Response::error(415, "PHONE_HOOK_NOT_TEXT", "Send text, such as JSON.");
         };
         let hash = token_hash(token);
-        let (hook, to_save) = {
+        let hook = {
             let mut state = lock(&self.state);
             let now = now_ms();
             let Some(hook) = state.saved.hooks.iter_mut().find(|hook| same(hook.token_hash.as_bytes(), hash.as_bytes())) else {
@@ -734,11 +755,10 @@ impl Phone {
             }
             hook.used_at = now;
             let hook = hook.clone();
-            (hook, Self::serialize_saved(&state).ok())
+            state.save_version += 1;
+            hook
         };
-        if let Some(bytes) = to_save {
-            let _ = self.write_saved(&bytes);
-        }
+        let _ = self.persist();
         self.relay(&hook.id, "hook.fire", json!({ "projectId": hook.project_id, "workflowId": hook.workflow_id, "input": input }))
     }
 
@@ -759,21 +779,25 @@ impl Phone {
                 return Err(BridgeError::new("PHONE_PUSH_INVALID", "That notification subscription is not valid."));
             }
         }
-        let (status, bytes) = {
+        let status = {
             let mut state = lock(&self.state);
             let entry = state.saved.devices.iter_mut().find(|entry| entry.id == device).ok_or_else(|| BridgeError::new("PHONE_NOT_PAIRED", "That phone is not paired."))?;
             entry.push = push;
-            (Self::status_of(&state), Self::serialize_saved(&state)?)
+            state.save_version += 1;
+            Self::status_of(&state)
         };
-        self.write_saved(&bytes)?;
+        self.persist()?;
         self.emit_changed(status);
         Ok(())
     }
 
     pub fn push_targets(&self) -> Vec<PushTarget> {
-        let (targets, to_save) = {
+        let (targets, dirty) = {
             let mut state = lock(&self.state);
-            let to_save = Self::unpair_idle(&mut state, now_ms()).then(|| Self::serialize_saved(&state).ok()).flatten();
+            let dirty = Self::unpair_idle(&mut state, now_ms());
+            if dirty {
+                state.save_version += 1;
+            }
             let targets = state
                 .saved
                 .devices
@@ -783,10 +807,10 @@ impl Phone {
                     Some(PushTarget { device: device.id.clone(), subscription: push.get("subscription")?.clone(), origin: push.get("origin")?.as_str()?.to_string() })
                 })
                 .collect();
-            (targets, to_save)
+            (targets, dirty)
         };
-        if let Some(bytes) = to_save {
-            let _ = self.write_saved(&bytes);
+        if dirty {
+            let _ = self.persist();
         }
         targets
     }
@@ -911,7 +935,7 @@ impl Phone {
         let Ok(input) = serde_json::from_slice::<Input>(body) else {
             return Response::error(400, "PHONE_BAD_REQUEST", "send a code");
         };
-        let (token, id, status, bytes) = {
+        let (token, id, status) = {
             let mut state = lock(&self.state);
             let now = now_ms();
             let Some(pairing) = state.pairing.as_mut().filter(|pairing| pairing.expires_at > now) else {
@@ -935,14 +959,13 @@ impl Phone {
             let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(secret);
             let id = format!("ph-{}", id.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
             state.saved.devices.push(Device { id: id.clone(), name: clean_name(&input.name), token_hash: token_hash(&token), added_at: now, seen_at: now, push: None });
-            let Ok(bytes) = Self::serialize_saved(&state) else {
-                state.saved.devices.retain(|device| device.id != id);
-                return Response::error(503, "PHONE_SAVE_FAILED", &format!("The pairing could not be saved on your {COMPUTER}."));
-            };
-            (token, id, Self::status_of(&state), bytes)
+            state.save_version += 1;
+            (token, id, Self::status_of(&state))
         };
-        if self.write_saved(&bytes).is_err() {
-            lock(&self.state).saved.devices.retain(|device| device.id != id);
+        if self.persist().is_err() {
+            let mut state = lock(&self.state);
+            state.saved.devices.retain(|device| device.id != id);
+            state.save_version += 1;
             return Response::error(503, "PHONE_SAVE_FAILED", &format!("The pairing could not be saved on your {COMPUTER}."));
         }
         self.emit_changed(status);
@@ -956,7 +979,7 @@ impl Phone {
             return None;
         }
         let hash = token_hash(token);
-        let (id, to_save, changed_status) = {
+        let (id, dirty, changed_status) = {
             let mut state = lock(&self.state);
             let now = now_ms();
             let unpaired = Self::unpair_idle(&mut state, now);
@@ -968,12 +991,15 @@ impl Phone {
                 }
                 device.id.clone()
             });
-            let to_save = (unpaired || seen_updated).then(|| Self::serialize_saved(&state).ok()).flatten();
+            let dirty = unpaired || seen_updated;
+            if dirty {
+                state.save_version += 1;
+            }
             let changed_status = unpaired.then(|| Self::status_of(&state));
-            (id, to_save, changed_status)
+            (id, dirty, changed_status)
         };
-        if let Some(bytes) = to_save {
-            let _ = self.write_saved(&bytes);
+        if dirty {
+            let _ = self.persist();
         }
         if let Some(status) = changed_status {
             self.emit_changed(status);

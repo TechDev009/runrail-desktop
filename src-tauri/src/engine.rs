@@ -10,7 +10,7 @@ use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Condvar, Mutex, OnceLock};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -491,8 +491,6 @@ pub struct Supervisor {
     credentials: CredentialStorage,
     emit: Emitter,
     monitor_started: AtomicBool,
-    monitor_stop: AtomicBool,
-    monitor_wake: Condvar,
 }
 
 fn state_error() -> BridgeError {
@@ -513,8 +511,6 @@ impl Supervisor {
             credentials,
             emit,
             monitor_started: AtomicBool::new(false),
-            monitor_stop: AtomicBool::new(false),
-            monitor_wake: Condvar::new(),
         })
     }
 
@@ -660,7 +656,6 @@ impl Supervisor {
             .lock()
             .map_err(|_| state_error())?
             .insert(info.engine_id.clone(), engine);
-        self.monitor_wake.notify_all();
         self.ensure_monitor();
         Ok(info)
     }
@@ -834,19 +829,12 @@ impl Supervisor {
                 break;
             };
             let engines: Vec<(String, Arc<Engine>)> = {
-                let Ok(mut guard) = supervisor.engines.lock() else {
+                let Ok(guard) = supervisor.engines.lock() else {
                     break;
                 };
-                while guard.is_empty() {
-                    if supervisor.monitor_stop.load(Ordering::Acquire) {
-                        return;
-                    }
-                    let Ok(next) = supervisor.monitor_wake.wait(guard) else {
-                        return;
-                    };
-                    guard = next;
-                }
-                if supervisor.monitor_stop.load(Ordering::Acquire) {
+                if guard.is_empty() {
+                    // Clear under the lock so the next insertion always starts a new monitor.
+                    supervisor.monitor_started.store(false, Ordering::Release);
                     return;
                 }
                 guard.iter().map(|(id, engine)| (id.clone(), engine.clone())).collect()
@@ -878,11 +866,8 @@ impl Supervisor {
                 }
                 (supervisor.emit)("engine:exit", json!({ "engineId": id, "code": code, "signal": signal }));
             }
-            if let Ok(guard) = supervisor.engines.lock() {
-                if !guard.is_empty() && !supervisor.monitor_stop.load(Ordering::Acquire) {
-                    let _ = supervisor.monitor_wake.wait_timeout(guard, MONITOR_INTERVAL);
-                }
-            }
+            drop(supervisor);
+            thread::sleep(MONITOR_INTERVAL);
         });
     }
 
@@ -1035,9 +1020,7 @@ fn exit_signal(_status: &std::process::ExitStatus) -> Option<i32> {
 
 impl Drop for Supervisor {
     fn drop(&mut self) {
-        self.monitor_stop.store(true, Ordering::Release);
         self.stop_all();
-        self.monitor_wake.notify_all();
     }
 }
 
@@ -2101,6 +2084,21 @@ mod tests {
         let error = parse_rpc_response(500, br#"{"ok":false,"error":{"code":"lower case","message":"x"}}"#).unwrap_err();
         assert_eq!(error.code, "CONTROL_REQUEST_FAILED");
         assert!(parse_rpc_response(200, b"not json").is_err());
+    }
+
+    #[test]
+    fn an_idle_monitor_releases_the_supervisor_and_can_restart() {
+        let root = std::env::temp_dir().join(format!("runrail-monitor-{}", std::process::id()));
+        let credentials = CredentialStorage { accounts_dir: root.join("accounts"), vault: connections::Vault::File };
+        let supervisor = Supervisor::new(root, None, credentials, Arc::new(|_, _| {}));
+        for _ in 0..2 {
+            supervisor.ensure_monitor();
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while supervisor.monitor_started.load(Ordering::Acquire) {
+                assert!(Instant::now() < deadline, "idle monitor did not exit");
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
     }
 
     #[test]

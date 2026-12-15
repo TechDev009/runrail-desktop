@@ -20,6 +20,7 @@ import { useProject, useRuntime, useThread } from "../hooks"
 import { FlowerMark } from "../seasonal"
 import { isBusy, latestPlan } from "../../thread/reducer"
 import { Composer } from "./Composer"
+import { HarnessTelemetry } from "./HarnessTelemetry"
 import { LivePlan } from "./rows"
 import { DrawerButtons, ThreadHeader, type DrawerControls, type PaneControls } from "./ThreadHeader"
 import { Timeline } from "./Timeline"
@@ -129,6 +130,7 @@ function OpenThread({ threadId, projectId, drawer, pane }: { readonly threadId: 
   return (
     <Root className="thread-view" aria-label="Thread">
       <ThreadHeader threadId={threadId} {...(drawer === undefined ? {} : { drawer })} {...(pane === undefined ? {} : { pane })} />
+      {!archived && <HarnessTelemetry threadId={threadId} />}
       {archived ? (
         <div className="archived-note">
           <History size={14} /> This thread is archived. Restore it to continue.
