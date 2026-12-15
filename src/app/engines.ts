@@ -1,5 +1,6 @@
 import { getHost, HostError, toHostError, type Unsubscribe } from "../host"
 import { forgetActivity, noteActivity } from "./activity"
+import { threadBlock } from "../thread/threadContext"
 import { backgroundOf, noteBackgroundFrames, runningCount, useBackground } from "./background"
 import { noteBrowserFrames, takesBrowser } from "./browserAgent"
 import { noteSent, noteThreadFrames } from "./threadAgent"
@@ -110,6 +111,7 @@ function rememberTurnStarts(threadId: string, thread: ThreadMeta, frames: readon
   for (const frame of frames) {
     if (frame.kind !== "event" || frame.event.type !== "turn.started") continue
     const event = frame.event
+    if (thread.codexRecapPending && run.backend === "codex" && run.connectionId === thread.connectionId) patchThread(threadId, { codexRecapPending: undefined })
     rememberThreadRun(threadId, {
       turnId: event.turnId,
       backend: thread.backend,
@@ -745,6 +747,10 @@ async function onTurnEnd(threadId: string, end: NonNullable<Timeline["lastTurnEn
 
   const runtime = runtimeOf(threadId)
   if (runtime.restartPending && runningCount(backgroundOf(threadId)) === 0) await restartEngine(threadId)
+  if (waitingForCodexAccount(threadId)) {
+    if (end.status !== "completed" && runtime.queue.length > 0) patchRuntime(threadId, { queuePaused: true })
+    return
+  }
 
   if (runtime.goal?.status === "running") {
     if (continueGoal(threadId, end)) return
@@ -883,6 +889,10 @@ export function withSkills(backend: string, text: string, skills: readonly strin
   return { text: text.length === 0 ? asked : `${asked}\n\n${text}`, skills: [] }
 }
 
+function waitingForCodexAccount(threadId: string): boolean {
+  return runtimeOf(threadId).restartPending === true && threadById(threadId)?.codexRecapPending === true
+}
+
 /** Sends now if the thread is idle; otherwise queues. Titles the thread from its first prompt. */
 export function send(threadId: string, input: SendInput): void {
   const thread = threadById(threadId)
@@ -906,7 +916,7 @@ export function send(threadId: string, input: SendInput): void {
     return
   }
   const prompt: QueuedPrompt = { id: requestId, text, attachments, ...(skills.length === 0 ? {} : { skills }), ...(input.anyway === true ? { anyway: true as const } : {}), ...(trackUsage ? { trackUsage: true as const } : {}) }
-  if (shouldQueue(runtimeOf(threadId))) {
+  if (shouldQueue(runtimeOf(threadId)) || waitingForCodexAccount(threadId)) {
     patchRuntime(threadId, (current) => ({ queue: [...current.queue, prompt] }))
     return
   }
@@ -989,8 +999,23 @@ function dispatch(threadId: string, prompt: QueuedPrompt, display?: string): voi
       }
       // A goal loop's own prompts go as they are; the person's message is what recall looks up.
       const recall = display === undefined && !quiet(threadId) && recalls(threadId)
+      let text = prompt.text
+      if (thread?.backend === "codex" && threadById(threadId)?.codexRecapPending) {
+        const engineId = await ensureEngine(threadId)
+        if (engineRuns.get(engineId)?.connectionId !== thread.connectionId || threadById(threadId)?.connectionId !== thread.connectionId) throw new HostError("CONNECTION_NOT_READY", "Codex is switching accounts. Send again when it finishes.")
+        // Each subscription has a separate Codex home. Only sent messages and top-level replies cross over.
+        const history = runtimeOf(threadId).timeline.items.filter((item) =>
+          (item.kind === "user" && item.state === "sent" && item.key !== key) || (item.kind === "assistant" && item.parentCallId === undefined && !item.streaming))
+        const recap = threadBlock("This conversation before switching Codex accounts", history)
+        if (recap !== undefined) text += `\n\n${recap}`
+      }
+      const current = threadById(threadId)
+      const codex = current?.backend === "codex" && threadCapability(threadId, "turn.codex")
+        ? { model: current.model ?? null, thinking: current.thinking }
+        : undefined
+      if (codex !== undefined && current !== undefined) engineRuns.set(engineIdFor(threadId), runForThread(current))
       // A resend after a lost answer goes under the same key, so the engine runs it once.
-      await threadRpc(threadId, "turn.enqueue", { message: messageFor(prompt.text, prompt.attachments, prompt.skills), idempotencyKey: prompt.id, ...(recall ? { recall: true } : {}) })
+      await threadRpc(threadId, "turn.enqueue", { message: messageFor(text, prompt.attachments, prompt.skills), idempotencyKey: prompt.id, ...(codex === undefined ? {} : { codex }), ...(recall ? { recall: true } : {}) })
       if (prompt.trackUsage === true) recordAcceptedMessage(threadId, prompt.id)
       // An engine that never announced the turn still took the message.
       patchRuntime(threadId, (current) => ({ timeline: markUser(current.timeline, key, "sent") }))
@@ -1074,6 +1099,7 @@ export function askAgain(threadId: string): void {
  * tools, a turn that just ended) goes back first in the queue instead of into the engine's.
  */
 export async function steer(threadId: string, input: SendInput): Promise<void> {
+  if (waitingForCodexAccount(threadId)) return send(threadId, input)
   const { text, skills } = withSkills(threadById(threadId)?.backend ?? "native", input.text.trim(), input.skills ?? [])
   const attachments = input.attachments ?? []
   if (text.length === 0 && attachments.length === 0) return
@@ -1214,10 +1240,7 @@ export function stopGoal(threadId: string): void {
 // ---------------------------------------------------------------------------------------------
 // Thread settings
 
-/**
- * Changes the model or reasoning effort. Both are launch settings of the engine, so a running
- * engine restarts (after the current turn, if one is running); history is kept on disk.
- */
+/** A Codex account owns the process. Its model and reasoning effort belong to the next turn. */
 export function setModel(threadId: string, selection: { readonly model: string | undefined; readonly connectionId?: string } | undefined, thinking?: Thinking): void {
   const thread = threadById(threadId)
   if (thread === undefined) return
@@ -1225,8 +1248,11 @@ export function setModel(threadId: string, selection: { readonly model: string |
   const next = { ...(selection === undefined ? {} : { model: selection.model, connectionId: selection.connectionId }), ...(thinking === undefined ? {} : { thinking }) }
   if ((selection === undefined || (selection.model === thread.model && selection.connectionId === thread.connectionId)) && (thinking === undefined || thinking === thread.thinking)) return
   const modelChanged = selection !== undefined && (selection.model !== thread.model || selection.connectionId !== thread.connectionId)
-  patchThread(threadId, next)
+  const accountChanged = thread.backend === "codex" && selection !== undefined && selection.connectionId !== thread.connectionId
+  patchThread(threadId, accountChanged ? { ...next, codexRecapPending: true } : next)
   if (modelChanged) noteModelSwitch(threadId, previousRun, runForThread({ ...thread, ...next }))
+  if (thread.backend === "codex" && !accountChanged
+    && runtimeOf(threadId).engine === "ready" && threadCapability(threadId, "turn.codex")) return
   applyRestart(threadId)
 }
 

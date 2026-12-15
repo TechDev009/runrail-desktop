@@ -27,6 +27,7 @@ export type ShortcutId =
   | "waiting"
   | "go-threads"
   | "go-today"
+  | "go-machines"
   | "go-reviews"
   | "go-agents"
   | "go-workflows"
@@ -52,6 +53,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "shortcuts", keys: "mod+/", label: "Keyboard shortcuts", group: "General" },
   { id: "go-threads", keys: "mod+1", label: "Threads", group: "Go to" },
   { id: "go-today", keys: "mod+shift+t", label: "Today", group: "Go to" },
+  { id: "go-machines", keys: "mod+shift+e", label: "Machines", group: "Go to" },
   { id: "go-reviews", keys: "mod+2", label: "Reviews", group: "Go to" },
   { id: "go-agents", keys: "mod+3", label: "Agents", group: "Go to" },
   { id: "go-workflows", keys: "mod+4", label: "Workflows", group: "Go to" },

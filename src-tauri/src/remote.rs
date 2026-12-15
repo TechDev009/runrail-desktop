@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{BridgeError, BridgeResult};
@@ -112,7 +113,7 @@ impl RemoteStore {
             Some(id) if list.iter().any(|remote| remote.id == id) => id.to_string(),
             Some(_) => return Err(BridgeError::new("REMOTE_NOT_FOUND", "that remote machine is not set up")),
             None if list.len() >= MAX_REMOTES => return Err(invalid("Runrail keeps at most 16 remote machines")),
-            None => new_id(),
+            None => new_id()?,
         };
         let remote = Remote { id: id.clone(), host: host.to_string(), engine: engine.map(str::to_string) };
         if list.iter().any(|existing| *existing == remote) {
@@ -141,20 +142,12 @@ impl RemoteStore {
     }
 }
 
-fn new_id() -> String {
+fn new_id() -> BridgeResult<String> {
     let mut bytes = [0_u8; 6];
-    getrandom(&mut bytes);
-    format!("rm-{}", bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>())
-}
-
-fn getrandom(bytes: &mut [u8]) {
-    use std::io::Read;
-    if fs::File::open("/dev/urandom").and_then(|mut file| file.read_exact(bytes)).is_err() {
-        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos());
-        for (index, byte) in bytes.iter_mut().enumerate() {
-            *byte = (seed >> (index * 8)) as u8;
-        }
-    }
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| BridgeError::new("REMOTE_RANDOM_FAILED", "no randomness for a remote machine id"))?;
+    Ok(format!("rm-{}", bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>()))
 }
 
 /// The `Host` aliases in ~/.ssh/config, without patterns; the file holds settings, not keys.
@@ -238,21 +231,24 @@ fn free_port() -> BridgeResult<u16> {
 }
 
 /// Forwards a local port to the engine's port on the remote loopback, over the thread's connection.
+/// Retries with a fresh ephemeral port if another process claims the port between bind and forward.
 pub fn forward(remote: &Remote, control: &Path, remote_address: SocketAddr) -> BridgeResult<SocketAddr> {
-    let port = free_port()?;
-    let status = Command::new("ssh")
-        .args(["-S"])
-        .arg(control)
-        .args(["-O", "forward", "-L", &format!("127.0.0.1:{port}:127.0.0.1:{}", remote_address.port()), "--", &remote.host])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map_err(|_| BridgeError::new("REMOTE_FORWARD_FAILED", "ssh could not forward to the remote engine"))?;
-    if !status.success() {
-        return Err(BridgeError::new("REMOTE_FORWARD_FAILED", "ssh could not forward to the remote engine"));
+    for _ in 0..5 {
+        let port = free_port()?;
+        let status = Command::new("ssh")
+            .args(["-S"])
+            .arg(control)
+            .args(["-O", "forward", "-L", &format!("127.0.0.1:{port}:127.0.0.1:{}", remote_address.port()), "--", &remote.host])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map_err(|_| BridgeError::new("REMOTE_FORWARD_FAILED", "ssh could not forward to the remote engine"))?;
+        if status.success() {
+            return Ok(SocketAddr::from(([127, 0, 0, 1], port)));
+        }
     }
-    Ok(SocketAddr::from(([127, 0, 0, 1], port)))
+    Err(BridgeError::new("REMOTE_FORWARD_FAILED", "ssh could not forward to the remote engine"))
 }
 
 #[derive(Debug, Serialize, Clone, PartialEq, Eq)]

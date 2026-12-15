@@ -142,6 +142,7 @@ export interface ThreadMeta {
   /** Selection used by each completed or started turn, kept so old rows survive a model switch. */
   readonly runHistory?: readonly ThreadRun[]
   readonly thinking?: Thinking
+  readonly codexRecapPending?: boolean
   readonly fastMode?: boolean
   readonly mode: ThreadMode
   readonly permission: PermissionPreset
@@ -703,6 +704,7 @@ const ThreadSchema = z.object({
     .optional()
     .catch(undefined),
   thinking: ThinkingSchema.optional(),
+  codexRecapPending: z.boolean().optional(),
   fastMode: z.boolean().default(false),
   mode: z.enum(["agent", "plan", "goal"]).catch("agent"),
   permission: Permission.catch("ask"),

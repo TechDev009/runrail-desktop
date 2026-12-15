@@ -65,7 +65,7 @@ import { RepoMark, ThreadBar } from "./ThreadBar"
 
 const MAX_ATTACHMENTS = 8
 /** The last "Switch model" request a composer answered, so one that mounts later does not answer it again. */
-let consumedModelMenu = 0
+
 const NO_THREADS: readonly ThreadMeta[] = []
 /** Threads listed under the files when `@` is typed. */
 const MENTIONED_THREADS = 5
@@ -350,7 +350,23 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
   const catalog = useCatalog(projectId)
   const draftKey = threadId ?? `new:${projectId}`
   const text = useApp((state) => state.drafts[draftKey] ?? "")
-  const { focusSignal, sendKey, prefs } = useApp(useShallow((state) => ({ focusSignal: state.focusComposer, sendKey: state.prefs.sendKey, prefs: state.prefs })))
+  const { focusSignal, sendKey, ...prefs } = useApp(
+    useShallow((state) => ({
+      focusSignal: state.focusComposer,
+      sendKey: state.prefs.sendKey,
+      developer: state.prefs.developer,
+      defaultBackend: state.prefs.defaultBackend,
+      defaultConnectionId: state.prefs.defaultConnectionId,
+      defaultModel: state.prefs.defaultModel,
+      defaultToolConnectionId: state.prefs.defaultToolConnectionId,
+      defaultToolModel: state.prefs.defaultToolModel,
+      defaultThinking: state.prefs.defaultThinking,
+      defaultMode: state.prefs.defaultMode,
+      defaultPermission: state.prefs.defaultPermission,
+      worktreeByDefault: state.prefs.worktreeByDefault,
+      pasteThreshold: state.prefs.pasteThreshold,
+    })),
+  )
   const [attachments, setAttachments] = useState<readonly Attachment[]>([])
   const [tokens, setTokens] = useState<readonly ComposerToken[]>([])
   const pageComments = usePageComments((state) => (threadId === undefined ? NO_PAGE_COMMENTS : (state[threadId] ?? NO_PAGE_COMMENTS)))
@@ -368,15 +384,16 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
   }, [threadId, projectId])
   const [modelSignal, setModelSignal] = useState(0)
   const modelMenu = useApp((state) => state.modelMenu)
+  const consumedModelMenuRef = useRef(modelMenu)
   useEffect(() => {
-    if (modelMenu > consumedModelMenu && paneFocused(threadId)) {
-      consumedModelMenu = modelMenu
+    if (modelMenu > consumedModelMenuRef.current && paneFocused(threadId)) {
+      consumedModelMenuRef.current = modelMenu
       setModelSignal((value) => value + 1)
     }
-  }, [modelMenu])
+  }, [modelMenu, threadId])
   const [dragging, setDragging] = useState(false)
   const [config, setConfig] = useState<NewConfig>(() => ({
-    ...draftSelection(prefs),
+    ...draftSelection(get().prefs),
     thinking: prefs.defaultThinking,
     fastMode: false,
     mode: prefs.defaultMode,
@@ -433,8 +450,9 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
   useEffect(() => {
     if (followed.current === startKey) return
     followed.current = startKey
-    if (threadId !== undefined || sitsOnDefault(config, prefs)) return
-    const start = draftSelection(prefs)
+    const currentPrefs = get().prefs
+    if (threadId !== undefined || sitsOnDefault(config, currentPrefs)) return
+    const start = draftSelection(currentPrefs)
     touched.current = false
     setConfig((current) => ({ ...current, backend: start.backend, model: start.model, connectionId: start.connectionId, fastMode: supportsFastMode(start.backend) && current.fastMode === true }))
     // eslint-disable-next-line react-hooks/exhaustive-deps

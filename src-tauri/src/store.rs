@@ -4,7 +4,7 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
@@ -55,11 +55,8 @@ pub fn save(app_data: &Path, value: &Value) -> BridgeResult<()> {
     write_atomic(&state_path(app_data), &bytes)
 }
 
-/// Writes through a sibling temp file and rename so readers never see a partial file. Writes are
-/// one at a time, so two saves of one file cannot interleave.
+/// Writes through a unique sibling temp file and atomic rename so readers never see a partial file.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> BridgeResult<()> {
-    static WRITING: Mutex<()> = Mutex::new(());
-    let _writing = WRITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let parent = path.parent().ok_or_else(storage_error)?;
     fs::create_dir_all(parent).map_err(|_| storage_error())?;
     let name = path.file_name().ok_or_else(storage_error)?.to_string_lossy();
@@ -100,10 +97,13 @@ pub fn create_temp(parent: &Path, name: &str) -> std::io::Result<(PathBuf, fs::F
 
 fn random_suffix() -> String {
     use std::hash::{BuildHasher, Hasher};
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
     hasher.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_nanos()));
     hasher.write_u32(std::process::id());
-    format!("{:016x}", hasher.finish())
+    let seq = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+    hasher.write_u64(seq);
+    format!("{:016x}-{:x}", hasher.finish(), seq)
 }
 
 #[cfg(test)]

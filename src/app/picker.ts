@@ -495,7 +495,7 @@ export type PickChange = "same" | "model" | "route"
  */
 export function classifyPick(current: Selection, next: Selection): PickChange {
   if (next.backend !== current.backend) return "route"
-  if (next.backend === "native") return next.model === current.model && next.connectionId === current.connectionId ? "same" : "model"
+  if (next.backend === "native" || next.backend === "codex") return next.model === current.model && next.connectionId === current.connectionId ? "same" : "model"
   if (!takesModel(next.backend)) return "same"
   // Another tool connection is another login, with its own sessions.
   if (next.connectionId !== current.connectionId) return "route"

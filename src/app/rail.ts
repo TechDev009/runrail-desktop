@@ -4,7 +4,7 @@ import type { View } from "./store"
  * The rail's places, each with its digit: Threads 1, Reviews 2, Agents 3, Workflows 4, Evals 5,
  * Integrations 6, Memory 7, Office 8, Custom screen 9.
  */
-export type RailPlace = "threads" | "today" | "reviews" | "agents" | "workflows" | "evals" | "integrations" | "memory" | "usage" | "office" | "custom"
+export type RailPlace = "threads" | "today" | "machines" | "reviews" | "agents" | "workflows" | "evals" | "integrations" | "memory" | "usage" | "office" | "custom"
 
 export interface RailItem {
   readonly place: RailPlace
@@ -31,6 +31,7 @@ const PLACES: readonly { readonly place: RailPlace; readonly label: string; read
   { place: "threads", label: "Threads", keys: "mod+1" },
   { place: "today", label: "Today", keys: "mod+shift+t" },
   { place: "reviews", label: "Reviews", keys: "mod+2" },
+  { place: "machines", label: "Machines", keys: "mod+shift+e" },
   { place: "agents", label: "Agents", keys: "mod+3" },
   { place: "workflows", label: "Workflows", keys: "mod+4" },
   { place: "evals", label: "Evals", keys: "mod+5" },
@@ -49,6 +50,8 @@ export function placeOf(view: View): RailPlace {
       return "threads"
     case "today":
       return "today"
+    case "machines":
+      return "machines"
     case "reviews":
       return "reviews"
     case "agents":

@@ -228,6 +228,8 @@ pub struct Phone {
     /// Published pages' copies, one folder each.
     pages: PathBuf,
     state: Mutex<State>,
+    /// Serializes disk writes without holding `state` across `fsync`.
+    save_lock: Mutex<()>,
     waiting: Mutex<HashMap<u64, mpsc::Sender<Answer>>>,
     next: AtomicU64,
     open: AtomicUsize,
@@ -290,11 +292,12 @@ fn clean_name(name: &str) -> String {
 
 /// Requests reach the server only through loopback: from `tailscale serve`, which names this Mac's
 /// tailnet address or the loopback target, or from this Mac itself. Any other name is a page
-/// rebinding its own domain to 127.0.0.1. Once Tailscale has said this Mac's name, only that name counts.
+/// rebinding its own domain to 127.0.0.1. Tailnet hosts are accepted only once this Mac's own
+/// tailnet name has been confirmed.
 pub fn host_allowed(host: &str, tailnet: Option<&str>) -> bool {
     let name = host.rsplit_once(':').filter(|(_, port)| port.chars().all(|c| c.is_ascii_digit())).map_or(host, |(name, _)| name).to_ascii_lowercase();
     let tailnet_shaped = name.ends_with(".ts.net") && name.len() > ".ts.net".len() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.');
-    name == "127.0.0.1" || name == "localhost" || (tailnet_shaped && tailnet.is_none_or(|own| own.eq_ignore_ascii_case(&name)))
+    name == "127.0.0.1" || name == "localhost" || (tailnet_shaped && tailnet.is_some_and(|own| own.eq_ignore_ascii_case(&name)))
 }
 
 /// The built files a phone may load: its page, its service worker and manifest, and the bundle.
@@ -351,7 +354,11 @@ fn read_request(stream: &mut TcpStream, deadline: Instant) -> Result<Request, Re
         let Some((name, value)) = line.split_once(':') else {
             return Err(Response::error(400, "PHONE_BAD_REQUEST", "header is invalid"));
         };
-        headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
+        let key = name.trim().to_ascii_lowercase();
+        if matches!(key.as_str(), "content-length" | "host" | "transfer-encoding") && headers.contains_key(&key) {
+            return Err(Response::error(400, "PHONE_BAD_REQUEST", "duplicate header"));
+        }
+        headers.insert(key, value.trim().to_string());
     }
     if headers.contains_key("transfer-encoding") {
         return Err(Response::error(411, "PHONE_LENGTH_REQUIRED", "send a Content-Length"));
@@ -426,6 +433,7 @@ impl Phone {
             path,
             pages: app_data.join("phone-pages"),
             state: Mutex::new(State { saved, pairing: None, server: None, problem }),
+            save_lock: Mutex::new(()),
             waiting: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
             open: AtomicUsize::new(0),
@@ -437,17 +445,23 @@ impl Phone {
 
     /// Starts the server at launch when the person left phone access on.
     pub fn start_if_enabled(self: &Arc<Self>) {
-        let mut state = lock(&self.state);
-        if Self::unpair_idle(&mut state, now_ms()) {
-            let _ = self.save(&state);
-        }
-        if state.saved.enabled {
-            if let Err(error) = self.start(&mut state) {
-                state.problem = Some(error.message);
+        let (to_save, tailnet_port) = {
+            let mut state = lock(&self.state);
+            let dirty = Self::unpair_idle(&mut state, now_ms());
+            if state.saved.enabled {
+                if let Err(error) = self.start(&mut state) {
+                    state.problem = Some(error.message);
+                }
             }
+            let bytes = dirty.then(|| Self::serialize_saved(&state).ok()).flatten();
+            let port = state.server.as_ref().map(|server| server.port);
+            (bytes, port)
+        };
+        if let Some(bytes) = to_save {
+            let _ = self.write_saved(&bytes);
         }
-        if state.server.is_some() {
-            let (phone, port) = (Arc::clone(self), state.server.as_ref().map_or(0, |server| server.port));
+        if let Some(port) = tailnet_port {
+            let phone = Arc::clone(self);
             let _ = std::thread::Builder::new().name("runrail-phone-tailnet".into()).spawn(move || phone.note_tailnet(crate::tailscale::status(port).name.as_deref()));
         }
     }
@@ -467,11 +481,15 @@ impl Phone {
     }
 
     pub fn status(&self) -> PhoneStatus {
-        let mut state = lock(&self.state);
-        if Self::unpair_idle(&mut state, now_ms()) {
-            let _ = self.save(&state);
+        let (status, to_save) = {
+            let mut state = lock(&self.state);
+            let to_save = Self::unpair_idle(&mut state, now_ms()).then(|| Self::serialize_saved(&state).ok()).flatten();
+            (Self::status_of(&state), to_save)
+        };
+        if let Some(bytes) = to_save {
+            let _ = self.write_saved(&bytes);
         }
-        Self::status_of(&state)
+        status
     }
 
     fn status_of(state: &State) -> PhoneStatus {
@@ -488,29 +506,36 @@ impl Phone {
         }
     }
 
-    fn save(&self, state: &State) -> BridgeResult<()> {
-        let bytes = serde_json::to_vec_pretty(&state.saved).map_err(|_| BridgeError::new("PHONE_SAVE_FAILED", "phone access settings could not be written"))?;
-        write_atomic(&self.path, &bytes)
+    fn serialize_saved(state: &State) -> BridgeResult<Vec<u8>> {
+        serde_json::to_vec_pretty(&state.saved).map_err(|_| BridgeError::new("PHONE_SAVE_FAILED", "phone access settings could not be written"))
     }
 
-    fn changed(&self, state: &State) {
-        if let Ok(status) = serde_json::to_value(Self::status_of(state)) {
-            (self.emit)("phone:changed", status);
+    fn write_saved(&self, bytes: &[u8]) -> BridgeResult<()> {
+        let _guard = lock(&self.save_lock);
+        write_atomic(&self.path, bytes)
+    }
+
+    fn emit_changed(&self, status: PhoneStatus) {
+        if let Ok(value) = serde_json::to_value(status) {
+            (self.emit)("phone:changed", value);
         }
     }
 
     pub fn set(self: &Arc<Self>, on: bool) -> BridgeResult<PhoneStatus> {
-        let mut state = lock(&self.state);
-        state.problem = None;
-        if on {
-            self.start(&mut state)?;
-        } else {
-            Self::stop_server(&mut state);
-            state.pairing = None;
-        }
-        state.saved.enabled = on;
-        self.save(&state)?;
-        Ok(Self::status_of(&state))
+        let (status, bytes) = {
+            let mut state = lock(&self.state);
+            state.problem = None;
+            if on {
+                self.start(&mut state)?;
+            } else {
+                Self::stop_server(&mut state);
+                state.pairing = None;
+            }
+            state.saved.enabled = on;
+            (Self::status_of(&state), Self::serialize_saved(&state)?)
+        };
+        self.write_saved(&bytes)?;
+        Ok(status)
     }
 
     fn start(self: &Arc<Self>, state: &mut State) -> BridgeResult<()> {
@@ -555,10 +580,13 @@ impl Phone {
     }
 
     pub fn forget(&self, id: &str) -> BridgeResult<PhoneStatus> {
-        let mut state = lock(&self.state);
-        state.saved.devices.retain(|device| device.id != id);
-        self.save(&state)?;
-        Ok(Self::status_of(&state))
+        let (status, bytes) = {
+            let mut state = lock(&self.state);
+            state.saved.devices.retain(|device| device.id != id);
+            (Self::status_of(&state), Self::serialize_saved(&state)?)
+        };
+        self.write_saved(&bytes)?;
+        Ok(status)
     }
 
     /// The thread's read-only link, made the first time it is asked for.
@@ -566,16 +594,19 @@ impl Phone {
         if thread_id.is_empty() || thread_id.len() > 80 || !thread_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
             return Err(BridgeError::new("PHONE_SHARE_INVALID", "That thread cannot be shared."));
         }
-        let mut state = lock(&self.state);
-        if state.server.is_none() {
-            return Err(BridgeError::new("PHONE_OFF", "Turn on phone access first."));
-        }
-        if let Some(existing) = state.saved.shares.iter().find(|share| share.thread_id.as_deref() == Some(thread_id)) {
-            return Ok(existing.clone());
-        }
-        let share = Self::new_share(&state, ShareKind::Thread, title, Some(thread_id.to_string()), None)?;
-        state.saved.shares.push(share.clone());
-        self.save(&state)?;
+        let (share, bytes) = {
+            let mut state = lock(&self.state);
+            if state.server.is_none() {
+                return Err(BridgeError::new("PHONE_OFF", "Turn on phone access first."));
+            }
+            if let Some(existing) = state.saved.shares.iter().find(|share| share.thread_id.as_deref() == Some(thread_id)) {
+                return Ok(existing.clone());
+            }
+            let share = Self::new_share(&state, ShareKind::Thread, title, Some(thread_id.to_string()), None)?;
+            state.saved.shares.push(share.clone());
+            (share, Self::serialize_saved(&state)?)
+        };
+        self.write_saved(&bytes)?;
         Ok(share)
     }
 
@@ -589,10 +620,20 @@ impl Phone {
             Self::new_share(&state, ShareKind::Page, title, None, Some(plan))?
         };
         crate::pages::copy(root, plan, &self.pages.join(&share.id))?;
-        let mut state = lock(&self.state);
-        state.saved.shares.push(share.clone());
-        if let Err(error) = self.save(&state) {
-            state.saved.shares.retain(|item| item.id != share.id);
+        let bytes = {
+            let mut state = lock(&self.state);
+            state.saved.shares.push(share.clone());
+            match Self::serialize_saved(&state) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    state.saved.shares.retain(|item| item.id != share.id);
+                    let _ = std::fs::remove_dir_all(self.pages.join(&share.id));
+                    return Err(error);
+                }
+            }
+        };
+        if let Err(error) = self.write_saved(&bytes) {
+            lock(&self.state).saved.shares.retain(|item| item.id != share.id);
             let _ = std::fs::remove_dir_all(self.pages.join(&share.id));
             return Err(error);
         }
@@ -620,14 +661,17 @@ impl Phone {
 
     /// Revokes a link; a page's copy goes with it.
     pub fn unshare(&self, id: &str) -> BridgeResult<PhoneStatus> {
-        let mut state = lock(&self.state);
-        let removed: Vec<Share> = state.saved.shares.iter().filter(|share| share.id == id).cloned().collect();
-        state.saved.shares.retain(|share| share.id != id);
-        self.save(&state)?;
+        let (removed, status, bytes) = {
+            let mut state = lock(&self.state);
+            let removed: Vec<Share> = state.saved.shares.iter().filter(|share| share.id == id).cloned().collect();
+            state.saved.shares.retain(|share| share.id != id);
+            (removed, Self::status_of(&state), Self::serialize_saved(&state)?)
+        };
+        self.write_saved(&bytes)?;
         for share in removed.iter().filter(|share| share.kind == ShareKind::Page) {
             let _ = std::fs::remove_dir_all(self.pages.join(&share.id));
         }
-        Ok(Self::status_of(&state))
+        Ok(status)
     }
 
     /// A new link for a workflow, replacing the one it had; its secret is returned only here.
@@ -636,28 +680,34 @@ impl Phone {
         if !plain(project_id, 80) || !plain(workflow_id, 64) {
             return Err(BridgeError::new("PHONE_HOOK_INVALID", "That workflow cannot have a link."));
         }
-        let mut state = lock(&self.state);
-        if state.server.is_none() {
-            return Err(BridgeError::new("PHONE_OFF", "Turn on phone access first."));
-        }
-        state.saved.hooks.retain(|hook| hook.project_id != project_id || hook.workflow_id != workflow_id);
-        if state.saved.hooks.len() >= MAX_HOOKS {
-            return Err(BridgeError::new("PHONE_HOOK_LIMIT", "Too many workflows have links. Remove some first."));
-        }
-        let secret = random_bytes::<24>()?;
-        let id = random_bytes::<8>()?;
-        let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(secret);
-        let hook = Hook { id: format!("hk-{}", id.iter().map(|byte| format!("{byte:02x}")).collect::<String>()), project_id: project_id.into(), workflow_id: workflow_id.into(), token_hash: token_hash(&token), created_at: now_ms(), used_at: 0 };
-        state.saved.hooks.push(hook.clone());
-        self.save(&state)?;
-        Ok(NewHook { hook: hook.info(), token })
+        let (new_hook, bytes) = {
+            let mut state = lock(&self.state);
+            if state.server.is_none() {
+                return Err(BridgeError::new("PHONE_OFF", "Turn on phone access first."));
+            }
+            state.saved.hooks.retain(|hook| hook.project_id != project_id || hook.workflow_id != workflow_id);
+            if state.saved.hooks.len() >= MAX_HOOKS {
+                return Err(BridgeError::new("PHONE_HOOK_LIMIT", "Too many workflows have links. Remove some first."));
+            }
+            let secret = random_bytes::<24>()?;
+            let id = random_bytes::<8>()?;
+            let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(secret);
+            let hook = Hook { id: format!("hk-{}", id.iter().map(|byte| format!("{byte:02x}")).collect::<String>()), project_id: project_id.into(), workflow_id: workflow_id.into(), token_hash: token_hash(&token), created_at: now_ms(), used_at: 0 };
+            state.saved.hooks.push(hook.clone());
+            (NewHook { hook: hook.info(), token }, Self::serialize_saved(&state)?)
+        };
+        self.write_saved(&bytes)?;
+        Ok(new_hook)
     }
 
     pub fn hook_remove(&self, id: &str) -> BridgeResult<PhoneStatus> {
-        let mut state = lock(&self.state);
-        state.saved.hooks.retain(|hook| hook.id != id);
-        self.save(&state)?;
-        Ok(Self::status_of(&state))
+        let (status, bytes) = {
+            let mut state = lock(&self.state);
+            state.saved.hooks.retain(|hook| hook.id != id);
+            (Self::status_of(&state), Self::serialize_saved(&state)?)
+        };
+        self.write_saved(&bytes)?;
+        Ok(status)
     }
 
     /// A call to a workflow's link: the page starts the run, if the workflow is on.
@@ -673,7 +723,7 @@ impl Phone {
             return Response::error(415, "PHONE_HOOK_NOT_TEXT", "Send text, such as JSON.");
         };
         let hash = token_hash(token);
-        let hook = {
+        let (hook, to_save) = {
             let mut state = lock(&self.state);
             let now = now_ms();
             let Some(hook) = state.saved.hooks.iter_mut().find(|hook| same(hook.token_hash.as_bytes(), hash.as_bytes())) else {
@@ -684,9 +734,11 @@ impl Phone {
             }
             hook.used_at = now;
             let hook = hook.clone();
-            let _ = self.save(&state);
-            hook
+            (hook, Self::serialize_saved(&state).ok())
         };
+        if let Some(bytes) = to_save {
+            let _ = self.write_saved(&bytes);
+        }
         self.relay(&hook.id, "hook.fire", json!({ "projectId": hook.project_id, "workflowId": hook.workflow_id, "input": input }))
     }
 
@@ -707,28 +759,35 @@ impl Phone {
                 return Err(BridgeError::new("PHONE_PUSH_INVALID", "That notification subscription is not valid."));
             }
         }
-        let mut state = lock(&self.state);
-        let entry = state.saved.devices.iter_mut().find(|entry| entry.id == device).ok_or_else(|| BridgeError::new("PHONE_NOT_PAIRED", "That phone is not paired."))?;
-        entry.push = push;
-        self.save(&state)?;
-        self.changed(&state);
+        let (status, bytes) = {
+            let mut state = lock(&self.state);
+            let entry = state.saved.devices.iter_mut().find(|entry| entry.id == device).ok_or_else(|| BridgeError::new("PHONE_NOT_PAIRED", "That phone is not paired."))?;
+            entry.push = push;
+            (Self::status_of(&state), Self::serialize_saved(&state)?)
+        };
+        self.write_saved(&bytes)?;
+        self.emit_changed(status);
         Ok(())
     }
 
     pub fn push_targets(&self) -> Vec<PushTarget> {
-        let mut state = lock(&self.state);
-        if Self::unpair_idle(&mut state, now_ms()) {
-            let _ = self.save(&state);
+        let (targets, to_save) = {
+            let mut state = lock(&self.state);
+            let to_save = Self::unpair_idle(&mut state, now_ms()).then(|| Self::serialize_saved(&state).ok()).flatten();
+            let targets = state
+                .saved
+                .devices
+                .iter()
+                .filter_map(|device| {
+                    let push = device.push.as_ref()?;
+                    Some(PushTarget { device: device.id.clone(), subscription: push.get("subscription")?.clone(), origin: push.get("origin")?.as_str()?.to_string() })
+                })
+                .collect();
+            (targets, to_save)
+        };
+        if let Some(bytes) = to_save {
+            let _ = self.write_saved(&bytes);
         }
-        let targets = state
-            .saved
-            .devices
-            .iter()
-            .filter_map(|device| {
-                let push = device.push.as_ref()?;
-                Some(PushTarget { device: device.id.clone(), subscription: push.get("subscription")?.clone(), origin: push.get("origin")?.as_str()?.to_string() })
-            })
-            .collect();
         targets
     }
 
@@ -829,6 +888,12 @@ impl Phone {
         let Some(path) = crate::pages::resolve(&self.pages.join(&share.id), file) else {
             return Response::error(404, "PHONE_NOT_FOUND", "not found");
         };
+        let Ok(meta) = std::fs::metadata(&path) else {
+            return Response::error(404, "PHONE_NOT_FOUND", "not found");
+        };
+        if meta.len() > crate::pages::MAX_BYTES {
+            return Response::error(413, "PHONE_PAGE_TOO_LARGE", "file is too large");
+        }
         let Ok(bytes) = std::fs::read(&path) else {
             return Response::error(404, "PHONE_NOT_FOUND", "not found");
         };
@@ -846,34 +911,41 @@ impl Phone {
         let Ok(input) = serde_json::from_slice::<Input>(body) else {
             return Response::error(400, "PHONE_BAD_REQUEST", "send a code");
         };
-        let mut state = lock(&self.state);
-        let now = now_ms();
-        let Some(pairing) = state.pairing.as_mut().filter(|pairing| pairing.expires_at > now) else {
-            return Response::error(403, "PHONE_PAIRING_EXPIRED", &format!("No pairing code is open. Show a new one on your {COMPUTER}."));
-        };
-        pairing.tries += 1;
-        if !same(normal_code(&input.code).as_bytes(), pairing.code.as_bytes()) {
-            let used = pairing.tries >= PAIRING_TRIES;
-            if used {
-                state.pairing = None;
+        let (token, id, status, bytes) = {
+            let mut state = lock(&self.state);
+            let now = now_ms();
+            let Some(pairing) = state.pairing.as_mut().filter(|pairing| pairing.expires_at > now) else {
+                return Response::error(403, "PHONE_PAIRING_EXPIRED", &format!("No pairing code is open. Show a new one on your {COMPUTER}."));
+            };
+            pairing.tries += 1;
+            if !same(normal_code(&input.code).as_bytes(), pairing.code.as_bytes()) {
+                let used = pairing.tries >= PAIRING_TRIES;
+                if used {
+                    state.pairing = None;
+                }
+                return Response::error(403, "PHONE_PAIRING_WRONG", &if used { format!("That code is not right, and it is used up. Show a new one on your {COMPUTER}.") } else { "That code is not right.".to_string() });
             }
-            return Response::error(403, "PHONE_PAIRING_WRONG", &if used { format!("That code is not right, and it is used up. Show a new one on your {COMPUTER}.") } else { "That code is not right.".to_string() });
-        }
-        state.pairing = None;
-        if state.saved.devices.len() >= MAX_DEVICES {
-            return Response::error(409, "PHONE_DEVICE_LIMIT", &format!("Too many phones are paired. Remove one on your {COMPUTER} first."));
-        }
-        let (Ok(secret), Ok(id)) = (random_bytes::<32>(), random_bytes::<8>()) else {
-            return Response::error(503, "PHONE_RANDOM_FAILED", "Try again.");
+            state.pairing = None;
+            if state.saved.devices.len() >= MAX_DEVICES {
+                return Response::error(409, "PHONE_DEVICE_LIMIT", &format!("Too many phones are paired. Remove one on your {COMPUTER} first."));
+            }
+            let (Ok(secret), Ok(id)) = (random_bytes::<32>(), random_bytes::<8>()) else {
+                return Response::error(503, "PHONE_RANDOM_FAILED", "Try again.");
+            };
+            let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(secret);
+            let id = format!("ph-{}", id.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+            state.saved.devices.push(Device { id: id.clone(), name: clean_name(&input.name), token_hash: token_hash(&token), added_at: now, seen_at: now, push: None });
+            let Ok(bytes) = Self::serialize_saved(&state) else {
+                state.saved.devices.retain(|device| device.id != id);
+                return Response::error(503, "PHONE_SAVE_FAILED", &format!("The pairing could not be saved on your {COMPUTER}."));
+            };
+            (token, id, Self::status_of(&state), bytes)
         };
-        let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(secret);
-        let id = format!("ph-{}", id.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
-        state.saved.devices.push(Device { id: id.clone(), name: clean_name(&input.name), token_hash: token_hash(&token), added_at: now, seen_at: now, push: None });
-        if self.save(&state).is_err() {
-            state.saved.devices.retain(|device| device.id != id);
+        if self.write_saved(&bytes).is_err() {
+            lock(&self.state).saved.devices.retain(|device| device.id != id);
             return Response::error(503, "PHONE_SAVE_FAILED", &format!("The pairing could not be saved on your {COMPUTER}."));
         }
-        self.changed(&state);
+        self.emit_changed(status);
         Response::json(200, &json!({ "token": token, "device": id }))
     }
 
@@ -884,19 +956,29 @@ impl Phone {
             return None;
         }
         let hash = token_hash(token);
-        let mut state = lock(&self.state);
-        let now = now_ms();
-        if Self::unpair_idle(&mut state, now) {
-            let _ = self.save(&state);
-            self.changed(&state);
+        let (id, to_save, changed_status) = {
+            let mut state = lock(&self.state);
+            let now = now_ms();
+            let unpaired = Self::unpair_idle(&mut state, now);
+            let mut seen_updated = false;
+            let id = state.saved.devices.iter_mut().find(|device| same(device.token_hash.as_bytes(), hash.as_bytes())).map(|device| {
+                if now.saturating_sub(device.seen_at) > SEEN_WRITE_MS {
+                    device.seen_at = now;
+                    seen_updated = true;
+                }
+                device.id.clone()
+            });
+            let to_save = (unpaired || seen_updated).then(|| Self::serialize_saved(&state).ok()).flatten();
+            let changed_status = unpaired.then(|| Self::status_of(&state));
+            (id, to_save, changed_status)
+        };
+        if let Some(bytes) = to_save {
+            let _ = self.write_saved(&bytes);
         }
-        let device = state.saved.devices.iter_mut().find(|device| same(device.token_hash.as_bytes(), hash.as_bytes()))?;
-        let id = device.id.clone();
-        if now.saturating_sub(device.seen_at) > SEEN_WRITE_MS {
-            device.seen_at = now;
-            let _ = self.save(&state);
+        if let Some(status) = changed_status {
+            self.emit_changed(status);
         }
-        Some(id)
+        id
     }
 
     fn call(&self, authorization: Option<&str>, body: &[u8]) -> Response {
@@ -965,8 +1047,13 @@ mod tests {
 
     #[test]
     fn hosts_are_this_mac_or_its_tailnet_name() {
-        for host in ["127.0.0.1:4000", "localhost:4000", "mac.tail1234.ts.net", "mac.tail1234.ts.net:8443", "MAC.Tail1234.TS.NET"] {
+        for host in ["127.0.0.1:4000", "localhost:4000"] {
             assert!(host_allowed(host, None), "{host}");
+            assert!(host_allowed(host, Some("mac.tail1234.ts.net")), "{host}");
+        }
+        // Tailnet names are refused until this Mac's own tailnet name is known.
+        for host in ["mac.tail1234.ts.net", "mac.tail1234.ts.net:8443", "MAC.Tail1234.TS.NET"] {
+            assert!(!host_allowed(host, None), "{host}");
             assert!(host_allowed(host, Some("mac.tail1234.ts.net")), "{host}");
         }
         for host in ["", "evil.example", "ts.net", ".ts.net", "ts.net.evil.example", "a.ts.net:x", "a b.ts.net", "10.0.0.2:4000"] {
@@ -1088,8 +1175,11 @@ mod tests {
         let phone = Phone::new(&dir, emit, assets);
         let _ = slot.set(Arc::clone(&phone));
         let port = phone.set(true).expect("on").port;
+        phone.note_tailnet(Some("mac.tail1.ts.net"));
 
         let (status, page) = exchange(port, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        assert_eq!(exchange(port, "POST /api/pair HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\n{}").0, 400);
+        assert_eq!(exchange(port, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: 127.0.0.1\r\n\r\n").0, 400);
         assert_eq!(status, 200);
         assert!(page.contains("Content-Security-Policy: default-src 'self'") && page.ends_with("<!doctype html>"));
         assert_eq!(exchange(port, "GET /index.html HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").0, 404);

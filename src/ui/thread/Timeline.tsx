@@ -319,21 +319,38 @@ function rowKind(row: Row): string {
   return row.type === "steps" ? "tool" : row.type
 }
 
+const MAX_OPEN_FOLDS = 256
+
 /** Open folds are remembered per turn, so scrolling a folded turn out of view and back keeps it open. */
 const useOpenWork = create<Readonly<Record<string, boolean>>>()(() => ({}))
 /** Open runs of calls, by row key, kept the same way. */
 const useOpenSteps = create<Readonly<Record<string, boolean>>>()(() => ({}))
 
+function setBoundedFlag(store: typeof useOpenWork, key: string, value: boolean): void {
+  store.setState((prev) => {
+    if (value) {
+      const entries = Object.entries(prev).filter(([k, v]) => v && k !== key)
+      if (entries.length >= MAX_OPEN_FOLDS) entries.splice(0, entries.length - MAX_OPEN_FOLDS + 1)
+      entries.push([key, true])
+      return Object.fromEntries(entries)
+    }
+    if (prev[key] === undefined) return prev
+    const next = { ...prev }
+    delete next[key]
+    return next
+  }, true)
+}
+
 function StepsRow({ row, workspace }: { readonly row: Row & { readonly type: "steps" }; readonly workspace?: string }) {
   const open = useOpenSteps((state) => state[row.key] === true)
-  return <StepsGroup items={row.items} approved={row.approved} open={open} onToggle={() => useOpenSteps.setState({ [row.key]: !open })} {...(workspace === undefined ? {} : { workspace })} />
+  return <StepsGroup items={row.items} approved={row.approved} open={open} onToggle={() => setBoundedFlag(useOpenSteps, row.key, !open)} {...(workspace === undefined ? {} : { workspace })} />
 }
 
 function WorkRow({ row, render }: { readonly row: Row & { readonly type: "work" }; readonly render: (row: Row) => ReactNode }) {
   const open = useOpenWork((state) => state[row.turnId] === true)
   return (
     <div className={cx("row-work", open && "is-open")}>
-      <button type="button" className="disclosure work-head" onClick={() => useOpenWork.setState({ [row.turnId]: !open })} aria-expanded={open}>
+      <button type="button" className="disclosure work-head" onClick={() => setBoundedFlag(useOpenWork, row.turnId, !open)} aria-expanded={open}>
         <span>{row.took < 1_000 ? "Worked" : `Worked for ${duration(row.took)}`}</span>
         {row.steps > 0 && <span className="work-steps">{plural(row.steps, "step")}</span>}
         {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
@@ -405,9 +422,13 @@ export function WorkingFooter({ threadId, runtime }: { readonly threadId: string
 export function Timeline({ threadId, runtime, workspace }: { readonly threadId: string; readonly runtime: ThreadRuntime; readonly workspace?: string }) {
   const tasks = useTaskRows(threadId)
   const agentTurn = runtime.timeline.activeTurnId ?? runtime.timeline.lastTurnEnd?.turnId
-  const agentItems = runtime.timeline.items.filter((item): item is ToolItem => item.kind === "tool" && (item.agent !== undefined || item.presentation.kind === "agent") && item.turnId === agentTurn)
-  const agents: TaskRow[] = agentItems.map((item) => ({ id: item.callId, kind: "agent", status: (item.agentStatus ?? item.status) === "running" ? "running" : (item.agentStatus ?? item.status) === "failed" ? "failed" : "completed", label: item.agent?.title ?? item.presentation.title }))
-  for (const task of tasks.running) if (task.kind === "agent" && !agentItems.some((item) => item.callId === task.callId)) agents.push(task)
+  const agents = useMemo<TaskRow[]>(() => {
+    const agentItems = runtime.timeline.items.filter((item): item is ToolItem => item.kind === "tool" && (item.agent !== undefined || item.presentation.kind === "agent") && item.turnId === agentTurn)
+    const result: TaskRow[] = agentItems.map((item) => ({ id: item.callId, kind: "agent", status: (item.agentStatus ?? item.status) === "running" ? "running" : (item.agentStatus ?? item.status) === "failed" ? "failed" : "completed", label: item.agent?.title ?? item.presentation.title }))
+    const seenIds = new Set(agentItems.map((item) => item.callId))
+    for (const task of tasks.running) if (task.kind === "agent" && (task.callId === undefined || !seenIds.has(task.callId))) result.push(task)
+    return result
+  }, [runtime.timeline.items, agentTurn, tasks.running])
   const showReasoning = useApp((state) => state.prefs.reasoning !== "hidden")
   const compact = useApp((state) => state.prefs.density === "compact")
   const palette = useApp((state) => state.prefs.palette)
@@ -508,8 +529,8 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
 
   useEffect(() => {
     if (found === undefined) return
-    if (found.turnId !== undefined) useOpenWork.setState({ [found.turnId]: true })
-    if (found.group !== undefined) useOpenSteps.setState({ [found.group]: true })
+    if (found.turnId !== undefined) setBoundedFlag(useOpenWork, found.turnId, true)
+    if (found.group !== undefined) setBoundedFlag(useOpenSteps, found.group, true)
     virtualizer.scrollToIndex(found.index, { align: "center" })
     requestAnimationFrame(() => {
       const element = scrollRef.current
@@ -535,7 +556,7 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
       revealRange(element, range)
     })
     return () => cancelAnimationFrame(frame)
-  })
+  }, [find, found?.index, rank, matchId, rows, virtualizer.range?.startIndex, virtualizer.range?.endIndex])
   useEffect(() => {
     if (find === undefined) clearFind()
   }, [find === undefined])

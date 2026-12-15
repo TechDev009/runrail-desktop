@@ -850,8 +850,8 @@ class FakeEngine {
         apiVersion: "1.0",
         supportedProtocols: [1],
         runrailVersion: "preview",
-        capabilities: [...Object.keys(CAPABILITIES), "browser", "session.compact", "session.usage", "turn.steer.live", "checkpoints", "session.rewind"],
-        capabilityStatus: { ...CAPABILITIES, checkpoints: "available", "session.rewind": "available", browser: this.browserTools ? "available" : "configurable", "threads.tools": this.threadTools ? "available" : "configurable", "computer.tools": this.computerTools ? "available" : "configurable", "image.tools": this.imageTools ? "available" : "configurable", "session.compact": COMPACTING_BACKENDS.has(input.backend) ? "available" : "unavailable", "session.usage": "available", "turn.steer.live": STEERING_BACKENDS.has(input.backend) ? "available" : "unavailable" },
+        capabilities: [...Object.keys(CAPABILITIES), "browser", "session.compact", "session.usage", "turn.codex", "turn.steer.live", "checkpoints", "session.rewind"],
+        capabilityStatus: { ...CAPABILITIES, checkpoints: "available", "session.rewind": "available", browser: this.browserTools ? "available" : "configurable", "threads.tools": this.threadTools ? "available" : "configurable", "computer.tools": this.computerTools ? "available" : "configurable", "image.tools": this.imageTools ? "available" : "configurable", "session.compact": COMPACTING_BACKENDS.has(input.backend) ? "available" : "unavailable", "session.usage": "available", "turn.codex": input.backend === "codex" ? "available" : "unavailable", "turn.steer.live": STEERING_BACKENDS.has(input.backend) ? "available" : "unavailable" },
       },
     }
     this.event("session.started", { snapshot: this.snapshot("idle") })
@@ -1655,6 +1655,10 @@ class FakeEngine {
         return { sessionId: this.info.sessionId, source: "transcript", items: this.conversation.slice(-max), truncated: this.conversation.length > max, lastSeq: this.seq }
       }
       case "turn.enqueue":
+        if (this.info.backend === "codex" && typeof params.codex === "object" && params.codex !== null) {
+          if ("model" in params.codex && typeof params.codex.model === "string") this.model = params.codex.model
+          if ("thinking" in params.codex && typeof params.codex.thinking === "string") this.thinking = params.codex.thinking
+        }
         return this.enqueue(params.recall === true ? await withFakeRecall(params.message) : params.message, false)
       case "session.checkpoint.changes":
         return { checkpoint: { n: 1, at: this.promptAt(params).at }, files: REWIND_FILES }

@@ -17,6 +17,8 @@ import type { PreviewScenario } from "../src/host/fakeConnections"
 const PROJECT = "p1"
 let starts: EngineStartInput[]
 let turns: string[]
+let messages: unknown[]
+let turnSettings: unknown[]
 /** How many engines had started when each turn was sent. */
 let turnAfter: number[]
 
@@ -28,6 +30,10 @@ function use(scenario: PreviewScenario = {}): void {
   const after: number[] = []
   starts = started
   turns = enqueued
+  const submitted: unknown[] = []
+  messages = submitted
+  const settings: unknown[] = []
+  turnSettings = settings
   turnAfter = after
   setHost({
     ...host,
@@ -37,6 +43,8 @@ function use(scenario: PreviewScenario = {}): void {
     },
     rpc: async (engineId, method, params) => {
       if (method !== "turn.enqueue") return host.rpc(engineId, method, params)
+      submitted.push(params?.message)
+      settings.push(params?.codex)
       enqueued.push(engineId)
       after.push(started.length)
       return {}
@@ -213,6 +221,70 @@ describe("changing what a thread runs on", () => {
       [thread.id, "gpt-5.5", "openai"],
       [thread.id, "gpt-5.5-mini", "openai"],
     ])
+    await stopEngine(thread.id)
+  })
+
+  test("Codex takes the latest model and effort without restarting the account", async () => {
+    const thread = createThread({ projectId: PROJECT, backend: "codex", model: "first", thinking: "low" })
+    await ensureEngine(thread.id)
+    setModel(thread.id, undefined, "high")
+    expect(runtimeOf(thread.id).engine).toBe("ready")
+    setModel(thread.id, { model: "second" })
+    setModel(thread.id, undefined, "medium")
+    send(thread.id, { text: "next", anyway: true })
+    await until(() => turns.length === 1)
+    expect(turnSettings).toEqual([{ model: "second", thinking: "medium" }])
+    expect(threadStarts(thread)).toHaveLength(1)
+    expect(runtimeOf(thread.id).restartPending).toBeFalsy()
+    setModel(thread.id, { model: undefined })
+    send(thread.id, { text: "default", anyway: true })
+    await until(() => turns.length === 2)
+    expect(turnSettings[1]).toEqual({ model: null, thinking: "medium" })
+    expect(threadStarts(thread)).toHaveLength(1)
+    await stopEngine(thread.id)
+  })
+
+  test("a busy Codex subscription keeps the running turn when its selection changes", async () => {
+    const thread = createThread({ projectId: PROJECT, backend: "codex", model: "preview-codex-small", connectionId: "codex-1" })
+    await ensureEngine(thread.id)
+    patchRuntime(thread.id, (current) => ({ timeline: { ...current.timeline, activeTurnId: "running", status: "running" } }))
+    setModel(thread.id, undefined, "high")
+    expect(runtimeOf(thread.id).restartPending).toBeFalsy()
+    expect(runtimeOf(thread.id).timeline.activeTurnId).toBe("running")
+    expect(threadStarts(thread)).toHaveLength(1)
+    await stopEngine(thread.id)
+  })
+
+  test("an older Codex engine still restarts to apply effort", async () => {
+    const thread = createThread({ projectId: PROJECT, backend: "codex", thinking: "low" })
+    await ensureEngine(thread.id)
+    patchRuntime(thread.id, { contract: { capabilities: {} } })
+    setModel(thread.id, undefined, "high")
+    await until(() => threadStarts(thread).length === 2 && runtimeOf(thread.id).engine === "ready")
+    expect(threadStarts(thread)[1]?.thinking).toBe("high")
+    await stopEngine(thread.id)
+  })
+
+  test("switching Codex subscriptions keeps the thread and sends context to the selected login", async () => {
+    const thread = createThread({ projectId: PROJECT, backend: "codex", model: "preview-codex-small" })
+    await ensureEngine(thread.id)
+    patchRuntime(thread.id, (current) => ({
+      timeline: { ...current.timeline, items: [
+        { kind: "user", key: "a", text: "previous request", state: "sent", attachments: 0, at: 1 },
+        { kind: "assistant", key: "b", text: "previous answer", streaming: false, at: 2 },
+        { kind: "user", key: "c", text: "unsent secret", state: "failed", attachments: 0, at: 3 },
+      ] },
+    }))
+    setModel(thread.id, { model: thread.model, connectionId: "codex-1" })
+    send(thread.id, { text: "follow up", anyway: true })
+    await until(() => turns.length === 1)
+    expect(threadStarts(thread).map((start) => start.toolConnectionId)).toEqual([undefined, "codex-1"])
+    expect(threadStarts(thread).map((start) => start.sessionId)).toEqual([thread.id, thread.id])
+    expect(get().threads).toHaveLength(1)
+    expect(messages[0]).toContain("previous request")
+    expect(messages[0]).toContain("previous answer")
+    expect(messages[0]).not.toContain("unsent secret")
+    expect(messages[0]).not.toContain("Asked: follow up")
     await stopEngine(thread.id)
   })
 

@@ -10,7 +10,7 @@ use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex, OnceLock};
+use std::sync::{mpsc, Arc, Condvar, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -369,6 +369,7 @@ struct Engine {
     contract: Value,
     stream_stop: Mutex<Option<Arc<StreamStop>>>,
     exited: AtomicBool,
+    ssh_control: Option<PathBuf>,
 }
 
 /// Ends one event stream. Shutting its socket wakes a read waiting on an idle engine, so an idle
@@ -440,10 +441,20 @@ impl Engine {
     fn terminate(&self) {
         self.exited.store(true, Ordering::Release);
         self.stop_stream();
-        let Ok(mut child) = self.child.lock() else {
-            return;
-        };
-        terminate_child(&mut child);
+        if let Ok(mut child) = self.child.lock() {
+            terminate_child(&mut child);
+        }
+        if let Some(control) = &self.ssh_control {
+            let _ = std::fs::remove_file(control);
+        }
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        if let Some(control) = &self.ssh_control {
+            let _ = std::fs::remove_file(control);
+        }
     }
 }
 
@@ -480,6 +491,8 @@ pub struct Supervisor {
     credentials: CredentialStorage,
     emit: Emitter,
     monitor_started: AtomicBool,
+    monitor_stop: AtomicBool,
+    monitor_wake: Condvar,
 }
 
 fn state_error() -> BridgeError {
@@ -500,6 +513,8 @@ impl Supervisor {
             credentials,
             emit,
             monitor_started: AtomicBool::new(false),
+            monitor_stop: AtomicBool::new(false),
+            monitor_wake: Condvar::new(),
         })
     }
 
@@ -636,7 +651,7 @@ impl Supervisor {
             Some(remote) => self.spawn_remote(input, &remote, &String::from_utf8_lossy(&config))?,
             None => {
                 let mut command = self.launch_command(&input, &session_dir, &config_path)?;
-                spawn_engine(&mut command, input, None)?
+                spawn_engine(&mut command, input, None, None)?
             }
         };
         let engine = Arc::new(engine);
@@ -645,6 +660,7 @@ impl Supervisor {
             .lock()
             .map_err(|_| state_error())?
             .insert(info.engine_id.clone(), engine);
+        self.monitor_wake.notify_all();
         self.ensure_monitor();
         Ok(info)
     }
@@ -814,13 +830,26 @@ impl Supervisor {
         }
         let weak = Arc::downgrade(self);
         let _ = thread::Builder::new().name("runrail-monitor".into()).spawn(move || loop {
-            thread::sleep(MONITOR_INTERVAL);
             let Some(supervisor) = weak.upgrade() else {
                 break;
             };
-            let engines: Vec<(String, Arc<Engine>)> = match supervisor.engines.lock() {
-                Ok(engines) => engines.iter().map(|(id, engine)| (id.clone(), engine.clone())).collect(),
-                Err(_) => break,
+            let engines: Vec<(String, Arc<Engine>)> = {
+                let Ok(mut guard) = supervisor.engines.lock() else {
+                    break;
+                };
+                while guard.is_empty() {
+                    if supervisor.monitor_stop.load(Ordering::Acquire) {
+                        return;
+                    }
+                    let Ok(next) = supervisor.monitor_wake.wait(guard) else {
+                        return;
+                    };
+                    guard = next;
+                }
+                if supervisor.monitor_stop.load(Ordering::Acquire) {
+                    return;
+                }
+                guard.iter().map(|(id, engine)| (id.clone(), engine.clone())).collect()
             };
             for (id, engine) in engines {
                 if engine.exited.load(Ordering::Acquire) {
@@ -839,12 +868,20 @@ impl Supervisor {
                 };
                 engine.exited.store(true, Ordering::Release);
                 engine.stop_stream();
+                if let Some(control) = &engine.ssh_control {
+                    let _ = std::fs::remove_file(control);
+                }
                 if let Ok(mut engines) = supervisor.engines.lock() {
                     if engines.get(&id).is_some_and(|current| Arc::ptr_eq(current, &engine)) {
                         engines.remove(&id);
                     }
                 }
                 (supervisor.emit)("engine:exit", json!({ "engineId": id, "code": code, "signal": signal }));
+            }
+            if let Ok(guard) = supervisor.engines.lock() {
+                if !guard.is_empty() && !supervisor.monitor_stop.load(Ordering::Acquire) {
+                    let _ = supervisor.monitor_wake.wait_timeout(guard, MONITOR_INTERVAL);
+                }
             }
         });
     }
@@ -864,8 +901,13 @@ impl Supervisor {
         let script = crate::remote::engine_script(&remote, &input.session_id, &input.workspace, config, &remote_args(&input));
         let mut command = crate::remote::engine_command(&remote, &control, &script);
         command.envs(login_environment().vars.iter().map(|(key, value)| (key.as_str(), value.as_str())));
-        let forward = move |address: SocketAddr| crate::remote::forward(&remote, &control, address);
-        spawn_engine(&mut command, input, Some(Box::new(forward)))
+        let forward_control = control.clone();
+        let forward = move |address: SocketAddr| crate::remote::forward(&remote, &forward_control, address);
+        let result = spawn_engine(&mut command, input, Some(Box::new(forward)), Some(control.clone()));
+        if result.is_err() {
+            let _ = std::fs::remove_file(&control);
+        }
+        result
     }
 
     /// The engine for a one-off job such as `runrail new`, with the same program and login
@@ -993,7 +1035,9 @@ fn exit_signal(_status: &std::process::ExitStatus) -> Option<i32> {
 
 impl Drop for Supervisor {
     fn drop(&mut self) {
+        self.monitor_stop.store(true, Ordering::Release);
         self.stop_all();
+        self.monitor_wake.notify_all();
     }
 }
 
@@ -1321,7 +1365,7 @@ fn remote_args(input: &EngineStartInput) -> Vec<String> {
     args
 }
 
-fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<Forward>) -> BridgeResult<Engine> {
+fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<Forward>, ssh_control: Option<PathBuf>) -> BridgeResult<Engine> {
     // stdin stays piped and unused: `Child` owns the write end for as long as the engine is tracked.
     let mut child = command
         .stdin(Stdio::piped())
@@ -1401,6 +1445,7 @@ fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<
         contract: Value::Object(ready.contract),
         stream_stop: Mutex::new(None),
         exited: AtomicBool::new(false),
+        ssh_control,
     })
 }
 
@@ -1965,6 +2010,7 @@ mod tests {
             contract: Value::Null,
             stream_stop: Mutex::new(None),
             exited: AtomicBool::new(false),
+            ssh_control: None,
         }
     }
 

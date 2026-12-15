@@ -16,11 +16,12 @@ const EVALS: View = { kind: "evals" }
 const MEMORY: View = { kind: "memory" }
 const USAGE: View = { kind: "usage" }
 const TODAY: View = { kind: "today" }
+const MACHINES: View = { kind: "machines" }
 
 describe("rail items", () => {
   test("lists the shipped places in rail order, with office only when office mode is on", () => {
-    expect(railItems({ view: THREAD, office: false, waiting: 0 }).map((item) => item.place)).toEqual(["threads", "today", "reviews", "agents", "workflows", "evals", "integrations", "memory", "usage"])
-    expect(railItems({ view: THREAD, office: true, waiting: 0 }).map((item) => item.place)).toEqual(["threads", "today", "reviews", "agents", "workflows", "evals", "integrations", "memory", "usage", "office"])
+    expect(railItems({ view: THREAD, office: false, waiting: 0 }).map((item) => item.place)).toEqual(["threads", "today", "reviews", "machines", "agents", "workflows", "evals", "integrations", "memory", "usage"])
+    expect(railItems({ view: THREAD, office: true, waiting: 0 }).map((item) => item.place)).toEqual(["threads", "today", "reviews", "machines", "agents", "workflows", "evals", "integrations", "memory", "usage", "office"])
   })
 
   test("marks exactly one place active for every view", () => {
@@ -34,6 +35,7 @@ describe("rail items", () => {
       [MEMORY, "memory"],
       [USAGE, "usage"],
       [TODAY, "today"],
+      [MACHINES, "machines"],
       [INTEGRATIONS, "integrations"],
       [OFFICE, "office"],
     ] as const) {
@@ -56,7 +58,7 @@ describe("rail items", () => {
 
   test("keeps each place's digit, and every digit is a registered shortcut", () => {
     const keys = Object.fromEntries(railItems({ view: THREAD, office: true, waiting: 0 }).map((item) => [item.place, item.keys]))
-    expect(keys).toEqual({ threads: "mod+1", today: "mod+shift+t", reviews: "mod+2", agents: "mod+3", workflows: "mod+4", evals: "mod+5", integrations: "mod+6", memory: "mod+7", office: "mod+8", usage: "mod+0" })
+    expect(keys).toEqual({ threads: "mod+1", today: "mod+shift+t", reviews: "mod+2", machines: "mod+shift+e", agents: "mod+3", workflows: "mod+4", evals: "mod+5", integrations: "mod+6", memory: "mod+7", office: "mod+8", usage: "mod+0" })
     for (const value of Object.values(keys)) expect(SHORTCUTS.some((shortcut) => shortcut.keys === value)).toBe(true)
   })
 })
@@ -66,7 +68,7 @@ describe("threads list", () => {
     expect(listShown(THREAD, true)).toBe(true)
     expect(listShown(COMPARE, true)).toBe(true)
     expect(listShown(THREAD, false)).toBe(false)
-    for (const view of [TODAY, REVIEWS, AGENTS, WORKFLOWS, EVALS, INTEGRATIONS, MEMORY, OFFICE]) expect(listShown(view, true)).toBe(false)
+    for (const view of [TODAY, MACHINES, REVIEWS, AGENTS, WORKFLOWS, EVALS, INTEGRATIONS, MEMORY, OFFICE]) expect(listShown(view, true)).toBe(false)
   })
 })
 
