@@ -14,13 +14,15 @@ import { estimateTokens } from "./contextBudget"
 export const MAX_BUFFER_RAM_BYTES = 2 * 1024 * 1024
 export const MAX_BUFFER_PROMPT_CHARS = 32_000
 
-const BIDI_AND_CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200E\u200F\u202A-\u202E\u2066-\u2069]/g
+const BIDI_AND_CONTROL_RE =
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g
 
 const SAFE_ENV_TEMPLATE_RE = /(?:^|\/)\.env\.(?:example|sample|template|dist)$/i
 
 const SENSITIVE_PATH_PATTERNS: readonly RegExp[] = [
   /(?:^|\/)\.env(?:\.[^/]+)?$/i,
-  /\.(?:pem|key|p12|pfx|kdbx|jks|keystore)$/i,
+  /(?:^|\/)\.ssh(?:\/|$)/i,
+  /\.(?:pem|key|p8|p12|pfx|jwk|kdbx|jks|keystore)$/i,
   /(?:^|\/)(?:id_rsa|id_ed25519|id_ecdsa|id_dsa)(?:\.pub)?$/i,
   /(?:^|\/)\.(?:npmrc|netrc|pypirc|aws\/credentials|docker\/config\.json)$/i,
   /(?:^|\/)(?:credentials|secrets?|service[-_]?account[^/]*)\.(?:json|ya?ml|toml|txt|ini)$/i,
@@ -31,6 +33,9 @@ const SECRET_VALUE_PATTERNS: readonly RegExp[] = [
   /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
   /\bsk-ant-[A-Za-z0-9_-]{20,}\b/g,
   /\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b/g,
+  /\b(?:sk|rk)_live_[A-Za-z0-9]{16,}\b/g,
+  /\bAIza[0-9A-Za-z_-]{35}\b/g,
+  /\bnpm_[A-Za-z0-9]{30,}\b/g,
   /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}\b/g,
   /\bgithub_pat_[A-Za-z0-9_]{30,}\b/g,
   /\bAKIA[0-9A-Z]{16}\b/g,

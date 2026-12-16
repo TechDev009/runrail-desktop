@@ -33,7 +33,7 @@ import {
   TriangleAlert,
   Wrench,
 } from "lucide-react"
-import { memo, useEffect, useState, type ReactNode } from "react"
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react"
 import { suggestSessionRule } from "../../app/approvalRules"
 import { answerClaudeSdk, askAgain, offersSessionApproval, resolveApproval, restartEngine, retry } from "../../app/engines"
 import { APPROVAL_SETTLE_MS } from "../../app/attention"
@@ -427,8 +427,11 @@ export function isCodeModeTool(item: Pick<ToolItem, "name" | "presentation">): b
   return item.name === "code_mode" || item.presentation.tool === "code_mode"
 }
 
+const MAX_CODEMODE_AUDIT_CHARS = 512 * 1024
+
 export function parseCodeModeAudit(output: string | undefined): CodeModeAudit | undefined {
-  if (output === undefined || output.trim().length === 0) return undefined
+  if (output === undefined || output.length === 0 || output.length > MAX_CODEMODE_AUDIT_CHARS) return undefined
+  if (output.trim().length === 0) return undefined
   let raw: unknown
   try {
     raw = JSON.parse(output)
@@ -477,7 +480,7 @@ export function ToolSummary({ item, children, approved = false, asking = false }
   const counts = toolCounts(item, diff)
   const detail = toolDetail(item)
   const codeMode = isCodeModeTool(item)
-  const audit = codeMode ? parseCodeModeAudit(item.output) : undefined
+  const audit = useMemo(() => (codeMode ? parseCodeModeAudit(item.output) : undefined), [codeMode, item.output])
   return (
     <>
       <span className={cx("tool-icon", `kind-${item.presentation.kind}`)}>{codeMode ? <FileCode size={13} /> : KIND_ICON[item.presentation.kind](13)}</span>
@@ -564,7 +567,7 @@ function ToolBody({ item, childItems, workspace }: { readonly item: ToolItem; re
   const p = item.presentation
   const diff = editDiff(item, 2_000)
   const codeMode = isCodeModeTool(item)
-  const audit = codeMode ? parseCodeModeAudit(item.output) : undefined
+  const audit = useMemo(() => (codeMode ? parseCodeModeAudit(item.output) : undefined), [codeMode, item.output])
   const parts: ReactNode[] = []
   if (codeMode) {
     if (p.content !== undefined && p.content.length > 0) {
@@ -607,7 +610,7 @@ function ToolBody({ item, childItems, workspace }: { readonly item: ToolItem; re
         parts.push(<Output key="cm-logs" text={audit.logs.join("\n")} label="Console logs" />)
       }
       if (audit.error !== undefined && audit.error.length > 0) {
-        parts.push(<div key="cm-err" className="tool-error" role="alert">{audit.error}</div>)
+        parts.push(<div key="cm-err" className="tool-error" role="alert">{visibleText(audit.error)}</div>)
       }
       if (audit.result !== undefined && audit.result !== null) {
         const formatted = typeof audit.result === "string" ? audit.result : JSON.stringify(audit.result, null, 2)

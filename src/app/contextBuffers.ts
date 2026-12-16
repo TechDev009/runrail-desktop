@@ -156,6 +156,14 @@ export function getContextGroupTokens(threadId: string): number {
   return getThreadBuffers(threadId).reduce((sum, buf) => sum + buf.tokens, 0)
 }
 
+function sanitizeXmlAttr(value: string): string {
+  return value.replace(/["<>]/g, "'").replace(/[\r\n]+/g, " ")
+}
+
+function escapePromptFence(content: string): string {
+  return content.replace(/<\/(buffer|context_buffers)\b/gi, "<\\/$1")
+}
+
 /**
  * Serializes a thread's pinned Context Group into a bounded, fenced prompt block.
  * Never exceeds `MAX_GROUP_PROMPT_TOKENS`.
@@ -181,12 +189,12 @@ export function formatContextGroupForPrompt(threadId: string, maxTokens = MAX_GR
       : buf.label
     const meta = [
       `kind="${buf.kind}"`,
-      `label="${buf.label.replace(/"/g, "'")}"`,
-      `source="${loc.replace(/"/g, "'")}"`,
+      `label="${sanitizeXmlAttr(buf.label)}"`,
+      `source="${sanitizeXmlAttr(loc)}"`,
       ...(buf.truncated ? ['truncated="true"'] : []),
       ...(buf.redactions > 0 ? [`redactedSecrets="${String(buf.redactions)}"`] : []),
     ].join(" ")
-    parts.push(`<buffer ${meta}>\n${buf.content}\n</buffer>`)
+    parts.push(`<buffer ${meta}>\n${escapePromptFence(buf.content)}\n</buffer>`)
     usedTokens += buf.tokens
   }
 

@@ -95,9 +95,14 @@ pub fn read_testing_config(root: &str) -> BridgeResult<TestingConfigResponse> {
     let Some(path) = confined_testing_config_path(&canonical_root)? else {
         return Ok(TestingConfigResponse { exists: false, hash: None, config: None });
     };
-    let bytes = std::fs::read(&path)
+    const MAX_CONFIG_BYTES: u64 = 64 * 1024;
+    let file = std::fs::File::open(&path)
         .map_err(|_| BridgeError::new("TESTING_CONFIG_READ", "could not read .runrail/testing.json"))?;
-    if bytes.len() > 64 * 1024 {
+    let mut bytes = Vec::with_capacity(4096);
+    file.take(MAX_CONFIG_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| BridgeError::new("TESTING_CONFIG_READ", "could not read .runrail/testing.json"))?;
+    if bytes.len() as u64 > MAX_CONFIG_BYTES {
         return Err(BridgeError::new("TESTING_CONFIG_TOO_LARGE", ".runrail/testing.json exceeds 64 KiB limit"));
     }
     let hash = sha256_hex(&bytes);
@@ -109,8 +114,12 @@ pub fn read_testing_config(root: &str) -> BridgeResult<TestingConfigResponse> {
 pub fn build_scrubbed_test_command(command: &str, canonical_root: &Path) -> Command {
     #[cfg(unix)]
     let mut cmd = {
+        use std::os::unix::process::CommandExt;
         let mut c = Command::new("/bin/sh");
-        c.arg("-lc").arg(command);
+        // Non-login shell (-c, never -lc) so ~/.profile cannot re-inject ambient secrets (S4).
+        c.arg("-c").arg(command);
+        // Isolate in its own process group so timeouts reap grandchildren cleanly.
+        c.process_group(0);
         c
     };
     #[cfg(windows)]
@@ -129,6 +138,25 @@ pub fn build_scrubbed_test_command(command: &str, canonical_root: &Path) -> Comm
     cmd.env("CI", "1");
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd
+}
+
+#[cfg(unix)]
+fn terminate_process_group(child: &mut std::process::Child) {
+    let pid = child.id();
+    let _ = Command::new("/bin/kill")
+        .args(["-9", &format!("-{pid}")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[cfg(not(unix))]
+fn terminate_process_group(child: &mut std::process::Child) {
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 pub fn verify_approved_hash(root: &str, expected_hash: &str) -> BridgeResult<TestingConfig> {
@@ -212,8 +240,7 @@ pub fn execute_scrubbed(
             Ok(None) => {
                 if started.elapsed() >= timeout {
                     timed_out = true;
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    terminate_process_group(&mut child);
                     break -1;
                 }
                 std::thread::sleep(Duration::from_millis(25));
@@ -230,10 +257,8 @@ pub fn execute_scrubbed(
         combined.push_str(&String::from_utf8_lossy(&out_bytes));
     }
     if !err_bytes.is_empty() {
-        if !combined.is_empty() && !combined.ends_with('
-') {
-            combined.push('
-');
+        if !combined.is_empty() && !combined.ends_with('\n') {
+            combined.push('\n');
         }
         combined.push_str(&String::from_utf8_lossy(&err_bytes));
     }
@@ -274,17 +299,61 @@ pub fn run_fcg_affected(
     } else {
         for t in targets.iter().take(32) {
             let trimmed = t.trim();
-            if !trimmed.is_empty() {
-                args.push(trimmed.to_string());
+            if trimmed.is_empty() {
+                continue;
             }
+            // Block CLI flag injection and control characters in target refs/paths.
+            if trimmed.starts_with('-') || trimmed.len() > 512 || trimmed.chars().any(|c| c.is_control()) {
+                return Err(BridgeError::new("FCG_INVALID_TARGET", "invalid target passed to fcg affected"));
+            }
+            args.push(trimmed.to_string());
         }
     }
 
     let mut cmd = build_fcg_cli_command(bin, &args);
-    let output = cmd
-        .output()
-        .map_err(|_| BridgeError::new("FCG_AFFECTED_FAILED", "could not run fcg affected"))?;
-    let bounded = read_bounded_bytes(&output.stdout, MAX_TEST_OUTPUT_BYTES)?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|_| BridgeError::new("FCG_AFFECTED_FAILED", "could not start fcg affected"))?;
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let out_handle = std::thread::spawn(move || {
+        stdout
+            .map(|r| read_capped(r, MAX_TEST_OUTPUT_BYTES))
+            .unwrap_or((Vec::new(), false))
+    });
+    let err_handle = std::thread::spawn(move || {
+        stderr
+            .map(|r| read_capped(r, 16 * 1024))
+            .unwrap_or((Vec::new(), false))
+    });
+
+    let started = Instant::now();
+    let timeout = Duration::from_secs(15);
+    let mut timed_out = false;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if started.elapsed() >= timeout {
+                    timed_out = true;
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            Err(_) => break,
+        }
+    }
+    let _ = err_handle.join();
+    let (out_bytes, truncated) = out_handle.join().unwrap_or((Vec::new(), false));
+    if timed_out {
+        return Err(BridgeError::new("FCG_AFFECTED_TIMEOUT", "fcg affected exceeded 15s timeout"));
+    }
+    if truncated {
+        return Err(BridgeError::new("FCG_FRAME_TOO_LARGE", "fcg affected output exceeded maximum frame size"));
+    }
+    let bounded = read_bounded_bytes(&out_bytes, MAX_TEST_OUTPUT_BYTES)?;
     serde_json::from_slice(&bounded)
         .map_err(|_| BridgeError::new("FCG_INVALID_JSON", "fcg affected returned invalid JSON"))
 }
