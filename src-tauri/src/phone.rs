@@ -13,10 +13,12 @@ use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
+use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 use crate::engine::Emitter;
 use crate::error::{BridgeError, BridgeResult};
@@ -157,6 +159,9 @@ struct Server {
 
 struct State {
     saved: Saved,
+    /// Sealed shares that could not be unlocked at startup; preserved untouched on disk so a
+    /// temporary keychain lock never deletes them, while staying hidden from status and HTTP routes.
+    locked_shares: Vec<Share>,
     pairing: Option<Pairing>,
     server: Option<Server>,
     problem: Option<String>,
@@ -224,10 +229,95 @@ fn linux_page(page: Vec<u8>) -> Vec<u8> {
     [&page[..at], b" data-host=\"linux\"", &page[at..]].concat()
 }
 
+const SHARE_SEAL_PREFIX: &str = "enc:v1:";
+const SHARE_NONCE_LEN: usize = 12;
+#[cfg(test)]
+const DEFAULT_KEYCHAIN_SERVICE: &str = "com.runrail.desktop.phone-shares";
+
+fn share_aad(share_id: &str) -> Vec<u8> {
+    format!("runrail-phone-share:{share_id}").into_bytes()
+}
+
+fn share_crypto_failed() -> BridgeError {
+    BridgeError::new("PHONE_SHARE_CRYPTO_FAILED", "shared link tokens could not be sealed")
+}
+
+fn seal_share_token(key: &[u8; 32], share_id: &str, token: &str) -> BridgeResult<String> {
+    let sealing = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).map_err(|_| share_crypto_failed())?);
+    let nonce = random_bytes::<SHARE_NONCE_LEN>()?;
+    let mut data = token.as_bytes().to_vec();
+    sealing
+        .seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(share_aad(share_id)), &mut data)
+        .map_err(|_| share_crypto_failed())?;
+    let mut packed = Vec::with_capacity(SHARE_NONCE_LEN + data.len());
+    packed.extend_from_slice(&nonce);
+    packed.extend_from_slice(&data);
+    Ok(format!("{SHARE_SEAL_PREFIX}{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(packed)))
+}
+
+fn unseal_share_token(key: &[u8; 32], share_id: &str, encoded: &str) -> Option<String> {
+    let body = encoded.strip_prefix(SHARE_SEAL_PREFIX)?;
+    let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(body).ok()?;
+    if raw.len() < SHARE_NONCE_LEN + 16 {
+        return None;
+    }
+    let opening = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).ok()?);
+    let nonce = Nonce::try_assume_unique_for_key(&raw[..SHARE_NONCE_LEN]).ok()?;
+    let mut data = raw[SHARE_NONCE_LEN..].to_vec();
+    let plain = opening.open_in_place(nonce, Aad::from(share_aad(share_id)), &mut data).ok()?;
+    String::from_utf8(plain.to_vec()).ok()
+}
+
+#[cfg(all(not(test), target_os = "macos"))]
+fn load_or_create_keychain_key(service: &str) -> BridgeResult<Zeroizing<[u8; 32]>> {
+    use security_framework::passwords::{get_generic_password, set_generic_password};
+    const ERR_SEC_ITEM_NOT_FOUND: i32 = -25300;
+    match get_generic_password(service, "key") {
+        Ok(bytes) => <[u8; 32]>::try_from(Zeroizing::new(bytes).as_slice())
+            .map(Zeroizing::new)
+            .map_err(|_| BridgeError::new("PHONE_KEYCHAIN_FAILED", "the key for shared links in the Keychain is invalid")),
+        Err(error) if error.code() == ERR_SEC_ITEM_NOT_FOUND => {
+            let key = Zeroizing::new(random_bytes::<32>()?);
+            set_generic_password(service, "key", &*key).map_err(|_| BridgeError::new("PHONE_KEYCHAIN_FAILED", "the key for shared links could not be kept in the Keychain"))?;
+            Ok(key)
+        }
+        Err(_) => Err(BridgeError::new("PHONE_KEYCHAIN_FAILED", "the key for shared links could not be read from the Keychain")),
+    }
+}
+
+#[cfg(all(not(test), target_os = "linux"))]
+fn load_or_create_keychain_key(service: &str) -> BridgeResult<Zeroizing<[u8; 32]>> {
+    let unreadable = || BridgeError::new("PHONE_KEYCHAIN_FAILED", "the key for shared links could not be read from the keyring");
+    let entry = keyring::Entry::new(service, "key").map_err(|_| unreadable())?;
+    match entry.get_secret() {
+        Ok(bytes) => <[u8; 32]>::try_from(Zeroizing::new(bytes).as_slice()).map(Zeroizing::new).map_err(|_| unreadable()),
+        Err(keyring::Error::NoEntry) => {
+            let key = Zeroizing::new(random_bytes::<32>()?);
+            entry.set_secret(&*key).map_err(|_| BridgeError::new("PHONE_KEYCHAIN_FAILED", "the key for shared links could not be kept in the keyring"))?;
+            Ok(key)
+        }
+        Err(_) => Err(unreadable()),
+    }
+}
+
+#[cfg(all(not(test), not(any(target_os = "macos", target_os = "linux"))))]
+fn load_or_create_keychain_key(_service: &str) -> BridgeResult<Zeroizing<[u8; 32]>> {
+    Err(BridgeError::new("PHONE_KEYCHAIN_FAILED", "Shared links require a supported OS keychain."))
+}
+
+#[cfg(test)]
+fn load_or_create_keychain_key(_service: &str) -> BridgeResult<Zeroizing<[u8; 32]>> {
+    Ok(Zeroizing::new(random_bytes::<32>()?))
+}
+
 pub struct Phone {
     path: PathBuf,
     /// Published pages' copies, one folder each.
     pages: PathBuf,
+    /// Keychain service name used to seal persisted share tokens.
+    keychain_service: String,
+    /// Cached 32-byte AES-256-GCM key loaded from the OS keychain.
+    share_key: Mutex<Option<Zeroizing<[u8; 32]>>>,
     state: Mutex<State>,
     /// Serializes disk writes and tracks the highest persisted `save_version` without holding `state` across `fsync`.
     save_lock: Mutex<u64>,
@@ -421,19 +511,62 @@ fn write_response(stream: &mut TcpStream, response: &Response, head_only: bool) 
 }
 
 impl Phone {
+    #[cfg(test)]
     pub fn new(app_data: &Path, emit: Emitter, assets: Assets) -> Arc<Self> {
+        Self::with_identifier(app_data, DEFAULT_KEYCHAIN_SERVICE, emit, assets, None)
+    }
+
+    pub fn for_app(app_data: &Path, identifier: &str, emit: Emitter, assets: Assets) -> Arc<Self> {
+        Self::with_identifier(app_data, &format!("{identifier}.phone-shares"), emit, assets, None)
+    }
+
+    fn with_identifier(app_data: &Path, service: &str, emit: Emitter, assets: Assets, fixed_key: Option<[u8; 32]>) -> Arc<Self> {
         let path = app_data.join("phone.json");
-        let (saved, problem) = match std::fs::read(&path) {
+        let share_key = Mutex::new(fixed_key.map(Zeroizing::new));
+        let (mut saved, mut problem) = match std::fs::read(&path) {
             Ok(bytes) => match serde_json::from_slice::<Saved>(&bytes) {
                 Ok(saved) => (saved, None),
                 Err(_) => (Saved::default(), Some("The phone access settings could not be read; turn it on again.".to_string())),
             },
             Err(_) => (Saved::default(), None),
         };
-        Arc::new(Self {
+        let mut needs_migration = false;
+        let mut locked_shares = Vec::new();
+        if !saved.shares.is_empty() {
+            let has_sealed = saved.shares.iter().any(|share| share.token.starts_with(SHARE_SEAL_PREFIX));
+            let key = if has_sealed {
+                Self::resolve_share_key(service, &share_key).ok()
+            } else {
+                None
+            };
+            let mut decoded = Vec::with_capacity(saved.shares.len());
+            for mut share in saved.shares {
+                if share.token.starts_with(SHARE_SEAL_PREFIX) {
+                    if let Some(plain) = key.as_ref().and_then(|k| unseal_share_token(k, &share.id, &share.token)) {
+                        share.token = plain;
+                        decoded.push(share);
+                    } else {
+                        locked_shares.push(share);
+                    }
+                } else if share.token.len() == 32 && share.token.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
+                    // Legacy links encode exactly 24 random bytes as unpadded base64url.
+                    needs_migration = true;
+                    decoded.push(share);
+                } else {
+                    locked_shares.push(share);
+                }
+            }
+            saved.shares = decoded;
+            if !locked_shares.is_empty() && problem.is_none() {
+                problem = Some("Some shared links could not be unlocked from the keychain and are temporarily unavailable.".to_string());
+            }
+        }
+        let phone = Arc::new(Self {
             path,
             pages: app_data.join("phone-pages"),
-            state: Mutex::new(State { saved, pairing: None, server: None, problem, save_version: 0 }),
+            keychain_service: service.to_string(),
+            share_key,
+            state: Mutex::new(State { saved, locked_shares, pairing: None, server: None, problem, save_version: if needs_migration { 1 } else { 0 } }),
             save_lock: Mutex::new(0),
             waiting: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
@@ -441,7 +574,21 @@ impl Phone {
             emit,
             assets,
             tailnet: Mutex::new(None),
-        })
+        });
+        if needs_migration && phone.persist().is_err() {
+            lock(&phone.state).problem = Some("Shared links could not be encrypted. Unlock the keychain and restart Runrail.".into());
+        }
+        phone
+    }
+
+    fn resolve_share_key(service: &str, cache: &Mutex<Option<Zeroizing<[u8; 32]>>>) -> BridgeResult<Zeroizing<[u8; 32]>> {
+        let mut guard = lock(cache);
+        if let Some(existing) = guard.as_ref() {
+            return Ok(Zeroizing::new(**existing));
+        }
+        let loaded = load_or_create_keychain_key(service)?;
+        *guard = Some(Zeroizing::new(*loaded));
+        Ok(loaded)
     }
 
     /// Starts the server at launch when the person left phone access on.
@@ -512,22 +659,42 @@ impl Phone {
         }
     }
 
-    fn serialize_saved(state: &State) -> BridgeResult<Vec<u8>> {
-        serde_json::to_vec_pretty(&state.saved).map_err(|_| BridgeError::new("PHONE_SAVE_FAILED", "phone access settings could not be written"))
+    fn serialize_saved(&self, mut on_disk: Saved, locked_shares: &[Share]) -> BridgeResult<Vec<u8>> {
+        if !on_disk.shares.is_empty() {
+            let key = Self::resolve_share_key(&self.keychain_service, &self.share_key)?;
+            for share in &mut on_disk.shares {
+                share.token = seal_share_token(&key, &share.id, &share.token)?;
+            }
+        }
+        if !locked_shares.is_empty() {
+            on_disk.shares.extend(locked_shares.iter().cloned());
+        }
+        serde_json::to_vec_pretty(&on_disk).map_err(|_| BridgeError::new("PHONE_SAVE_FAILED", "phone access settings could not be written"))
     }
 
     /// Persists the latest `state.saved` under `save_lock` without holding `self.state` across
-    /// `fsync`. Serializing after acquiring `save_lock` guarantees concurrent updates never write
-    /// stale snapshots out of order.
+    /// keychain access, encryption, or `fsync`. Snapshotting after acquiring `save_lock` guarantees
+    /// concurrent updates never write stale snapshots out of order.
     fn persist(&self) -> BridgeResult<()> {
         let mut persisted = lock(&self.save_lock);
-        let (version, bytes) = {
+        let (version, snapshot, locked_shares) = {
             let state = lock(&self.state);
             if state.save_version <= *persisted {
                 return Ok(());
             }
-            (state.save_version, Self::serialize_saved(&state)?)
+            (
+                state.save_version,
+                Saved {
+                    enabled: state.saved.enabled,
+                    port: state.saved.port,
+                    devices: state.saved.devices.clone(),
+                    shares: state.saved.shares.clone(),
+                    hooks: state.saved.hooks.clone(),
+                },
+                state.locked_shares.clone(),
+            )
         };
+        let bytes = self.serialize_saved(snapshot, &locked_shares)?;
         write_atomic(&self.path, &bytes)?;
         *persisted = version;
         Ok(())
@@ -627,7 +794,12 @@ impl Phone {
             state.save_version += 1;
             share
         };
-        self.persist()?;
+        if let Err(error) = self.persist() {
+            let mut state = lock(&self.state);
+            state.saved.shares.retain(|item| item.id != share.id);
+            state.save_version += 1;
+            return Err(error);
+        }
         Ok(share)
     }
 
@@ -659,7 +831,7 @@ impl Phone {
     }
 
     fn new_share(state: &State, kind: ShareKind, title: &str, thread_id: Option<String>, plan: Option<&crate::pages::Plan>) -> BridgeResult<Share> {
-        if state.saved.shares.len() >= MAX_SHARES {
+        if state.saved.shares.len() + state.locked_shares.len() >= MAX_SHARES {
             return Err(BridgeError::new("PHONE_SHARE_LIMIT", "Too many links are shared. Revoke some in Settings first."));
         }
         let secret = random_bytes::<24>()?;
@@ -683,6 +855,7 @@ impl Phone {
             let mut state = lock(&self.state);
             let removed: Vec<Share> = state.saved.shares.iter().filter(|share| share.id == id).cloned().collect();
             state.saved.shares.retain(|share| share.id != id);
+            state.locked_shares.retain(|share| share.id != id);
             state.save_version += 1;
             (removed, Self::status_of(&state))
         };
@@ -1311,6 +1484,115 @@ mod tests {
         assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_err());
         assert_eq!(phone.set(true).expect("on").port, port);
         phone.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_save_does_not_publish_a_thread_link() {
+        let dir = std::env::temp_dir().join(format!("runrail-phone-save-failure-{}", now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let phone = Phone::new(&dir, Arc::new(|_, _| {}), Arc::new(|_| None));
+        phone.set(true).unwrap();
+        std::fs::rename(dir.join("phone.json"), dir.join("previous.json")).unwrap();
+        std::fs::create_dir(dir.join("phone.json")).unwrap();
+        assert!(phone.share_thread("th-test", "Test").is_err());
+        assert!(phone.status().shares.is_empty());
+        phone.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sealed_share_token_rejects_tampering_and_wrong_share_id() {
+        let key = [42_u8; 32];
+        let sealed = seal_share_token(&key, "sh-1", "secret-share-token").expect("seal");
+        assert!(sealed.starts_with(SHARE_SEAL_PREFIX));
+        assert!(!sealed.contains("secret-share-token"));
+        assert_eq!(unseal_share_token(&key, "sh-1", &sealed).as_deref(), Some("secret-share-token"));
+        assert_eq!(unseal_share_token(&key, "sh-2", &sealed), None);
+        assert_eq!(unseal_share_token(&[7_u8; 32], "sh-1", &sealed), None);
+        let mut tampered = sealed.clone().into_bytes();
+        let last = tampered.len() - 1;
+        tampered[last] = if tampered[last] == b'A' { b'B' } else { b'A' };
+        assert_eq!(unseal_share_token(&key, "sh-1", &String::from_utf8(tampered).unwrap()), None);
+    }
+
+    #[test]
+    fn share_tokens_are_sealed_on_disk_and_migrate_legacy_plaintext() {
+        let dir = std::env::temp_dir().join(format!("runrail-phone-seal-{}", now_ms()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let emit: Emitter = Arc::new(|_, _| {});
+        let assets: Assets = Arc::new(|_| None);
+        let key = [99_u8; 32];
+
+        // New share tokens are sealed on disk while remaining readable for copy-link.
+        let phone = Phone::with_identifier(&dir, "test.phone-shares", Arc::clone(&emit), Arc::clone(&assets), Some(key));
+        phone.set(true).expect("on");
+        let share = phone.share_thread("th-seal", "Encrypted share").expect("share");
+        let raw = std::fs::read_to_string(dir.join("phone.json")).expect("saved");
+        assert!(!raw.contains(&share.token), "plaintext share token must not appear in phone.json");
+        assert!(raw.contains(SHARE_SEAL_PREFIX));
+        phone.shutdown();
+
+        // Reloading with the same key restores the exact share token.
+        let reloaded = Phone::with_identifier(&dir, "test.phone-shares", Arc::clone(&emit), Arc::clone(&assets), Some(key));
+        assert_eq!(reloaded.status().shares.len(), 1);
+        assert_eq!(reloaded.status().shares[0].token, share.token);
+
+        // Legacy plaintext phone.json migrates automatically to sealed storage.
+        let legacy = json!({
+            "enabled": false,
+            "port": 0,
+            "devices": [],
+            "shares": [{
+                "id": "sh-legacy",
+                "token": "legacy-plain-token-1234567890123",
+                "kind": "thread",
+                "title": "Legacy",
+                "threadId": "th-legacy",
+                "createdAt": 1
+            }],
+            "hooks": []
+        });
+        let mut invalid = legacy.clone();
+        invalid["shares"][0]["token"] = json!("enc:v2:unknown");
+        std::fs::write(dir.join("phone.json"), serde_json::to_vec(&invalid).unwrap()).unwrap();
+        let unknown = Phone::with_identifier(&dir, "test.phone-shares", Arc::clone(&emit), Arc::clone(&assets), Some(key));
+        assert!(unknown.status().shares.is_empty());
+        std::fs::write(dir.join("phone.json"), serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let migrated = Phone::with_identifier(&dir, "test.phone-shares", emit, assets, Some(key));
+        assert_eq!(migrated.status().shares[0].token, "legacy-plain-token-1234567890123");
+        let after = std::fs::read_to_string(dir.join("phone.json")).expect("after");
+        assert!(!after.contains("legacy-plain-token-1234567890123"));
+        assert!(after.contains(SHARE_SEAL_PREFIX));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unreadable_sealed_shares_are_preserved_across_saves() {
+        let dir = std::env::temp_dir().join(format!("runrail-phone-locked-{}", now_ms()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let emit: Emitter = Arc::new(|_, _| {});
+        let assets: Assets = Arc::new(|_| None);
+        let original_key = [11_u8; 32];
+        let wrong_key = [22_u8; 32];
+
+        let first = Phone::with_identifier(&dir, "test.phone-shares", Arc::clone(&emit), Arc::clone(&assets), Some(original_key));
+        first.set(true).expect("on");
+        let share = first.share_thread("th-locked", "Locked share").expect("share");
+        first.shutdown();
+
+        // Load with a mismatched key: the share is hidden from status, problem is reported,
+        // and a subsequent save must NOT erase the sealed share from phone.json.
+        let locked = Phone::with_identifier(&dir, "test.phone-shares", Arc::clone(&emit), Arc::clone(&assets), Some(wrong_key));
+        let status = locked.status();
+        assert!(status.shares.is_empty());
+        assert!(status.problem.is_some());
+        locked.set(false).expect("off");
+
+        // Once the real key is available again, the preserved share unlocks intact.
+        let recovered = Phone::with_identifier(&dir, "test.phone-shares", emit, assets, Some(original_key));
+        assert_eq!(recovered.status().shares.len(), 1);
+        assert_eq!(recovered.status().shares[0].token, share.token);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

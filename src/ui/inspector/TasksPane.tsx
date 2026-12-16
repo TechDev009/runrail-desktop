@@ -1,11 +1,11 @@
-import { ArrowLeft, Bot, Globe, ListChecks, RefreshCw, Square, SquareTerminal } from "lucide-react"
+import { ArrowLeft, Bot, Compass, Globe, ListChecks, RefreshCw, Send, Square, SquareTerminal } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { readBackgroundOutput, refreshBackground, stopAllBackground, stopBackground, useBackground } from "../../app/background"
 import { workspaceOf } from "../../app/actions"
-import { cancel } from "../../app/engines"
+import { cancel, steer } from "../../app/engines"
 import { newPanelTab } from "../../app/panels"
 import { toast, useApp } from "../../app/store"
-import { plainOutput, useTaskRows, type TaskRow, type TaskStatus } from "../../app/tasks"
+import { plainOutput, selectTask, useTaskRows, useTaskSelection, type TaskRow, type TaskStatus } from "../../app/tasks"
 import { toHostError } from "../../host"
 import { compact, duration, plural } from "../../lib/format"
 import type { ToolItem } from "../../thread/reducer"
@@ -15,7 +15,7 @@ import { AgentTranscript, type AgentChildItem } from "../thread/rows"
 
 /**
  * Tasks: subagents and commands the agent started, with the ones still running first. A row opens
- * its detail in place: an agent's steps and report, or a command's output.
+ * its detail in place: an agent's steps, live steering controls, and report, or a command's output.
  */
 
 const LIST_POLL_MS = 3_000
@@ -78,7 +78,8 @@ export function TasksPane({ threadId }: { readonly threadId: string }) {
   const servers = useBackground((state) => state[threadId]?.servers)
   const busy = useApp((state) => state.runtime[threadId]?.timeline.activeTurnId !== undefined)
   const engine = useApp((state) => state.runtime[threadId]?.engine)
-  const [selected, setSelected] = useState<string | undefined>()
+  const selected = useTaskSelection((state) => state.selected[threadId])
+  const setSelected = (taskId: string | undefined) => selectTask(threadId, taskId)
   const [refreshing, setRefreshing] = useState(false)
   const stopper = useStopper(threadId)
   usePolling(threadId)
@@ -201,6 +202,62 @@ function TaskLine({ row, busy, stopping, onOpen, onStop }: { readonly row: TaskR
   )
 }
 
+function SubagentSteerBar({ threadId, row }: { readonly threadId: string; readonly row: TaskRow }) {
+  const contract = useApp((state) => state.runtime[threadId]?.contract)
+  const canSteer = contract?.capabilities["turn.steer.live"] === "available"
+  const [note, setNote] = useState("")
+  const [sending, setSending] = useState(false)
+
+  if (!canSteer) {
+    return <p className="task-steer-note">Live steering isn't available on this engine; you can still stop the turn.</p>
+  }
+
+  const send = (): void => {
+    const trimmed = note.trim()
+    if (trimmed.length === 0 || sending) return
+    setSending(true)
+    const message = `[Subagent: ${row.label}] ${trimmed}`
+    void steer(threadId, { text: message, trackUsage: true }, true)
+      .then(() => {
+        setNote("")
+        toast("info", `Sent the parent turn guidance about “${row.label}”.`)
+      })
+      .catch((error: unknown) => {
+        toast("error", `Could not steer “${row.label}”: ${toHostError(error).message}`)
+      })
+      .finally(() => setSending(false))
+  }
+
+  return (
+    <div className="task-steer" role="group" aria-label={`Steer ${row.label}`}>
+      <div className="task-steer-head">
+        <Compass size={12} aria-hidden="true" />
+        <span>Steer parent turn</span>
+      </div>
+      <div className="task-steer-row">
+        <input
+          type="text"
+          className="task-steer-input"
+          value={note}
+          maxLength={4_000}
+          placeholder="Guide the parent about this task…"
+          disabled={sending}
+          onChange={(event) => setNote(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault()
+              send()
+            }
+          }}
+        />
+        <IconButton label="Send guidance" size="sm" disabled={note.trim().length === 0 || sending} onClick={send}>
+          {sending ? <Spinner size={12} /> : <Send size={12} />}
+        </IconButton>
+      </div>
+    </div>
+  )
+}
+
 function TaskDetail({ threadId, row, busy, stopping, onStop, onBack }: { readonly threadId: string; readonly row: TaskRow; readonly busy: boolean; readonly stopping: boolean; readonly onStop: () => void; readonly onBack: () => void }) {
   const now = useTicker(row.status === "running", 1_000)
   return (
@@ -221,6 +278,7 @@ function TaskDetail({ threadId, row, busy, stopping, onStop, onBack }: { readonl
         <div className="task-head-meta">
           {STATUS_TEXT[row.status]} · {meta(row, now)}
         </div>
+        {row.kind === "agent" && row.status === "running" && busy && <SubagentSteerBar key={row.id} threadId={threadId} row={row} />}
         {row.kind === "command" ? <CommandOutput threadId={threadId} row={row} /> : <AgentSteps threadId={threadId} row={row} />}
       </div>
     </div>

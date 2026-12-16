@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { followStep } from "../src/ui/thread/useTimelineScroll"
 import type { TimelineItem, ToolItem } from "../src/thread/reducer"
 import { buildRows, rowIndex, summarizeWork, type Row } from "../src/ui/thread/Timeline"
 import { approvalAssessment, reasoningLabel, reviewTitle, stepsSummary, toolTitle } from "../src/ui/thread/rows"
@@ -14,6 +15,26 @@ const plan = (key: string, done: number): ToolItem =>
 const shapes = (rows: readonly Row[]): string[] => rows.map((row) => (row.type === "item" ? row.item.kind : row.type))
 
 describe("timeline rows", () => {
+  test("only the turn being read stays expanded when it finishes", () => {
+    const items = [user("u"), tool("t", "shell"), said("a", "Done"), end(), user("u2"), said("b", "Looking", "t2"), said("c", "Answer", "t2"), end("completed", "t2")]
+    const reading = buildRows(items, false, false, false, undefined, undefined, "t2")
+    expect(shapes(reading)).toEqual(["user", "work", "assistant", "turn-end", "user", "assistant", "assistant", "turn-end"])
+    expect(shapes(buildRows(items, false, false, false)).slice(-4)).toEqual(["user", "work", "assistant", "turn-end"])
+  })
+
+  test("following eases ordinary updates, settles and respects reduced motion", () => {
+    let gap = 38
+    for (let frame = 0; frame < 20; frame++) {
+      const step = followStep(gap, 16, 469, false)
+      if (frame === 0) expect(step).toBeLessThan(gap)
+      expect(step).toBeLessThanOrEqual(gap)
+      gap -= step
+    }
+    expect(gap).toBe(0)
+    expect(followStep(38, 16, 469, true)).toBe(38)
+    expect(followStep(500, 16, 469, false)).toBe(500)
+  })
+
   test("a finished turn folds its work above the answer, which stays in view", () => {
     const rows = buildRows([user("u"), said("a1", "Looking around."), tool("x", "shell"), tool("y", "shell"), said("a2", "Done."), end()], false, false, false)
     expect(shapes(rows)).toEqual(["user", "work", "assistant", "turn-end"])

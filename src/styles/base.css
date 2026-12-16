@@ -1022,6 +1022,8 @@ select:focus-visible {
   background: var(--float-bg);
   -webkit-backdrop-filter: var(--float-blur);
   backdrop-filter: var(--float-blur);
+  box-shadow: var(--card-edge), var(--shadow-2);
+  border-radius: var(--radius-lg);
 }
 
 @keyframes pop-in {

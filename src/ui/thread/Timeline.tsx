@@ -1,6 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { ArrowDown, ChevronDown, ChevronRight, History, MessageSquare } from "lucide-react"
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { create } from "zustand"
 import { pinsFor, useLessonPins } from "../../app/learning"
 import { learnLevel, placeLessons, type Lesson } from "../../app/lessons"
@@ -10,6 +10,7 @@ import { API_RETRY, isBusy, type ApprovalItem, type PlanItem, type TimelineItem,
 import { duration, plural } from "../../lib/format"
 import { cx, EmptyState, Spinner, useTicker } from "../common"
 import { FlowerMark } from "../seasonal"
+import { useTimelineScroll } from "./useTimelineScroll"
 import { FindBar } from "./FindBar"
 import { clearFind, paintFind, revealRange } from "./findPaint"
 import { LessonCard } from "./Lesson"
@@ -56,8 +57,6 @@ function joinsRun(item: ToolItem): boolean {
   const { kind, intent } = item.presentation
   return kind !== "agent" && kind !== "plan" && item.agent === undefined && !BROWSER_TOOL.test(item.name) && intent !== "push" && intent !== "pr" && !needsAttention(item)
 }
-
-const STICK_THRESHOLD = 40
 
 /**
  * A passed check next to its turn's end reads as part of that line, not as a row of its own. A
@@ -230,7 +229,7 @@ function staysOut(item: TimelineItem): boolean {
  * The timeline as rows. A finished turn folds its work (thinking, commentary, tool calls) into one
  * "Worked for" line above its answer; important notices stay visible when work folds.
  */
-export function buildRows(items: readonly TimelineItem[], showReasoning: boolean, truncated: boolean, footer: boolean, activeTurnId?: string, lessons: ReadonlyMap<string, Lesson> = NO_LESSONS): Row[] {
+export function buildRows(items: readonly TimelineItem[], showReasoning: boolean, truncated: boolean, footer: boolean, activeTurnId?: string, lessons: ReadonlyMap<string, Lesson> = NO_LESSONS, readingTurn?: string): Row[] {
   const context = rowContext(items, showReasoning, activeTurnId, lessons)
   const rows: Row[] = []
   if (truncated) rows.push({ type: "history", key: "history" })
@@ -243,6 +242,11 @@ export function buildRows(items: readonly TimelineItem[], showReasoning: boolean
     }
     if (item.kind !== "turn-end") {
       segment.push(item)
+      continue
+    }
+    if (readingTurn !== undefined && item.turnId === readingTurn) {
+      rows.push(...emitRows(segment, context), { type: "item", key: item.key, item })
+      segment = []
       continue
     }
     let answer = -1
@@ -506,42 +510,32 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
   const cards = useApp((state) => (SHOW_PR_CARDS ? state.threads.find((thread) => thread.id === threadId)?.pullRequests : undefined))
   const suggestions = useMemory((state) => state.suggestions[threadId])
   const remember = suggestions !== "dismissed" && (suggestions !== undefined || (!isBusy(timeline) && offersSuggestions(threadId, timeline.items)))
+  const lastUser = useMemo(() => {
+    for (let index = timeline.items.length - 1; index >= 0; index -= 1) {
+      const item = timeline.items[index]
+      if (item?.kind === "user") return item.key
+    }
+    return undefined
+  }, [timeline.items])
+  const { scrollRef, detached, readingTurn, pause, jump } = useTimelineScroll(threadId, runtime.historyLoaded, lastUser, activeTurnId, timeline.items.length > 0 || footer)
   const rows = useMemo(() => {
-    const built = withPullRequestCards(buildRows(timeline.items, showReasoning, timeline.historyTruncated, footer, activeTurnId, lessons), cards)
+    const built = withPullRequestCards(buildRows(timeline.items, showReasoning, timeline.historyTruncated, footer, activeTurnId, lessons, readingTurn), cards)
     return remember ? [...built, { type: "memory" as const, key: "memory" }] : built
-  }, [timeline.items, showReasoning, timeline.historyTruncated, footer, activeTurnId, lessons, cards, remember])
+  }, [timeline.items, showReasoning, timeline.historyTruncated, footer, activeTurnId, lessons, cards, remember, readingTurn])
 
-  const scrollRef = useRef<HTMLDivElement>(null)
-  const stick = useRef(true)
-  const [detached, setDetached] = useState(false)
+  const getItemKey = useCallback((index: number) => rows[index]?.key ?? index, [rows])
   const virtualizer = useVirtualizer({
+    useAnimationFrameWithResizeObserver: true,
     count: rows.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: (index) => estimate(rows[index]),
-    getItemKey: (index) => rows[index]?.key ?? index,
+    getItemKey,
     overscan: 8,
     paddingStart: 20,
     paddingEnd: 24,
   })
 
-  const toBottom = useCallback(() => {
-    const element = scrollRef.current
-    if (element === null) return
-    element.scrollTop = element.scrollHeight
-  }, [])
-
-  // New thread: reset stickiness and jump to the end once history is in.
-  useLayoutEffect(() => {
-    stick.current = true
-    setDetached(false)
-    if (rows.length > 0) virtualizer.scrollToIndex(rows.length - 1, { align: "end" })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [threadId, runtime.historyLoaded])
-
   const total = virtualizer.getTotalSize()
-  useLayoutEffect(() => {
-    if (stick.current) toBottom()
-  }, [total, rows.length, toBottom])
 
   // The latest reply of a thread at rest keeps its actions in view.
   const lastAnswer = useMemo(() => {
@@ -553,21 +547,6 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
     }
     return undefined
   }, [timeline])
-
-  // A new user message always snaps back to the bottom.
-  const lastUser = useMemo(() => {
-    for (let index = timeline.items.length - 1; index >= 0; index -= 1) {
-      const item = timeline.items[index]
-      if (item?.kind === "user") return item.key
-    }
-    return undefined
-  }, [timeline.items])
-  useEffect(() => {
-    if (lastUser === undefined) return
-    stick.current = true
-    setDetached(false)
-    toBottom()
-  }, [lastUser, toBottom])
 
   // Find in thread: the shortcut opens the bar on the thread on screen.
   const findSignal = useApp((state) => state.findSignal)
@@ -593,14 +572,13 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
     if (found === undefined) return
     if (found.turnId !== undefined) setBoundedFlag(useOpenWork, found.turnId, true)
     if (found.group !== undefined) setBoundedFlag(useOpenSteps, found.group, true)
+    pause()
     virtualizer.scrollToIndex(found.index, { align: "center" })
-    requestAnimationFrame(() => {
-      const element = scrollRef.current
-      if (element === null) return
-      const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < STICK_THRESHOLD
-      stick.current = atBottom
-      setDetached(!atBottom)
+    const frame = requestAnimationFrame(() => {
+      const el = scrollRef.current
+      if (el && el.scrollHeight - el.scrollTop - el.clientHeight <= 1) jump()
     })
+    return () => cancelAnimationFrame(frame)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [match?.key, match?.nth, findQuery])
 
@@ -630,14 +608,6 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
     const top = virtualizer.getVirtualItems().find((virtual) => virtual.end > (virtualizer.scrollOffset ?? 0))?.index ?? 0
     const from = next.findIndex((other) => (where.get(other.key)?.index ?? 0) >= top)
     setFind((open) => ({ query, current: Math.max(0, from < 0 ? next.length - 1 : from), focus: open?.focus ?? 0 }))
-  }
-
-  const onScroll = (): void => {
-    const element = scrollRef.current
-    if (element === null) return
-    const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < STICK_THRESHOLD
-    stick.current = atBottom
-    if (detached === atBottom) setDetached(!atBottom)
   }
 
   const renderRow = (row: Row): ReactNode => {
@@ -732,7 +702,7 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
           onClose={() => setFind(undefined)}
         />
       )}
-      <div ref={scrollRef} className="timeline-scroll" onScroll={onScroll} role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation">
+      <div ref={scrollRef} className="timeline-scroll" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation">
         <div className="timeline-canvas" style={{ height: total }}>
           {virtualizer.getVirtualItems().map((virtual) => {
             const row = rows[virtual.index]
@@ -749,12 +719,7 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
         <button
           type="button"
           className="jump-latest"
-          onClick={() => {
-            stick.current = true
-            setDetached(false)
-            virtualizer.scrollToIndex(rows.length - 1, { align: "end" })
-            requestAnimationFrame(toBottom)
-          }}
+          onClick={jump}
         >
           <ArrowDown size={13} /> Jump to latest
         </button>

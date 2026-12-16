@@ -1806,7 +1806,7 @@ pub fn run() {
             app.manage(custom_screen::CustomScreen::default());
             let resolver = app.handle().clone();
             let assets: phone::Assets = Arc::new(move |path| resolver.asset_resolver().get(path.to_string()).map(|asset| (asset.bytes, asset.mime_type)));
-            let phone = phone::Phone::new(&app_data, Arc::clone(&emit), assets);
+            let phone = phone::Phone::for_app(&app_data, &app.config().identifier, Arc::clone(&emit), assets);
             phone.start_if_enabled();
             app.manage(phone);
             let quick = quick::Quick::new(&app_data);

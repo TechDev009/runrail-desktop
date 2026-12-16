@@ -24,8 +24,10 @@ import {
   type Timeline,
   type TurnRun,
 } from "../thread/reducer"
+import type { PermissionRule } from "../host/types"
+import { sanitizePermissionRules } from "./approvalRules"
 import { promptLabel } from "./paste"
-import { behaviorFor, newId, titleFromPrompt, withInstructions, withShell, type PermissionPreset, type ThreadMeta, type ThreadMode, type ThreadStatus } from "./persist"
+import { behaviorFor, newId, titleFromPrompt, withInstructions, withPermissionRules, withShell, type PermissionPreset, type ThreadMeta, type ThreadMode, type ThreadStatus } from "./persist"
 import { askedAt, noteAnswered, noteRescue, noteTimeline, noteTurnEnd } from "./play"
 import {
   get,
@@ -282,7 +284,7 @@ async function startEngine(threadId: string): Promise<string> {
   const project = projectById(thread.projectId)
   if (project === undefined) throw new HostError("PROJECT_NOT_FOUND", "project no longer exists")
   const launchRun = runForThread(thread)
-  patchRuntime(threadId, { engine: "starting", engineError: undefined, lastError: undefined })
+  patchRuntime(threadId, { engine: "starting", engineError: undefined, lastError: undefined, sessionRules: undefined })
   const clock = stepClock()
   const workspace = thread.worktree?.cwd ?? project.path
   // History first: the system engine reads the transcript while this engine starts. What it
@@ -305,7 +307,11 @@ async function startEngine(threadId: string): Promise<string> {
     const integrations = await threadIntegrations(thread)
     // The same three routes take the image tool, once the person picked an image model.
     const images = takesBrowser(thread.backend) && (await imageToolsOn())
-    const behavior = withShell(withInstructions(behaviorFor(effectivePermission(thread.permission, thread.backend), thread.mode, thread.thinking), get().prefs.instructions), get().prefs.terminalShell)
+    const behavior = withPermissionRules(
+      withShell(withInstructions(behaviorFor(effectivePermission(thread.permission, thread.backend), thread.mode, thread.thinking), get().prefs.instructions), get().prefs.terminalShell),
+      get().prefs.permissionRules,
+      project.permissionRules,
+    )
     const remote = project.remote
     const info = await launch(thread, remote !== undefined ? remoteStart(thread, { engineId, workspace, sessionId: threadId, behavior, remote: remote.id, threadTools: get().prefs.threadMessages !== "off" && takesBrowser(thread.backend) && !quiet(threadId), noNifra: !nifraOn(get().prefs) }) : {
       engineId,
@@ -1099,7 +1105,8 @@ export function askAgain(threadId: string): void {
  * running turn only (`turn.steer.live`), guidance the turn cannot take now (Claude Code between its
  * tools, a turn that just ended) goes back first in the queue instead of into the engine's.
  */
-export async function steer(threadId: string, input: SendInput): Promise<void> {
+export async function steer(threadId: string, input: SendInput, liveRequired = false): Promise<void> {
+  if (liveRequired && waitingForCodexAccount(threadId)) throw new Error("Waiting for a Codex account.")
   if (waitingForCodexAccount(threadId)) return send(threadId, input)
   const { text, skills } = withSkills(threadById(threadId)?.backend ?? "native", input.text.trim(), input.skills ?? [])
   const attachments = input.attachments ?? []
@@ -1120,11 +1127,16 @@ export async function steer(threadId: string, input: SendInput): Promise<void> {
       if (trackUsage) recordAcceptedMessage(threadId, requestId)
       return
     }
+    if (liveRequired) throw new Error("The turn is no longer accepting live guidance.")
     const prompt: QueuedPrompt = { id: requestId, text, attachments, ...(skills.length === 0 ? {} : { skills }), ...(trackUsage ? { trackUsage: true as const } : {}) }
     patchRuntime(threadId, (current) => ({ timeline: removeItem(current.timeline, key), queue: [prompt, ...current.queue] }))
     const runtime = runtimeOf(threadId)
     if (!runtime.queuePaused && !shouldQueue(runtime)) dispatchNext(threadId)
   } catch (error) {
+    if (liveRequired) {
+      patchRuntime(threadId, (current) => ({ timeline: removeItem(current.timeline, key) }))
+      throw error
+    }
     const failure = toHostError(error)
     patchRuntime(threadId, (current) => ({ timeline: markUser(current.timeline, key, "failed", failure.code, failure.message), lastError: failure.message }))
   }
@@ -1144,11 +1156,40 @@ export async function cancel(threadId: string): Promise<void> {
 }
 
 /**
- * Whether "Allow for this session" is offered: the engine takes the scope, and the thread runs on
- * Claude Code, the one tool that can remember an answer. Elsewhere the engine treats it as once.
+ * Whether "Allow for this session" is offered: Claude Code via `approval.scope`, or Runrail's own
+ * native loop via `approval.rules`.
  */
 export function offersSessionApproval(threadId: string): boolean {
-  return threadById(threadId)?.backend === "claude-code" && threadCapability(threadId, "approval.scope")
+  const backend = threadById(threadId)?.backend
+  if (backend === "claude-code") return threadCapability(threadId, "approval.scope")
+  if (backend === "native") return threadCapability(threadId, "approval.rules")
+  return false
+}
+
+/** Reads the thread's active session-scoped approval rules from the native engine. */
+export async function refreshSessionRules(threadId: string): Promise<readonly PermissionRule[]> {
+  if (!threadCapability(threadId, "approval.rules")) return []
+  try {
+    const value = (await threadRpc(threadId, "approval.rules.list", {})) as { readonly rules?: readonly unknown[] } | undefined
+    const rules = sanitizePermissionRules(value?.rules)
+    patchRuntime(threadId, { sessionRules: rules })
+    return rules
+  } catch {
+    return runtimeOf(threadId).sessionRules ?? []
+  }
+}
+
+/** Revokes a single session-scoped approval rule on the running native engine. */
+export async function removeSessionRule(threadId: string, tool: string, match: string): Promise<boolean> {
+  if (!threadCapability(threadId, "approval.rules")) return false
+  try {
+    const value = (await threadRpc(threadId, "approval.rules.remove", { tool, match })) as { readonly removed?: boolean; readonly rules?: readonly unknown[] } | undefined
+    patchRuntime(threadId, { sessionRules: sanitizePermissionRules(value?.rules) })
+    return value?.removed === true
+  } catch (error) {
+    toast("error", `Could not revoke rule: ${toHostError(error).message}`)
+    return false
+  }
 }
 
 /** Whether the engine takes answers to a coding tool's questions; an older one takes only yes or no. */
@@ -1158,16 +1199,27 @@ export function answersQuestions(threadId: string): boolean {
 
 /** Resolves to whether the answer went through, so a question form can keep what was typed when it did not. */
 /** `followUp` asks the tool for more questions instead, with the answers so far (any) and an optional note. */
-export async function resolveApproval(threadId: string, approvalId: string, approved: boolean, reason?: string, scope?: "session", answers?: Readonly<Record<string, readonly string[]>>, followUp?: { readonly note?: string }): Promise<boolean> {
+export async function resolveApproval(
+  threadId: string,
+  approvalId: string,
+  approved: boolean,
+  reason?: string,
+  scope?: "session",
+  answers?: Readonly<Record<string, readonly string[]>>,
+  followUp?: { readonly note?: string },
+  rule?: PermissionRule,
+): Promise<boolean> {
   const asked = askedAt(runtimeOf(threadId).timeline, approvalId)
   const more = followUp === undefined ? {} : { followUp: true, ...(followUp.note === undefined ? {} : { note: followUp.note }) }
   // The engine takes no empty answer set; asking for more with none sends only the request.
   const given = answers === undefined || (followUp !== undefined && Object.keys(answers).length === 0) ? {} : { answers }
+  const scopedRule = approved && scope === "session" && rule !== undefined ? { rule } : {}
   try {
-    const taken = await threadRpc(threadId, "approval.resolve", { approvalId, approved, ...(reason === undefined ? {} : { reason }), ...(scope === undefined ? {} : { scope }), ...given, ...more })
+    const taken = await threadRpc(threadId, "approval.resolve", { approvalId, approved, ...(reason === undefined ? {} : { reason }), ...(scope === undefined ? {} : { scope }), ...given, ...more, ...scopedRule })
     // `false` means the engine no longer had it waiting: someone else answered, or it timed out.
     if (taken === false) return false
     noteAnswered(threadId, approvalId, asked)
+    if (approved && scope === "session" && rule !== undefined) void refreshSessionRules(threadId)
     return true
   } catch (error) {
     toast("error", `${answers === undefined ? "Approval" : "Answer"} failed: ${toHostError(error).message}`)

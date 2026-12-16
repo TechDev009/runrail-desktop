@@ -34,6 +34,7 @@ import {
   Wrench,
 } from "lucide-react"
 import { memo, useEffect, useState, type ReactNode } from "react"
+import { suggestSessionRule } from "../../app/approvalRules"
 import { answerClaudeSdk, askAgain, offersSessionApproval, resolveApproval, restartEngine, retry } from "../../app/engines"
 import { APPROVAL_SETTLE_MS } from "../../app/attention"
 import { forkThread } from "../../app/workflows"
@@ -904,7 +905,7 @@ export function approvalAssessment(item: Pick<ApprovalItem, "capability" | "acti
   if (cap === "connector.write") return { risk: "high", scope: "External write", caution: "Modifies state in a connected external service" }
   const label = Object.prototype.hasOwnProperty.call(APPROVAL_SCOPE_LABELS, cap) ? APPROVAL_SCOPE_LABELS[cap] : undefined
   const shell = label === "Shell" || item.action === "command" || presentation?.kind === "shell" || presentation?.kind === "verify"
-  const command = [presentation?.command, ...(shell ? [item.action, item.reason] : [])].join("\n")
+  const command = [presentation?.command, ...(shell ? [typeof presentation?.detail === "string" ? presentation.detail : "", item.action, item.reason] : [])].join("\n")
   const push = presentation?.intent === "push" || /\bgit\s+push\b/.test(command)
   const scope = push ? "Git push" : shell ? "Shell" : presentation?.kind === "mcp" ? "MCP tool" : label ?? "Action"
   for (const [pattern, caution] of HIGH_RISK_PATTERNS) {
@@ -922,6 +923,7 @@ export const ApprovalCard = memo(function ApprovalCard({ item, threadId, gate, p
   const reasonLine = approvalReasonLine(item, detail)
   const plan = gate === undefined ? undefined : proposedPlan(gate)
   const tool = reasonLine === undefined ? reasonParts(item.reason)?.tool : undefined
+  const backend = useApp((state) => state.threads.find((thread) => thread.id === threadId)?.backend)
   const session = offersSessionApproval(threadId)
   // A question whose choices did not arrive is still a question: only the person's answer settles it, so it is never approved.
   const question = isQuestion(item)
@@ -962,11 +964,14 @@ export const ApprovalCard = memo(function ApprovalCard({ item, threadId, gate, p
     )
   }
   const assessment = question || item.action === "plan" || plan !== undefined ? undefined : approvalAssessment(item, gate)
+  const suggestedRule = backend === "native" ? suggestSessionRule(item, gate, assessment?.risk) : undefined
+  // Hard safety floor: high-risk calls never offer a one-click session shortcut.
+  const canAllowSession = session && assessment?.risk !== "high" && (backend !== "native" || suggestedRule !== undefined)
   const gateDiff = gate === undefined ? undefined : editDiff(gate)
   const gatePatch = gate !== undefined && gateDiff === undefined && gate.presentation.kind === "patch" && looksLikePatch(gate.presentation.content) ? gate.presentation.content : undefined
   const decide = async (approved: boolean, reason?: string, scope?: "session"): Promise<void> => {
     setBusy(scope === "session" ? "session" : approved ? "approve" : "deny")
-    await resolveApproval(threadId, item.approvalId, approved, reason, scope)
+    await resolveApproval(threadId, item.approvalId, approved, reason, scope, undefined, undefined, scope === "session" ? suggestedRule?.rule : undefined)
     setBusy(undefined)
   }
   return (
@@ -1022,9 +1027,15 @@ export const ApprovalCard = memo(function ApprovalCard({ item, threadId, gate, p
           <Button variant="primary" size="sm" loading={busy === "approve"} disabled={busy !== undefined} onClick={() => void decide(true)} {...(primary ? { kbd: "mod+enter" } : {})}>
             Approve
           </Button>
-          {session && (
-            <Button size="sm" loading={busy === "session"} disabled={busy !== undefined} title="Claude Code allows calls like this one for the rest of the session, by the rule it suggests" onClick={() => void decide(true, undefined, "session")}>
-              Allow for this session
+          {canAllowSession && (
+            <Button
+              size="sm"
+              loading={busy === "session"}
+              disabled={busy !== undefined}
+              title={suggestedRule !== undefined ? `Adds a temporary session rule (${suggestedRule.rule.tool}: ${suggestedRule.rule.match}) that you can revoke anytime` : "Claude Code allows calls like this one for the rest of the session, by the rule it suggests"}
+              onClick={() => void decide(true, undefined, "session")}
+            >
+              {suggestedRule?.label ?? "Allow for this session"}
             </Button>
           )}
           <Button size="sm" loading={busy === "deny"} disabled={busy !== undefined} onClick={() => void decide(false)} {...(primary ? { kbd: "mod+shift+enter" } : {})}>

@@ -1,5 +1,5 @@
 /*
- * Design tokens. A neutral black cockpit: no surface, line, or text carries a hue. Color is kept
+ * Design tokens. Neutral reading surfaces sit inside a tinted window frame. Color is kept
  * for status (running, waiting, failed, done), the diff, code, and the terminal. The accent is
  * monochrome unless the person picks one in Settings. A flower palette (Sakura, Ume, Fuji, Ajisai,
  * Tsubaki, Matcha) tints surfaces, lines and text faintly and brings an accent of its own.
@@ -32,8 +32,8 @@
 
   /* Text: primary, secondary, tertiary, and faint (placeholders and disabled only). */
   --text: #f5f5f5;
-  --text-2: rgba(255, 255, 255, 0.7);
-  --text-3: rgba(255, 255, 255, 0.52);
+  --text-2: rgba(255, 255, 255, 0.79);
+  --text-3: rgba(255, 255, 255, 0.63);
   --text-4: rgba(255, 255, 255, 0.38);
 
   /* Accent: monochrome by default. */
@@ -280,10 +280,10 @@
   --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
   /* Type ramp, one size per role: caption, label, UI, body, title, heading, display; code and
      terminal have their own. Nothing else is used. */
-  --fs-xs: 11px;
+  --fs-xs: 11.5px;
   --fs-sm: 12.5px;
   --fs-ui: 13px;
-  --fs-msg: 14px;
+  --fs-msg: 14.5px;
   --fs-mono: 12.5px;
   --fs-term: 12px;
   --fs-lg: 16px;
@@ -323,10 +323,10 @@
   /* A falling petal and a tea leaf (office weather). */
   --radius-petal: 70% 10% 70% 10%;
   --radius-leaf: 70% 0 70% 0;
-  --row-h: 28px;
+  --row-h: 31px;
   --control-h: 28px;
   --control-h-sm: 24px;
-  --header-h: 44px;
+  --header-h: 48px;
   /* A page's column (Extensions, Settings). */
   --page-w: 880px;
   /* The hidden sidebar's icon rail. */
@@ -351,13 +351,20 @@
   --effort-knob: #f4f4f5;
   --effort-knob-shadow: 0 1px 4px rgba(0, 0, 0, 0.5), 0 0 0 0.5px rgba(0, 0, 0, 0.35);
   --effort-ink: var(--text);
-  /* Laid over the macOS sidebar material, so it reads as black glass. */
-  --glass-tint: rgba(0, 0, 0, 0.45);
+  /* The native sidebar provides its own backdrop. Other windows use the frame base. */
+  --glass-tint: rgba(12, 14, 20, 0.34);
+  --frame-base: #12151c;
+  --frame-top: rgba(117, 148, 224, 0.21);
+  --frame-bottom: rgba(126, 104, 204, 0.14);
+  --frame-sheen: rgba(255, 255, 255, 0.04);
+  --pane-tint: rgba(122, 153, 224, 0.045);
+  --card-edge: inset 0 1px 0 rgba(255, 255, 255, 0.065);
+  --card-shadow: 0 2px 5px rgba(0, 0, 0, 0.14), 0 12px 36px rgba(0, 0, 0, 0.21);
   /* With glass on: the content panel's edge, and menus, palette and dialogs as frosted surfaces. */
   --panel-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 10px 30px rgba(0, 0, 0, 0.32);
-  --float-bg: rgba(33, 33, 33, 0.8);
+  --float-bg: color-mix(in srgb, var(--surface-3) 78%, transparent);
   --float-modal-bg: rgba(24, 24, 24, 0.86);
-  --float-blur: blur(28px) saturate(170%);
+  --float-blur: blur(24px) saturate(145%);
   --glass-scrim: rgba(0, 0, 0, 0.34);
 
   /* Motion */
@@ -392,8 +399,8 @@
   --border-subtle: rgba(0, 0, 0, 0.055);
 
   --text: #1a1a1a;
-  --text-2: rgba(0, 0, 0, 0.7);
-  --text-3: rgba(0, 0, 0, 0.58);
+  --text-2: rgba(0, 0, 0, 0.77);
+  --text-3: rgba(0, 0, 0, 0.64);
   --text-4: rgba(0, 0, 0, 0.36);
 
   --accent: #1a1a1a;
@@ -506,9 +513,16 @@
   --effort-stop-on: rgba(0, 0, 0, 0.4);
   --effort-knob: #ffffff;
   --effort-knob-shadow: 0 1px 3px rgba(0, 0, 0, 0.22), 0 0 0 0.5px rgba(0, 0, 0, 0.12);
-  --glass-tint: rgba(255, 255, 255, 0.35);
+  --glass-tint: rgba(248, 250, 255, 0.34);
+  --frame-base: #edf0f6;
+  --frame-top: rgba(106, 153, 239, 0.22);
+  --frame-bottom: rgba(167, 135, 226, 0.18);
+  --frame-sheen: rgba(255, 255, 255, 0.32);
+  --pane-tint: rgba(89, 116, 178, 0.045);
+  --card-edge: inset 0 1px 0 rgba(255, 255, 255, 0.86);
+  --card-shadow: 0 2px 4px rgba(21, 31, 56, 0.04), 0 10px 32px rgba(21, 31, 56, 0.075);
   --panel-shadow: 0 0 0 1px rgba(0, 0, 0, 0.07), 0 8px 24px rgba(0, 0, 0, 0.08);
-  --float-bg: rgba(249, 249, 249, 0.8);
+  --float-bg: color-mix(in srgb, var(--surface) 79%, transparent);
   --float-modal-bg: rgba(255, 255, 255, 0.86);
   --glass-scrim: rgba(0, 0, 0, 0.16);
 }

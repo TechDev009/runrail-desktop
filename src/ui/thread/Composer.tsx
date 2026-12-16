@@ -38,6 +38,7 @@ import { isRunning, stopAllBackground, useBackground } from "../../app/backgroun
 import { openPanel, openPanelHere } from "../../app/panels"
 import { readProjectGit } from "../../app/projectGit"
 import { createThread, draftFromPrompt, draftSelection, get, paneFocused, patchRuntime, set, setPrefs, sitsOnDefault, toast, useApp, type Attachment, type QueuedPrompt } from "../../app/store"
+import { openTask, useTaskRows } from "../../app/tasks"
 import { PasteAttachment } from "./PasteAttachment"
 import { attachPastes, nextPasteId, promptLabel, shouldFold, type PastedBlock } from "../../app/paste"
 import { continueInNewThread, createWorktreeThread, shareOffered, threadHasHistory } from "../../app/workflows"
@@ -45,11 +46,11 @@ import { issueAsk, issueMessage, readIssue } from "../../app/issues"
 import { HEAD_START, type WorktreeStart } from "../../app/worktreeStart"
 import { getHost, toHostError } from "../../host"
 import type { Thinking } from "../../host/types"
-import { firstLine } from "../../lib/format"
+import { compact, duration, firstLine } from "../../lib/format"
 import { rank } from "../../lib/fuzzy"
 import { isImage, prepareImage, type PreparedImage } from "../../lib/images"
 import { isBusy } from "../../thread/reducer"
-import { Button, cx, IconButton, Kbd, Spinner } from "../common"
+import { Button, cx, IconButton, Kbd, Spinner, useTicker } from "../common"
 import { useProject, useRuntime, useThread } from "../hooks"
 import { AccessMenu, AddMenu, GoalChip, SetupMenu, TokenChip, WorktreeMenu, type ComposerToken } from "./ComposerMenus"
 import { ContextRing } from "./ContextRing"
@@ -195,16 +196,43 @@ function PageCommentChip({ comment, onRemove }: { readonly comment: PageComment;
   )
 }
 
+function LiveSubagentsStrip({ threadId, agents }: { readonly threadId: string; readonly agents: readonly ReturnType<typeof useTaskRows>["running"][number][] }) {
+  const now = useTicker(agents.length > 0, 1_000)
+  return (
+    <div className="strip subagents-strip" role="status" aria-label="Running subagents">
+      <Bot size={13} aria-hidden="true" />
+      <div className="subagents-pills">
+        {agents.map((agent) => (
+          <button
+            key={agent.id}
+            type="button"
+            className="subagent-pill"
+            title={`${agent.label}${agent.detail ? ` — ${agent.detail}` : ""} · Click to inspect or steer`}
+            onClick={() => openTask(threadId, agent.id)}
+          >
+            <Spinner size={10} />
+            <span className="subagent-pill-label">{firstLine(agent.label, 34)}</span>
+            {agent.startedAt !== undefined && <span className="subagent-pill-time">{duration(Math.max(0, now - agent.startedAt))}</span>}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function Strips({ threadId }: { readonly threadId: string }) {
   const runtime = useRuntime(threadId)
   const worktree = useApp((state) => state.threads.find((item) => item.id === threadId)?.worktree !== undefined)
   const [restarting, setRestarting] = useState(false)
   const [stopping, setStopping] = useState(false)
   const background = useBackground(useShallow((state) => (state[threadId]?.entries ?? []).filter(isRunning).map((entry) => (entry.stoppable ? 1 : 0))))
+  const { running: runningTasks } = useTaskRows(threadId)
+  const runningAgents = useMemo(() => runningTasks.filter((row) => row.kind === "agent"), [runningTasks])
   const computing = useComputerActivity((state) => state[threadId])
   const place = computerPlace(useApp((state) => state.platform))
   const busy = isBusy(runtime.timeline)
   const strips: ReactNode[] = []
+  if (runningAgents.length > 0) strips.push(<LiveSubagentsStrip key="subagents" threadId={threadId} agents={runningAgents} />)
   // The agent is acting on the person's screen; one click takes it off.
   if (busy && computing !== undefined)
     strips.push(
@@ -1088,6 +1116,11 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
               {mode === "goal" && <GoalChip onOff={() => chooseGoal(false)} />}
             </div>
             <div className="composer-send">
+              {text.length >= 1_000 && (
+                <span className="composer-length" title={`${text.length.toLocaleString()} characters`}>
+                  {compact(text.length)} chars
+                </span>
+              )}
               {threadId !== undefined && <ContextRing threadId={threadId} backend={thread?.backend} model={thread?.model} usage={runtime.timeline.context} fallbackWindow={listedWindow} compaction={!canCompact ? undefined : runtime.compacting === true ? "compacting" : busy ? "busy" : "ready"} />}
               <ModelPicker catalog={catalog} value={picker} problem={problem} busy={busy} openSignal={modelSignal} onPick={pickModel} onThinking={chooseThinking} onFastModeChange={chooseFastMode} />
               <MicButton draftKey={draftKey} {...(threadId === undefined ? {} : { threadId })} busy={busy} onSend={() => void submit("send", true)} onFocus={() => inputRef.current?.focus()} />

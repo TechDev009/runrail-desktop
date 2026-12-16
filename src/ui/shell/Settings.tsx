@@ -16,7 +16,9 @@ import { BACKEND_LABELS, glassAvailable, paletteChange, MAX_INSTRUCTIONS, MAX_VO
 import { ACCESS_LABELS, ACCESS_ORDER, accessOf, type Access } from "../../app/access"
 import { selectionProblem, TOOL_BACKENDS, toolState, type ToolState } from "../../app/picker"
 import { setStartDefault } from "../../app/connectionSettings"
-import { get, runtimeOf, set, setPrefs, startSelection, toast, useApp, type SettingsSection } from "../../app/store"
+import { COMMON_RULE_TOOLS, isValidPermissionRule, MAX_PERMISSION_RULES, PRESET_GUARDRAILS, ruleKey } from "../../app/approvalRules"
+import { get, runtimeOf, set, setGlobalPermissionRules, setPrefs, setProjectPermissionRules, startSelection, toast, useApp, type SettingsSection } from "../../app/store"
+import type { PermissionPolicy, PermissionRule } from "../../host/types"
 import { OTHER_TOOL_LABELS, useImportRevision, withImported } from "../../app/otherTools"
 import { checkForUpdates, installUpdate, useUpdates } from "../../app/updates"
 import { BACKENDS, getHost, toHostError, type BackendId, type EditorId, type EngineInfo, type FoundInstructions, type GithubRelayStatus, type LoginItemStatus, type ModelProgress, type ProjectInstructions, type Thinking, type VoiceDevice, type VoiceModel, type WakeServiceStatus } from "../../host"
@@ -328,11 +330,15 @@ function General() {
           ]}
         />
       </Row>
-      {glassAvailable(platform) && (
-        <Row id="glass" label="Translucent window" hint="Shows the desktop through the sidebar and round the content, and frosts menus and dialogs. Solid while the app's theme differs from the system's, or a flower palette is on.">
-          <Toggle label="Translucent window" checked={prefs.sidebarGlass} onChange={(sidebarGlass) => setPrefs({ sidebarGlass })} />
-        </Row>
-      )}
+      <Row
+        id="glass"
+        label="Translucent window"
+        hint={glassAvailable(platform)
+          ? "Frost menus and panels. The sidebar also shows the desktop when the default palette matches your Mac’s appearance."
+          : "Use translucent sidebars and frost menus and dialogs. System accessibility settings take priority."}
+      >
+        <Toggle label="Translucent window" checked={prefs.sidebarGlass} onChange={(sidebarGlass) => setPrefs({ sidebarGlass })} />
+      </Row>
       <Row id="density" label="Density" hint="Compact fits more of the timeline and sidebar on screen.">
         <Segmented
           label="Density"
@@ -1747,6 +1753,144 @@ const PERMISSION_TEXT: Record<Access, string> = {
   full: "Everything runs without asking. Use only for workspaces you can throw away.",
 }
 
+function ScopedRulesEditor() {
+  const prefs = usePrefs()
+  const project = useSettingsProject()
+  const projectRules = useApp((state) => (project === undefined ? undefined : state.projects.find((item) => item.id === project.id)?.permissionRules))
+  const [scope, setScope] = useState<"global" | "project">(() => (project !== undefined ? "project" : "global"))
+  const effectiveScope = scope === "project" && project !== undefined ? "project" : "global"
+  const rules: readonly PermissionRule[] = effectiveScope === "project" ? (projectRules ?? []) : (prefs.permissionRules ?? [])
+  const [policy, setPolicy] = useState<PermissionPolicy>("ask")
+  const [tool, setTool] = useState("run_command")
+  const [match, setMatch] = useState("")
+  const [error, setError] = useState<string | undefined>()
+
+  const save = (next: readonly PermissionRule[]): void => {
+    if (effectiveScope === "project" && project !== undefined) {
+      setProjectPermissionRules(project.id, next)
+      restartEngines(project.id)
+    } else {
+      setGlobalPermissionRules(next)
+      restartEngines()
+    }
+  }
+
+  const addRule = (candidate: PermissionRule): void => {
+    if (!isValidPermissionRule(candidate)) {
+      setError("Enter a valid tool name (letters, numbers, _, ., :, or -) and a non-empty pattern without control characters.")
+      return
+    }
+    const key = ruleKey(candidate)
+    const filtered = rules.filter((item) => ruleKey(item) !== key)
+    if (filtered.length >= MAX_PERMISSION_RULES) {
+      setError(`You can save up to ${String(MAX_PERMISSION_RULES)} rules per scope.`)
+      return
+    }
+    setError(undefined)
+    save([...filtered, candidate])
+    setMatch("")
+  }
+
+  const removeRule = (target: PermissionRule): void => {
+    const key = ruleKey(target)
+    save(rules.filter((item) => ruleKey(item) !== key))
+  }
+
+  const existingKeys = new Set(rules.map(ruleKey))
+
+  return (
+    <section className="scoped-rules" data-setting="scoped-approval-rules">
+      <div className="scoped-rules-head">
+        <div>
+          <h3>Scoped approval rules</h3>
+          <p className="setting-hint">Use * for any text and ? for one character. Deny takes priority. Rules apply when the native engine restarts after running work finishes.</p>
+        </div>
+        {project !== undefined && (
+          <div className="segmented" role="tablist" aria-label="Rule scope">
+            <button type="button" role="tab" aria-selected={effectiveScope === "project"} className={cx("segment", effectiveScope === "project" && "is-active")} onClick={() => setScope("project")}>
+              {project.name}
+            </button>
+            <button type="button" role="tab" aria-selected={effectiveScope === "global"} className={cx("segment", effectiveScope === "global" && "is-active")} onClick={() => setScope("global")}>
+              Global
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="scoped-rules-presets" aria-label="Quick-add guardrails">
+        {PRESET_GUARDRAILS.map((preset) => {
+          const added = existingKeys.has(ruleKey(preset.rule))
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              className={cx("preset-rule-chip", added && "is-added")}
+              disabled={added}
+              title={preset.description}
+              onClick={() => addRule(preset.rule)}
+            >
+              <span className={cx("rule-badge", `is-${preset.rule.policy}`)}>{preset.rule.policy}</span>
+              <span>{preset.label}</span>
+            </button>
+          )
+        })}
+      </div>
+      <form
+        className="scoped-rules-form"
+        onSubmit={(event) => {
+          event.preventDefault()
+          addRule({ tool: tool.trim(), match: match.trim(), policy })
+        }}
+      >
+        <select className="scoped-rules-select" aria-label="Rule policy" value={policy} onChange={(event) => setPolicy(event.target.value as PermissionPolicy)}>
+          <option value="ask">Always ask</option>
+          <option value="deny">Deny</option>
+          <option value="allow">Allow</option>
+        </select>
+        <select className="scoped-rules-select" aria-label="Tool" value={tool} onChange={(event) => setTool(event.target.value)}>
+          {COMMON_RULE_TOOLS.map((item) => (
+            <option key={item} value={item}>
+              {item}
+            </option>
+          ))}
+        </select>
+        <input
+          type="text"
+          className="scoped-rules-input"
+          aria-label="Pattern"
+          placeholder="Pattern, e.g. git push* or .github/workflows/*"
+          value={match}
+          maxLength={256}
+          onChange={(event) => {
+            setMatch(event.target.value)
+            if (error !== undefined) setError(undefined)
+          }}
+        />
+        <Button type="submit" size="sm" variant="secondary" disabled={match.trim().length === 0}>
+          Add rule
+        </Button>
+      </form>
+      {error !== undefined && <p className="setting-error">{error}</p>}
+      {rules.length === 0 ? (
+        <p className="setting-hint">No {effectiveScope === "project" ? "project" : "global"} rules yet. Pick a guardrail above or add a custom pattern.</p>
+      ) : (
+        <div className="scoped-rules-list" role="list">
+          {rules.map((rule) => (
+            <div key={ruleKey(rule)} className="scoped-rule-row" role="listitem">
+              <span className={cx("rule-badge", `is-${rule.policy}`)}>{rule.policy}</span>
+              <code className="scoped-rule-code">
+                {rule.tool}: {rule.match}
+              </code>
+              <IconButton label={`Remove ${rule.tool} ${rule.match}`} size="sm" onClick={() => removeRule(rule)}>
+                <X size={12} />
+              </IconButton>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
 function Permissions() {
   const prefs = usePrefs()
   return (
@@ -1770,6 +1914,7 @@ function Permissions() {
           )
         })}
       </div>
+      <ScopedRulesEditor />
       <div className="callout">
         <ShieldCheck size={14} />
         <span>Approvals gate what the agent may do, but the agent still runs as your user. Local processes are not a sandbox for untrusted code; use a worktree or a container for risky work.</span>

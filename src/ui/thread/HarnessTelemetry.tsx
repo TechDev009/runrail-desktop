@@ -1,24 +1,104 @@
-import { Bot, CheckCircle2, Cpu, GitBranch, Layers, Shield, ShieldAlert, XCircle } from "lucide-react"
+import { Bot, CheckCircle2, Cpu, GitBranch, Layers, Shield, ShieldAlert, SlidersHorizontal, X, XCircle } from "lucide-react"
 import { useMemo } from "react"
 import { ACCESS_LABELS, accessOf, effectivePermission } from "../../app/access"
-import { useRunningTasks } from "../../app/tasks"
+import { removeSessionRule, threadCapability } from "../../app/engines"
 import { useContextWindows, windowKey } from "../../app/contextWindows"
 import { usageLevel } from "../../app/limits"
 import { runLabel } from "../../app/modelText"
 import { openPanel } from "../../app/panels"
-import { useApp } from "../../app/store"
+import { set, useApp } from "../../app/store"
+import { openTask, useTaskRows } from "../../app/tasks"
 import { rememberedContext } from "../../app/threadContext"
+import type { PermissionRule } from "../../host/types"
 import { compact, duration, plural } from "../../lib/format"
 import { isBusy } from "../../thread/reducer"
-import { cx, useTicker } from "../common"
-import { useRuntime, useThread } from "../hooks"
-import { readContext } from "./ContextRing"
+import { cx, Popover, useTicker } from "../common"
+import { useProject, useRuntime, useThread } from "../hooks"
+import { ContextCard, readContext } from "./ContextRing"
+
+const NO_RULES: readonly PermissionRule[] = []
+
+function RulesPopoverBody({
+  threadId,
+  sessionRules,
+  projectRules,
+  globalRules,
+  close,
+}: {
+  readonly threadId: string
+  readonly sessionRules: readonly PermissionRule[]
+  readonly projectRules: readonly PermissionRule[]
+  readonly globalRules: readonly PermissionRule[]
+  readonly close: () => void
+}) {
+  const saved = [
+    ...projectRules.map((rule) => ({ ...rule, scope: "Project" as const })),
+    ...globalRules.map((rule) => ({ ...rule, scope: "Global" as const })),
+  ]
+  return (
+    <div className="rules-popover" tabIndex={-1} data-autofocus="">
+      <div className="rules-pop-head">
+        <span className="rules-pop-title">Active approval rules</span>
+        <button
+          type="button"
+          className="rules-pop-link"
+          onClick={() => {
+            close()
+            set({ settings: "permissions" })
+          }}
+        >
+          Manage
+        </button>
+      </div>
+      {sessionRules.length > 0 && (
+        <div className="rules-pop-section">
+          <div className="rules-pop-label">This session</div>
+          {sessionRules.map((rule) => (
+            <div key={`${rule.tool}:${rule.match}`} className="rules-pop-row">
+              <span className={cx("rule-badge", `is-${rule.policy}`)}>{rule.policy}</span>
+              <code className="rules-pop-code" title={`${rule.tool}: ${rule.match}`}>
+                {rule.tool}: {rule.match}
+              </code>
+              <button
+                type="button"
+                className="rules-pop-revoke"
+                aria-label={`Revoke ${rule.tool} ${rule.match}`}
+                title="Revoke for this session"
+                onClick={() => void removeSessionRule(threadId, rule.tool, rule.match)}
+              >
+                <X size={11} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {saved.length > 0 && (
+        <div className="rules-pop-section">
+          <div className="rules-pop-label">Saved guardrails & rules</div>
+          {saved.map((rule) => (
+            <div key={`${rule.scope}:${rule.tool}:${rule.match}`} className="rules-pop-row">
+              <span className={cx("rule-badge", `is-${rule.policy}`)}>{rule.policy}</span>
+              <code className="rules-pop-code" title={`${rule.tool}: ${rule.match}`}>
+                {rule.tool}: {rule.match}
+              </code>
+              <span className="rules-pop-scope">{rule.scope}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="rules-pop-note">Saved rules take effect on engine restart. Deny and Ask override session allows.</p>
+    </div>
+  )
+}
 
 export function HarnessTelemetry({ threadId }: { readonly threadId: string }) {
   const thread = useThread(threadId)
+  const project = useProject(thread?.projectId)
   const runtime = useRuntime(threadId)
-  const activeWork = useRunningTasks(threadId)
+  const { running: runningTasks } = useTaskRows(threadId)
   const defaultPermission = useApp((state) => state.prefs.defaultPermission)
+  const globalRules = useApp((state) => state.prefs.permissionRules ?? NO_RULES)
+  const contextDisplay = useApp((state) => state.prefs.contextDisplay)
   const timeline = runtime.timeline
   const busy = isBusy(timeline)
   const { pendingApprovals, lastCheck } = useMemo(() => {
@@ -61,6 +141,12 @@ export function HarnessTelemetry({ threadId }: { readonly threadId: string }) {
   const lastChanges = activeTurnId === undefined ? undefined : runtime.changes[activeTurnId]
   const pct = context === undefined ? undefined : Math.round(context.share * 100)
   const contextTone = context === undefined ? "" : usageLevel(context.share)
+  const runningAgents = runningTasks.filter((task) => task.kind === "agent")
+  const canCompact = threadCapability(threadId, "session.compact")
+  const compaction = !canCompact ? undefined : runtime.compacting === true ? "compacting" : busy ? "busy" : "ready"
+  const sessionRules = runtime.sessionRules ?? NO_RULES
+  const projectRules = project?.permissionRules ?? NO_RULES
+  const totalRules = sessionRules.length + projectRules.length + globalRules.length
 
   return (
     <div className="thread-telemetry" role="region" aria-label="Thread activity">
@@ -79,6 +165,39 @@ export function HarnessTelemetry({ threadId }: { readonly threadId: string }) {
           {access === "full" ? <ShieldAlert size={11} aria-hidden="true" /> : <Shield size={11} aria-hidden="true" />}
           <span>{ACCESS_LABELS[access]}</span>
         </span>
+        {backend === "native" && totalRules > 0 && (
+          <Popover
+            side="bottom"
+            align="start"
+            width={310}
+            room={240}
+            className="usage-popover"
+            trigger={({ toggle, ref, open }) => (
+              <button
+                ref={ref}
+                type="button"
+                className={cx("telemetry-btn telemetry-rules-btn", open && "is-open")}
+                onClick={toggle}
+                aria-haspopup="dialog"
+                aria-expanded={open}
+                title="Inspect saved rules or revoke session rules"
+              >
+                <SlidersHorizontal size={10} aria-hidden="true" />
+                <span>{plural(totalRules, "rule")}</span>
+              </button>
+            )}
+          >
+            {(close) => (
+              <RulesPopoverBody
+                threadId={threadId}
+                sessionRules={sessionRules}
+                projectRules={projectRules}
+                globalRules={globalRules}
+                close={close}
+              />
+            )}
+          </Popover>
+        )}
         {thread.worktree !== undefined && (
           <span className="telemetry-pill is-worktree" title={`Isolated worktree: ${thread.worktree.path}`}>
             <GitBranch size={11} aria-hidden="true" />
@@ -94,10 +213,15 @@ export function HarnessTelemetry({ threadId }: { readonly threadId: string }) {
             <span>{String(runtime.queue.length)} queued</span>
           </span>
         )}
-        {activeWork > 0 && (
-          <button type="button" className="telemetry-btn is-active" onClick={() => openPanel(threadId, "tasks")} title="Open active tasks and subagents">
+        {runningTasks.length > 0 && (
+          <button
+            type="button"
+            className="telemetry-btn is-active"
+            onClick={() => openTask(threadId, runningAgents.length === 1 ? runningAgents[0]?.id : undefined)}
+            title={runningAgents.length > 0 ? "Inspect running subagents" : "Open active tasks"}
+          >
             <Bot size={11} aria-hidden="true" />
-            <span>{plural(activeWork, "task")} active</span>
+            <span>{runningAgents.length > 0 && runningAgents.length === runningTasks.length ? plural(runningAgents.length, "subagent") : `${plural(runningTasks.length, "task")} active`}</span>
           </button>
         )}
         {lastCheck !== undefined && (
@@ -113,12 +237,41 @@ export function HarnessTelemetry({ threadId }: { readonly threadId: string }) {
           </button>
         )}
         {context !== undefined && pct !== undefined && (
-          <span className={cx("telemetry-context", contextTone)} title={`Context: ${compact(context.used)} of ${compact(context.window)} tokens (${String(pct)}%)${context.estimated ? ", estimated" : ""}`}>
-            <span className="telemetry-bar" aria-hidden="true">
-              <span className="telemetry-bar-fill" style={{ width: `${String(Math.min(100, Math.max(0, pct)))}%` }} />
-            </span>
-            <span className="telemetry-context-pct">{pct}%</span>
-          </span>
+          <Popover
+            side="bottom"
+            align="end"
+            width={308}
+            room={260}
+            className="usage-popover"
+            trigger={({ toggle, ref, open }) => (
+              <button
+                ref={ref}
+                type="button"
+                className={cx("telemetry-context telemetry-context-btn", contextTone, open && "is-open")}
+                onClick={toggle}
+                aria-haspopup="dialog"
+                aria-expanded={open}
+                title={`Context budget: ${compact(context.used)} of ${compact(context.window)} tokens (${String(pct)}%)${context.estimated ? ", estimated" : ""} — click to inspect`}
+              >
+                <span className="telemetry-bar" aria-hidden="true">
+                  <span className="telemetry-bar-fill" style={{ width: `${String(Math.min(100, Math.max(0, pct)))}%` }} />
+                </span>
+                <span className="telemetry-context-pct">{pct}%</span>
+              </button>
+            )}
+          >
+            {(close) => (
+              <ContextCard
+                threadId={threadId}
+                backend={thread.backend}
+                reading={context}
+                used={context.used}
+                display={contextDisplay}
+                compaction={compaction}
+                close={close}
+              />
+            )}
+          </Popover>
         )}
       </div>
     </div>

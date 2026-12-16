@@ -4,6 +4,29 @@ All notable changes to Runrail Desktop will be documented here.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+
+- Set global and project approval rules for Runrail's native engine. Allow
+  a command for the session and revoke temporary rules from the thread.
+- Open the context budget to see estimated token use by category and the
+  largest visible items. Long drafts show a character count.
+- Inspect running subagents from the composer and guide the parent turn
+  on engines with live steering.
+- On macOS and Linux, phone share links are encrypted on disk with a key
+  held by the system keychain. Existing links migrate on load.
+
+- Streaming replies scroll smoothly. Scroll up to pause following and keep
+  the current turn expanded until you return to the latest message.
+- Browse threads by day in Today and manage remote connections in Machines.
+- Large pastes appear as removable text attachments. Preview or copy them
+  after sending, or edit a queued message with its attachments intact.
+- Approval cards show the scope and risk of a request, with a change preview
+  when a patch is available.
+- See the active model, access mode, checks and context usage below the
+  thread header. Collapsed work summaries show commands and file changes.
+- Phone access changes now save in order so an older settings update cannot
+  undo a revocation after restart. Custom screens also ask for confirmation
+  when a new thread inherits elevated access.
 - The pull request review template reviews each new commit once, skips drafts
   and very large pull requests, and the workflow's Runs tab lists what it left
   alone and why. Review steps are read only: the tool can read the code but

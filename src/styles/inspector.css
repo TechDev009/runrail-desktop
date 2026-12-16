@@ -864,7 +864,7 @@ button.crumb:hover {
 .panel-launch-list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--sp-2);
 }
 
 .panel-launch-item {
@@ -1226,7 +1226,7 @@ button.crumb:hover {
 .task-list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--sp-2);
 }
 
 .task-row {
@@ -1539,4 +1539,56 @@ button.crumb:hover {
 
 .simulator-note code {
   font-size: var(--fs-xs);
+}
+
+/* Live subagent steering inside TasksPane detail */
+.task-steer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-10);
+  margin: var(--sp-10) 0;
+  padding: var(--sp-12);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: linear-gradient(135deg, var(--pane-tint), transparent), var(--surface-2);
+  box-shadow: var(--card-edge);
+}
+
+.task-steer-head {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6);
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.task-steer-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
+.task-steer-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 var(--sp-10);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+
+.task-steer-input:focus {
+  outline: none;
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.task-steer-note {
+  margin: var(--sp-8) 0;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
 }

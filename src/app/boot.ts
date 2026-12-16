@@ -120,7 +120,9 @@ export async function boot(): Promise<void> {
     )
       applyTheme()
   })
-  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme)
+  for (const query of ["(prefers-color-scheme: dark)", "(prefers-reduced-transparency: reduce)", "(prefers-contrast: more)"]) {
+    window.matchMedia(query).addEventListener("change", applyTheme)
+  }
 }
 
 /** What the person is told when this session will not save: at startup, and again at their first change. */
@@ -195,10 +197,10 @@ function applyTheme(): void {
   const profile = activeThemeProfileId === undefined ? undefined : themeProfiles.find((item) => item.id === activeThemeProfileId)
   const palette = profile?.palette ?? prefs.palette
   root.dataset.theme = dark ? "dark" : "light"
-  // macOS draws the sidebar material in the system's own light or dark look, so it is used only
-  // when the app's theme matches it; otherwise the sidebar is solid. Its gray would also wash out a
-  // flower palette's tint, so glass is for the default palette only.
-  root.dataset.glass = glassAvailable(platform) && prefs.sidebarGlass && dark === systemDark && palette === "default" ? "on" : "off"
+  const glass = prefs.sidebarGlass && !window.matchMedia("(prefers-reduced-transparency: reduce)").matches && !window.matchMedia("(prefers-contrast: more)").matches
+  root.dataset.glass = glass ? "on" : "off"
+  // The native material follows the OS appearance, even when the app has its own theme.
+  root.dataset.material = glass && glassAvailable(platform) && dark === systemDark && palette === "default" ? "desktop" : "app"
   root.dataset.palette = palette
   root.dataset.accent = profile === undefined ? prefs.accent : "custom"
   const customProperties = ["--accent", "--accent-hover", "--accent-soft", "--accent-line", "--text-on-accent", "--link", "--link-line", "--focus", "--effort-fill", "--effort-stop-on", "--effort-ink"]

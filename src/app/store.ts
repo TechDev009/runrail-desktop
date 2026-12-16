@@ -1,6 +1,8 @@
 import { splitPastes, type PastedBlock } from "./paste"
 import { create } from "zustand"
+import type { PermissionRule } from "../host/types"
 import type { Contract, GitRemote, GitStatus } from "../protocol/schemas"
+import { sanitizePermissionRules } from "./approvalRules"
 import type { ConnectedTo } from "./gitHosts"
 import type { PrView } from "./prStatus"
 import type { ChangeStats } from "./threadBar"
@@ -88,6 +90,8 @@ export interface ThreadRuntime {
   readonly compacting?: boolean
   /** Turns the imported session gained in its tool, ready to bring in. */
   readonly newTurns?: number
+  /** Active session-scoped approval rules on this thread's native engine. */
+  readonly sessionRules?: readonly PermissionRule[]
   /** What Nifra adds to this thread's engine, shown in the thread header. */
   readonly nifra?: NifraUse
 }
@@ -445,6 +449,24 @@ export function setProjectFolders(projectId: string, folders: readonly string[])
       return next.length === 0 ? rest : { ...rest, folders: next }
     }),
   }))
+}
+
+/** Scoped permission rules for one project; its engines restart to apply them. */
+export function setProjectPermissionRules(projectId: string, rules: readonly PermissionRule[]): void {
+  const clean = sanitizePermissionRules(rules)
+  set((state) => ({
+    projects: state.projects.map((project) => {
+      if (project.id !== projectId) return project
+      const { permissionRules: _previous, ...rest } = project
+      return clean.length === 0 ? rest : { ...rest, permissionRules: clean }
+    }),
+  }))
+}
+
+/** Global scoped permission rules applied across all projects. */
+export function setGlobalPermissionRules(rules: readonly PermissionRule[]): void {
+  const clean = sanitizePermissionRules(rules)
+  setPrefs({ permissionRules: clean.length === 0 ? undefined : clean })
 }
 
 export function renameProject(projectId: string, name: string): void {
