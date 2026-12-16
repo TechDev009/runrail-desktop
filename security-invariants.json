@@ -38,5 +38,10 @@
     "id": "buffer-secret-and-bidi",
     "file": "test/bufferHygiene.test.ts",
     "test": "context buffers block gitignored secret files and strip hidden bidi controls"
+  },
+  {
+    "id": "testing-config-hash-approval",
+    "file": "test/testing-mode.test.ts",
+    "test": "editing .runrail/testing.json invalidates prior approval and scrubs test env"
   }
 ]

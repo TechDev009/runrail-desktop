@@ -2837,6 +2837,13 @@ export function createFakeHost(scenario: PreviewScenario = {}): Host {
     fcgSlice: async () => {
       throw new HostError("FCG_UNAVAILABLE", "fcg slicing needs the desktop app", 501)
     },
+    fcgAffected: async () => ({
+      affected_tests: ["test/fcg-security.test.ts", "test/bufferHygiene.test.ts"],
+    }),
+    testingReadConfig: async () => ({ exists: false }),
+    testingRun: async () => {
+      throw new HostError("TESTING_UNSUPPORTED", "Testing Mode requires the desktop app", 501)
+    },
     openUrl: async (url) => {
       if (!/^https:\/\//i.test(url)) throw new HostError("LINK_REFUSED", "Only https links open in your browser.")
       window.open(url, "_blank", "noopener,noreferrer")

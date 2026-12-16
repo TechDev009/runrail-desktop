@@ -124,6 +124,34 @@ pub fn build_fcg_command(bin: &Path, canonical_root: &Path) -> Command {
     cmd
 }
 
+
+/// Constructs an arbitrary `fcg` CLI command with a scrubbed environment (`env_clear()` + allowlist).
+pub fn build_fcg_cli_command(bin: &Path, args: &[String]) -> Command {
+    let mut cmd = Command::new(bin);
+    cmd.args(args);
+    cmd.env_clear();
+    for key in SAFE_ENV_ALLOWLIST {
+        if let Ok(value) = std::env::var(key) {
+            cmd.env(key, value);
+        }
+    }
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    cmd
+}
+
+/// Validates and bounds raw bytes read from an `fcg` CLI subprocess.
+pub fn read_bounded_bytes(bytes: &[u8], max_bytes: usize) -> BridgeResult<Vec<u8>> {
+    if bytes.len() > max_bytes {
+        return Err(BridgeError::new(
+            "FCG_FRAME_TOO_LARGE",
+            "fcg output exceeded maximum frame size",
+        ));
+    }
+    Ok(bytes.to_vec())
+}
+
 /// Reads a single newline-delimited JSON-RPC frame while enforcing a hard byte cap.
 pub fn read_bounded_line<R: BufRead>(reader: &mut R, max_bytes: usize) -> Result<String, BridgeError> {
     let mut buf = Vec::with_capacity(1024);

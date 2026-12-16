@@ -457,6 +457,9 @@ export interface Host {
   fcgOutline?(input: { root: string; paths: readonly string[]; depth?: 1 | 2; maxTokens?: number }): Promise<FcgOutlineResult>
   fcgImpact?(input: { root: string; target: string; direction?: "callers" | "callees" | "both"; hops?: number; includeTests?: boolean; maxTokens?: number }): Promise<FcgImpactResult>
   fcgSlice?(input: { root: string; spans: readonly string[]; contextLines?: number; maxTokens?: number }): Promise<FcgSliceResult>
+  fcgAffected?(input: { root: string; targets?: readonly string[]; maxHops?: number; maxTokens?: number }): Promise<FcgAffectedResult>
+  testingReadConfig?(root: string): Promise<TestingConfigResponse>
+  testingRun?(input: { root: string; profile: "unit" | "typecheck" | "e2eSmoke"; approvedHash: string; timeoutSecs?: number }): Promise<TestingRunResponse>
   /** Tells the host the window is ready; it keeps the first answer per launch. */
   startupReady(): Promise<StartupTiming | null>
   engineStart(input: EngineStartInput): Promise<EngineInfo>
@@ -942,4 +945,39 @@ export interface FcgSliceResult {
     readonly content?: string
   }[]
   readonly text?: string
+}
+
+
+export interface FcgAffectedTest {
+  readonly path: string
+  readonly hops?: number
+  readonly reason?: string
+}
+
+export interface FcgAffectedResult {
+  readonly affected_tests?: readonly (string | FcgAffectedTest)[]
+  readonly tests?: readonly (string | FcgAffectedTest)[]
+  readonly files?: readonly string[]
+}
+
+export interface TestingConfig {
+  readonly unit?: string
+  readonly typecheck?: string
+  readonly devServer?: string
+  readonly e2eSmoke?: string
+}
+
+export interface TestingConfigResponse {
+  readonly exists: boolean
+  readonly hash?: string
+  readonly config?: TestingConfig
+}
+
+export interface TestingRunResponse {
+  readonly ok: boolean
+  readonly exitCode: number
+  readonly timedOut: boolean
+  readonly truncated: boolean
+  readonly durationMs: number
+  readonly output: string
 }

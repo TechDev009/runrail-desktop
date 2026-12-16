@@ -28,6 +28,7 @@ import { openFileMenu } from "../../app/fileMenu"
 import { previewWorkspaceFile } from "../../app/filePreview"
 import { pinBuffer } from "../../app/contextBuffers"
 import { ReviewImpactBadge } from "./FcgWidgets"
+import { TestingBar } from "./TestingBar"
 import { folderKey, folderRpc, NOT_A_REPOSITORY, patchFolderGit, refreshFolderGit, showFolder, useFolderGit, useShownFolder, type FolderGitView } from "../../app/folderGit"
 import { useReviewScopeRequest } from "../../app/panels"
 import type { WorktreeBase } from "../../app/persist"
@@ -568,6 +569,7 @@ function ReviewChanges({ threadId, folder }: { readonly threadId: string; readon
           </Button>
         </div>
       )}
+      {workspace !== undefined && <TestingBar threadId={threadId} workspace={workspace} />}
       {scope !== "turn" && folder === undefined && <SelfReviewNotes threadId={threadId} />}
       <div ref={scrollRef} className="review-files">
         {error !== undefined && shownDiff === undefined ? (

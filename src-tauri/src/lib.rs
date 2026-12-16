@@ -50,6 +50,7 @@ mod shells;
 mod skills;
 mod starters;
 mod startup;
+mod test_runner;
 mod tailscale;
 mod store;
 mod update;
@@ -1851,6 +1852,47 @@ async fn fcg_slice(
     .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg slice task failed"))?
 }
 
+
+#[tauri::command]
+async fn fcg_affected(
+    root: String,
+    targets: Option<Vec<String>>,
+    max_hops: Option<u8>,
+    max_tokens: Option<u32>,
+) -> BridgeResult<serde_json::Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(bin) = fcg::resolve_fcg_binary() else {
+            return Err(BridgeError::new("FCG_NOT_INSTALLED", "fcg is not installed on PATH"));
+        };
+        let canonical = std::fs::canonicalize(root.trim())
+            .map_err(|_| BridgeError::new("FCG_INVALID_ROOT", "workspace root does not exist"))?;
+        test_runner::run_fcg_affected(&bin, &canonical, &targets.unwrap_or_default(), max_hops, max_tokens)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg affected task failed"))?
+}
+
+#[tauri::command]
+async fn testing_read_config(root: String) -> BridgeResult<test_runner::TestingConfigResponse> {
+    tauri::async_runtime::spawn_blocking(move || test_runner::read_testing_config(&root))
+        .await
+        .map_err(|_| BridgeError::new("TESTING_TASK_FAILED", "testing config task failed"))?
+}
+
+#[tauri::command]
+async fn testing_run(
+    root: String,
+    profile: String,
+    approved_hash: String,
+    timeout_secs: Option<u64>,
+) -> BridgeResult<test_runner::TestingRunResponse> {
+    tauri::async_runtime::spawn_blocking(move || {
+        test_runner::run_approved_profile(&root, &profile, &approved_hash, timeout_secs)
+    })
+    .await
+    .map_err(|_| BridgeError::new("TESTING_TASK_FAILED", "testing run task failed"))?
+}
+
 pub fn run() {
     #[cfg(all(target_os = "macos", debug_assertions))]
     responsibility::claim();
@@ -2138,6 +2180,9 @@ pub fn run() {
             fcg_outline,
             fcg_impact,
             fcg_slice,
+            fcg_affected,
+            testing_read_config,
+            testing_run,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Runrail desktop app");

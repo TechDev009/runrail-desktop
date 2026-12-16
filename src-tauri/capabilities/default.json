@@ -155,6 +155,9 @@
     "allow-fcg-find",
     "allow-fcg-outline",
     "allow-fcg-impact",
-    "allow-fcg-slice"
+    "allow-fcg-slice",
+    "allow-fcg-affected",
+    "allow-testing-read-config",
+    "allow-testing-run"
   ]
 }

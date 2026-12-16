@@ -152,6 +152,9 @@ const COMMANDS: &[&str] = &[
     "fcg_outline",
     "fcg_impact",
     "fcg_slice",
+    "fcg_affected",
+    "testing_read_config",
+    "testing_run",
 ];
 
 fn main() {

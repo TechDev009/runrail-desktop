@@ -1761,3 +1761,77 @@ button.crumb:hover {
   font-size: var(--fs-xs);
   color: var(--text-2);
 }
+
+/* Testing Mode bar in ReviewPane (Phase 3) */
+.testing-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-6) var(--sp-8);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.testing-bar-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  flex-wrap: wrap;
+}
+
+.testing-gate-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.testing-meta {
+  font-size: var(--fs-xs);
+  font-family: var(--font-mono);
+  color: var(--text-3);
+}
+
+.testing-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-2) var(--sp-6);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: var(--fs-xs);
+  font-family: var(--font-mono);
+  cursor: pointer;
+}
+
+.testing-status-pill.is-pass {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.testing-status-pill.is-fail {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.testing-halt-note {
+  font-size: var(--fs-xs);
+  color: var(--amber);
+}
+
+.testing-log-tail {
+  margin: 0;
+  padding: var(--sp-6);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  max-height: 180px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
