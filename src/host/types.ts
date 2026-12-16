@@ -739,6 +739,7 @@ export type PreviewScript =
   | { readonly action: "snapshot" }
   | { readonly action: "console" }
   | { readonly action: "network" }
+  | { readonly action: "verifyReport" }
   | { readonly action: "pickStart" }
   | { readonly action: "pickRead" }
   | { readonly action: "pickStop" }
@@ -980,4 +981,18 @@ export interface TestingRunResponse {
   readonly truncated: boolean
   readonly durationMs: number
   readonly output: string
+}
+
+export interface BrowserVerifyReport {
+  readonly ok: boolean
+  readonly url: string
+  readonly title: string
+  readonly readyState: string
+  readonly hasBodyText: boolean
+  readonly consoleErrorCount: number
+  readonly consoleWarnCount: number
+  readonly consoleErrors: readonly string[]
+  readonly networkTotal: number
+  readonly networkErrorCount: number
+  readonly networkErrors: readonly string[]
 }

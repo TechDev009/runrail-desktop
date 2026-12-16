@@ -2815,6 +2815,23 @@ export function createFakeHost(scenario: PreviewScenario = {}): Host {
         return { text: JSON.stringify({ state: "picked", pick: { role: "button", name: "Sign up", tag: "button", selector: "main > form.signup > button.primary", text: "Sign up", url: "http://localhost:5173/" } }) }
       }
       if (script.action === "network") return { text: "1 of the last 3 requests failed or returned an error status.\nGET 200 http://localhost:5173/ (navigation, 42 ms)\nGET 200 http://localhost:5173/assets/app.js (script, 18 ms)\nPOST 500 http://localhost:5173/api/sessions (fetch, 64 ms)" }
+      if (script.action === "verifyReport") {
+        return {
+          text: JSON.stringify({
+            ok: false,
+            url: "http://localhost:5173/",
+            title: "Preview app",
+            readyState: "complete",
+            hasBodyText: true,
+            consoleErrorCount: 0,
+            consoleWarnCount: 0,
+            consoleErrors: [],
+            networkTotal: 3,
+            networkErrorCount: 1,
+            networkErrors: ["POST 500 http://localhost:5173/api/sessions"],
+          }),
+        }
+      }
       return { text: `Done (${script.action}).` }
     },
     previewEval: async () => {

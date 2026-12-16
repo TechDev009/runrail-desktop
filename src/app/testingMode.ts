@@ -1,6 +1,6 @@
 import { create } from "zustand"
 import { getHost, toHostError } from "../host"
-import type { TestingConfigResponse, TestingRunResponse } from "../host/types"
+import type { BrowserVerifyReport, TestingConfigResponse, TestingRunResponse } from "../host/types"
 import { confirmAction } from "./actions"
 import { pinBuffer } from "./contextBuffers"
 import { toast } from "./store"
@@ -222,6 +222,60 @@ export async function runTestingMode(
     if (failure.code === "TESTING_APPROVAL_STALE") invalidateTestingApproval(root)
     patchThreadTesting(threadId, { status: "failed", haltedReason: failure.message })
     toast("error", `Testing Mode stopped: ${failure.message}`)
+    return undefined
+  }
+}
+
+export function parseBrowserVerifyReport(rawText: string): BrowserVerifyReport | undefined {
+  try {
+    const parsed = JSON.parse(rawText) as Partial<BrowserVerifyReport>
+    if (typeof parsed.ok !== "boolean" || typeof parsed.url !== "string") return undefined
+    return {
+      ok: parsed.ok,
+      url: parsed.url,
+      title: typeof parsed.title === "string" ? parsed.title : "",
+      readyState: typeof parsed.readyState === "string" ? parsed.readyState : "unknown",
+      hasBodyText: parsed.hasBodyText === true,
+      consoleErrorCount: typeof parsed.consoleErrorCount === "number" ? parsed.consoleErrorCount : 0,
+      consoleWarnCount: typeof parsed.consoleWarnCount === "number" ? parsed.consoleWarnCount : 0,
+      consoleErrors: Array.isArray(parsed.consoleErrors) ? parsed.consoleErrors.filter((x): x is string => typeof x === "string") : [],
+      networkTotal: typeof parsed.networkTotal === "number" ? parsed.networkTotal : 0,
+      networkErrorCount: typeof parsed.networkErrorCount === "number" ? parsed.networkErrorCount : 0,
+      networkErrors: Array.isArray(parsed.networkErrors) ? parsed.networkErrors.filter((x): x is string => typeof x === "string") : [],
+    }
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Runs `preview_agent.rs` structured verification (`verifyReport`) on the active browser preview tab
+ * (localhost-only by default unless `anySite` is explicitly true) and pins a `browser_snapshot` buffer.
+ */
+export async function verifyBrowserPreview(
+  threadId: string,
+  tab: string,
+  anySite = false,
+): Promise<BrowserVerifyReport | undefined> {
+  const h = getHost()
+  try {
+    const answer = await h.previewScript(tab, { action: "verifyReport" }, anySite)
+    const report = parseBrowserVerifyReport(answer.text)
+    if (report === undefined) return undefined
+    const summary = [
+      `URL: ${report.url} (${report.readyState})`,
+      `Console errors: ${String(report.consoleErrorCount)} (warnings: ${String(report.consoleWarnCount)})`,
+      `Network errors: ${String(report.networkErrorCount)} / ${String(report.networkTotal)}`,
+      ...(report.consoleErrors.length > 0 ? ["Console:", ...report.consoleErrors] : []),
+      ...(report.networkErrors.length > 0 ? ["Network:", ...report.networkErrors] : []),
+    ].join("\n")
+    pinBuffer(threadId, {
+      kind: "browser_snapshot",
+      label: `preview:${report.ok ? "pass" : "fail"} (${report.url})`,
+      content: summary,
+    })
+    return report
+  } catch {
     return undefined
   }
 }

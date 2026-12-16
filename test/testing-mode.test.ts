@@ -67,4 +67,30 @@ describe("Testing Mode security and bounded retry gates (Phase 3)", () => {
     })
     expect(tests).toEqual(["test/a.test.ts", "test/b.test.ts"])
   })
+
+  test("preview_agent.rs exposes VerifyReport and parseBrowserVerifyReport parses structured reports", async () => {
+    const previewAgent = readFileSync(join(REPO_ROOT, "src-tauri/src/preview_agent.rs"), "utf8")
+    expect(previewAgent).toContain("VerifyReport")
+    expect(previewAgent).toContain("VERIFY_REPORT")
+
+    const { parseBrowserVerifyReport } = await import("../src/app/testingMode")
+    const parsed = parseBrowserVerifyReport(
+      JSON.stringify({
+        ok: false,
+        url: "http://localhost:5173/",
+        title: "App",
+        readyState: "complete",
+        hasBodyText: true,
+        consoleErrorCount: 1,
+        consoleWarnCount: 0,
+        consoleErrors: ["[error] Boom"],
+        networkTotal: 2,
+        networkErrorCount: 1,
+        networkErrors: ["POST 500 http://localhost:5173/api/save"],
+      }),
+    )
+    expect(parsed?.ok).toBe(false)
+    expect(parsed?.consoleErrorCount).toBe(1)
+    expect(parsed?.networkErrorCount).toBe(1)
+  })
 })
