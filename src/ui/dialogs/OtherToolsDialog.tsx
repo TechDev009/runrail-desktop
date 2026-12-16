@@ -166,7 +166,7 @@ export function OtherToolsDialog({ section, projectId }: { readonly section: Oth
     <Modal
       title={
         <>
-          <Download size={15} /> {TITLES[section]}
+          <Download size={16} /> {TITLES[section]}
         </>
       }
       onClose={closeDialog}
@@ -193,7 +193,7 @@ export function OtherToolsDialog({ section, projectId }: { readonly section: Oth
           options={[{ value: "all" as const, label: "All", count: all.length }, ...tools.map(([id, count]) => ({ value: id, label: OTHER_TOOL_LABELS[id], count }))]}
         />
         <div className="search-field">
-          <Search size={13} />
+          <Search size={14} />
           <input value={query} placeholder="Filter" aria-label="Filter" onChange={(event) => setQuery(event.target.value)} />
         </div>
       </div>

@@ -439,9 +439,9 @@ export function InlineTerminalView({ threadId, terminalId, runKey }: { readonly 
   return (
     <section className="assistant-run-terminal" aria-label="In-thread terminal">
       <div className="assistant-run-terminal-head">
-        <span><SquareTerminal size={13} aria-hidden="true" /> Terminal</span>
+        <span><SquareTerminal size={14} aria-hidden="true" /> Terminal</span>
         <IconButton size="sm" label="Close terminal" onClick={() => { closeOne(threadId, terminalId); forgetInlineRun(runKey) }}>
-          <X size={13} />
+          <X size={14} />
         </IconButton>
       </div>
       <TerminalView threadId={threadId} terminalId={terminalId} />

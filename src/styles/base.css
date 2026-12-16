@@ -125,6 +125,16 @@ img {
 svg {
   flex: none;
 }
+/* One 1px line at every size: the default stroke scales with the icon and lands between pixels.
+   An icon given a heavier stroke on purpose keeps it. */
+.lucide[stroke-width="2"] {
+  stroke-width: 1px;
+}
+
+.lucide[stroke-width="2"] > * {
+  vector-effect: non-scaling-stroke;
+}
+
 
 code,
 kbd,

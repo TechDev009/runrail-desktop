@@ -7,8 +7,8 @@ import { Button, cx, type SegmentOption } from "../common"
 
 /** The two ways a diff can be laid out, for the segmented controls that switch between them. */
 export const DIFF_LAYOUTS: readonly SegmentOption<"unified" | "split">[] = [
-  { value: "unified", label: "Unified", icon: <Rows2 size={13} /> },
-  { value: "split", label: "Split", icon: <Columns2 size={13} /> },
+  { value: "unified", label: "Unified", icon: <Rows2 size={14} /> },
+  { value: "split", label: "Split", icon: <Columns2 size={14} /> },
 ]
 
 /** A file that was only added or only deleted has one side; side by side would leave the other blank. */

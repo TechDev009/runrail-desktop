@@ -73,10 +73,10 @@ export function MachinesView() {
               <p>Where your projects live and which coding tools can run on them.</p>
             </div>
             <div className="machines-actions">
-              <Button size="sm" variant="secondary" icon={<RefreshCw size={13} />} disabled={checking || machines.length === 0} onClick={() => void Promise.all(machines.map((machine) => check(machine.id)))}>
+              <Button size="sm" variant="secondary" icon={<RefreshCw size={14} />} disabled={checking || machines.length === 0} onClick={() => void Promise.all(machines.map((machine) => check(machine.id)))}>
                 Check all
               </Button>
-              <Button size="sm" variant="primary" icon={<Plus size={13} />} disabled={adding} onClick={() => setAdding(true)}>
+              <Button size="sm" variant="primary" icon={<Plus size={14} />} disabled={adding} onClick={() => setAdding(true)}>
                 Add machine
               </Button>
             </div>
@@ -123,7 +123,7 @@ export function MachinesView() {
             <div className="machines-label">
               <h2>Coding tools</h2>
               {rows !== undefined && <span className="machines-count">{rows.length}</span>}
-              <Button size="sm" variant="ghost" className="machines-refresh" icon={refreshing ? <Spinner size={12} /> : <RefreshCw size={13} />} disabled={refreshing} onClick={() => readTools(true)}>
+              <Button size="sm" variant="ghost" className="machines-refresh" icon={refreshing ? <Spinner size={12} /> : <RefreshCw size={14} />} disabled={refreshing} onClick={() => readTools(true)}>
                 Refresh
               </Button>
             </div>
@@ -244,7 +244,7 @@ function RemoveButton({ card }: { readonly card: MachineCard }) {
       disabled={used > 0}
       onClick={() => void removeRemote(card.id).catch((failure: unknown) => toast("error", toHostError(failure).message))}
     >
-      <Trash size={13} />
+      <Trash size={14} />
     </IconButton>
   )
 }

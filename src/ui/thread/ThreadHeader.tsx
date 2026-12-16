@@ -1,4 +1,4 @@
-import { Archive, ArrowRightLeft, ChevronDown, Link, Ellipsis, FolderTree, Maximize2, Minimize2, PanelRight, Pencil, Share2, Sparkles, SquareArrowOutUpRight, SquareTerminal, Trash, Users, X } from "lucide-react"
+import { Archive, ArrowRightLeft, ChevronDown, Link, Ellipsis, FileDiff, FolderTree, Globe, Layers, ListChecks, Maximize2, Minimize2, PanelRight, Pencil, Share2, Smartphone, Sparkles, SquareArrowOutUpRight, SquareTerminal, TabletSmartphone, Trash, Users, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { confirmAction, EDITOR_LABELS, openDialog, openInEditor, reveal, useEditors, workspaceOf } from "../../app/actions"
@@ -82,7 +82,7 @@ export function DrawerButtons({ drawer }: { readonly drawer: DrawerControls }) {
         </IconButton>
       )}
       <IconButton label="Close" size="sm" onClick={drawer.onClose}>
-        <X size={15} />
+        <X size={16} />
       </IconButton>
     </>
   )
@@ -98,6 +98,7 @@ export function ThreadHeader({ threadId, drawer, pane }: { readonly threadId: st
     useShallow((state) => ({ inspectorOpen: state.layout.inspectorOpen, shown: shownKind(state.layout, threadId), developer: state.prefs.developer, movable: project !== undefined && anyElsewhere(project, state.projects) })),
   )
   const editors = useEditors()
+  const platform = useApp((state) => state.platform)
   const editor = editors.editor
   const words = useWords()
   if (thread === undefined) return null
@@ -105,7 +106,16 @@ export function ThreadHeader({ threadId, drawer, pane }: { readonly threadId: st
   const workspace = workspaceOf(threadId)
   const sub = thread.group === undefined ? undefined : thread.group.label
 
+  // The same rule as the panel's own launcher: Xcode needs a Mac, the Android emulator a Mac or Linux.
+  const tools: MenuEntry[] = [
+    { id: "tasks", label: "Tasks", icon: <ListChecks size={14} />, onSelect: () => openPanel(threadId, "tasks") },
+    { id: "buffers", label: "Buffers", icon: <Layers size={14} />, onSelect: () => openPanel(threadId, "buffers") },
+    ...(platform === "macos" || platform === "browser" ? [{ id: "simulator", label: "iOS Simulator", icon: <Smartphone size={14} />, onSelect: () => openPanel(threadId, "simulator") }] : []),
+    ...(platform === "macos" || platform === "linux" || platform === "browser" ? [{ id: "android", label: "Android Emulator", icon: <TabletSmartphone size={14} />, onSelect: () => openPanel(threadId, "android") }] : []),
+    { id: "sep-tools", separator: true },
+  ]
   const more: MenuEntry[] = [
+    ...tools,
     { id: "rename", label: "Rename", icon: <Pencil size={14} />, onSelect: () => setRenaming(true) },
     ...(shareOffered(developer) ? [{ id: "share", label: "Share…", icon: <Share2 size={14} />, description: "Content-free record: status and metadata only", onSelect: () => openDialog({ kind: "share", threadId }) }] : []),
     ...(phoneOn ? [{ id: "share-link", label: "Copy read-only link", icon: <Link size={14} />, description: "For your tailnet, through phone access", onSelect: () => void copyThreadLink(threadId) }] : []),
@@ -134,7 +144,7 @@ export function ThreadHeader({ threadId, drawer, pane }: { readonly threadId: st
       <div className="header-main" data-tauri-drag-region>
         <div className="header-line">
           <Title threadId={threadId} title={thread.title} editing={renaming} setEditing={setRenaming} />
-          <StatusIcon status={status} size={13} />
+          <StatusIcon status={status} size={14} />
           {/* Beside the title, not with the project name, so it shows at every width. */}
           {nifraInUse(runtime?.nifra) && (
             <button
@@ -169,7 +179,7 @@ export function ThreadHeader({ threadId, drawer, pane }: { readonly threadId: st
         )}
         <div className="split-button">
           <IconButton label={`Open in ${EDITOR_LABELS[editor]}`} size="sm" onClick={() => void openInEditor(workspace)}>
-            <SquareArrowOutUpRight size={13} />
+            <SquareArrowOutUpRight size={14} />
             <span className="editor-label">{EDITOR_LABELS[editor]}</span>
           </IconButton>
           <Menu
@@ -187,21 +197,27 @@ export function ThreadHeader({ threadId, drawer, pane }: { readonly threadId: st
             ]}
           />
         </div>
+        <IconButton label="Review changes" size="sm" kbd="mod+shift+d" className="header-quick" active={shown === "review"} onClick={() => openPanel(threadId, "review", { toggle: true })}>
+          <FileDiff size={16} />
+        </IconButton>
+        <IconButton label="Browser preview" size="sm" kbd="mod+shift+b" className="header-quick" active={shown === "browser"} onClick={() => openPanel(threadId, "browser", { toggle: true })}>
+          <Globe size={16} />
+        </IconButton>
         <IconButton label="Files" size="sm" kbd="mod+p" className="header-quick" active={shown === "files"} onClick={() => openPanel(threadId, "files", { toggle: true })}>
-          <FolderTree size={15} />
+          <FolderTree size={16} />
         </IconButton>
         <IconButton label="Terminal" size="sm" kbd="mod+j" className="header-quick" active={shown === "terminal"} onClick={() => openPanel(threadId, "terminal", { toggle: true })}>
-          <SquareTerminal size={15} />
+          <SquareTerminal size={16} />
         </IconButton>
         <IconButton label={inspectorOpen ? "Hide panel" : "Show panel"} size="sm" kbd="mod+alt+b" active={inspectorOpen} onClick={() => setLayout({ inspectorOpen: !inspectorOpen })}>
-          <PanelRight size={15} />
+          <PanelRight size={16} />
         </IconButton>
         <Menu
           align="end"
           width={240}
           trigger={({ toggle, ref }) => (
             <button ref={ref} type="button" className="icon-btn icon-btn-sm" aria-label="More" title="More" onClick={toggle}>
-              <Ellipsis size={15} />
+              <Ellipsis size={16} />
             </button>
           )}
           items={more}
@@ -209,7 +225,7 @@ export function ThreadHeader({ threadId, drawer, pane }: { readonly threadId: st
         {drawer !== undefined && <DrawerButtons drawer={drawer} />}
         {pane !== undefined && (
           <IconButton label="Close this pane" size="sm" onClick={pane.close}>
-            <X size={15} />
+            <X size={16} />
           </IconButton>
         )}
       </div>
@@ -244,7 +260,7 @@ function RunningElsewhere({ threadId }: { readonly threadId: string }) {
       return {
         id,
         label: thread?.title ?? "Thread",
-        icon: <StatusIcon status={busy.includes(id) ? "running" : "idle"} size={13} />,
+        icon: <StatusIcon status={busy.includes(id) ? "running" : "idle"} size={14} />,
         ...(count > 0 ? { description: `${String(count)} in the background` } : {}),
         onSelect: () => openThread(id),
       }

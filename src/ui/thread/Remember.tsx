@@ -16,11 +16,11 @@ export function RememberCard({ threadId }: { readonly threadId: string }) {
   return (
     <section className="remember-card" aria-label="Remember from this thread">
       <header className="remember-head">
-        <Brain size={13} aria-hidden="true" />
+        <Brain size={14} aria-hidden="true" />
         <span>{suggestions === undefined ? "Remember anything from this thread?" : "Remember from this thread"}</span>
         <span className="remember-spacer" />
         <IconButton size="sm" label="Not now" onClick={() => dismissSuggestions(threadId)}>
-          <X size={13} />
+          <X size={14} />
         </IconButton>
       </header>
       {suggestions === undefined && (

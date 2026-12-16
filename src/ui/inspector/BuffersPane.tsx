@@ -49,12 +49,12 @@ export function BuffersPane({ threadId }: { readonly threadId: string }) {
           <div className="buffers-budget-actions">
             {dismissed.length > 0 && (
               <button type="button" className="btn-link" onClick={() => resetDismissedAutoBuffers(threadId)}>
-                <RotateCcw size={11} /> Restore {dismissed.length} dismissed
+                <RotateCcw size={12} /> Restore {dismissed.length} dismissed
               </button>
             )}
             {buffers.length > 0 && (
               <button type="button" className="btn-link" onClick={() => clearContextGroup(threadId)}>
-                <Trash2 size={11} /> Clear all
+                <Trash2 size={12} /> Clear all
               </button>
             )}
           </div>
@@ -95,7 +95,7 @@ export function BuffersPane({ threadId }: { readonly threadId: string }) {
                 <div className="buffer-card-actions">
                   {isAuto && (
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => promoteBuffer(threadId, buf.id)}>
-                      <Pin size={11} /> Pin permanently
+                      <Pin size={12} /> Pin permanently
                     </button>
                   )}
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => unpinBuffer(threadId, buf.id)}>

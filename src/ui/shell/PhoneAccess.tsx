@@ -71,7 +71,7 @@ export function PhoneAccess() {
             {pairing === undefined ? (
               <>
                 <p className="setting-hint">{address === undefined ? `On the phone, open this ${words.computer}'s Tailscale name at port 8443 and enter the code shown here.` : `Scan the code with the phone's camera, or open ${address} and enter the code.`}</p>
-                <Button size="sm" variant="ghost" icon={<Smartphone size={13} />} onClick={() => void pairPhone()}>
+                <Button size="sm" variant="ghost" icon={<Smartphone size={14} />} onClick={() => void pairPhone()}>
                   Show a pairing code
                 </Button>
               </>
@@ -106,7 +106,7 @@ export function PhoneAccess() {
                     </span>
                   </span>
                   <IconButton label={`Remove ${device.name}`} size="sm" onClick={() => void forgetPhone(device.id)}>
-                    <Trash size={13} />
+                    <Trash size={14} />
                   </IconButton>
                 </li>
               ))}
@@ -126,7 +126,7 @@ function SharedLinks({ shares, name, now, busy, onPublish }: { readonly shares: 
     <div className="phone-step" data-setting="phone-links">
       <div className="setting-label">Read-only links</div>
       <p className="setting-hint">Anyone on your tailnet with a link can read that thread or open that page; they cannot send, stop, or approve. Copy a thread's link from its menu, or publish a folder with an index.html, such as a site's build output. A page is a copy taken when you publish it.</p>
-      <Button size="sm" variant="ghost" icon={<FolderUp size={13} />} disabled={busy} onClick={onPublish}>
+      <Button size="sm" variant="ghost" icon={<FolderUp size={14} />} disabled={busy} onClick={onPublish}>
         Publish a folder…
       </Button>
       {shares.length > 0 && (
@@ -142,7 +142,7 @@ function SharedLinks({ shares, name, now, busy, onPublish }: { readonly shares: 
               </span>
               <CopyButton text={shareUrl(share, name)} label={`Copy the link to ${share.title}`} />
               <IconButton label={share.kind === "thread" ? `Revoke the link to ${share.title}` : `Unpublish ${share.title}`} size="sm" onClick={() => void unshare(share.id)}>
-                <Trash size={13} />
+                <Trash size={14} />
               </IconButton>
             </li>
           ))}
@@ -174,7 +174,7 @@ function WorkflowLinks({ hooks, now }: { readonly hooks: readonly PhoneHook[]; r
                 </span>
               </span>
               <IconButton label={`Remove the link to ${name}`} size="sm" onClick={() => void removeHook(hook.id)}>
-                <Trash size={13} />
+                <Trash size={14} />
               </IconButton>
             </li>
           )
@@ -188,7 +188,7 @@ function WorkflowLinks({ hooks, now }: { readonly hooks: readonly PhoneHook[]; r
 function Tailnet({ tailscale, busy, onCheck, onShare }: { readonly tailscale?: TailscaleStatus; readonly busy: boolean; readonly onCheck: () => void; readonly onShare: (on: boolean) => void }) {
   const words = useWords()
   const check = (
-    <Button size="sm" variant="ghost" icon={<RefreshCw size={13} />} disabled={busy} onClick={onCheck}>
+    <Button size="sm" variant="ghost" icon={<RefreshCw size={14} />} disabled={busy} onClick={onCheck}>
       Check again
     </Button>
   )
@@ -198,7 +198,7 @@ function Tailnet({ tailscale, busy, onCheck, onShare }: { readonly tailscale?: T
       <>
         <p className="setting-hint">Install Tailscale on this {words.computer} and on your phone, and sign in to the same tailnet on both.</p>
         <div className="phone-actions">
-          <Button size="sm" variant="ghost" icon={<ExternalLink size={13} />} onClick={() => void openUrl("https://tailscale.com/download")}>
+          <Button size="sm" variant="ghost" icon={<ExternalLink size={14} />} onClick={() => void openUrl("https://tailscale.com/download")}>
             Get Tailscale
           </Button>
           {check}
@@ -219,7 +219,7 @@ function Tailnet({ tailscale, busy, onCheck, onShare }: { readonly tailscale?: T
       <>
         <p className="setting-hint">Your tailnet needs HTTPS certificates: in the Tailscale admin console, open DNS and turn on HTTPS Certificates.</p>
         <div className="phone-actions">
-          <Button size="sm" variant="ghost" icon={<ExternalLink size={13} />} onClick={() => void openUrl("https://login.tailscale.com/admin/dns")}>
+          <Button size="sm" variant="ghost" icon={<ExternalLink size={14} />} onClick={() => void openUrl("https://login.tailscale.com/admin/dns")}>
             Open DNS settings
           </Button>
           {check}
@@ -240,7 +240,7 @@ function Tailnet({ tailscale, busy, onCheck, onShare }: { readonly tailscale?: T
   return (
     <>
       <p className="setting-hint">Runrail asks before it runs tailscale serve for this {words.computer}'s port 8443. Or run the command yourself.</p>
-      <Button size="sm" variant="ghost" icon={<Share2 size={13} />} disabled={busy} onClick={() => onShare(true)}>
+      <Button size="sm" variant="ghost" icon={<Share2 size={14} />} disabled={busy} onClick={() => onShare(true)}>
         Share on my tailnet
       </Button>
     </>

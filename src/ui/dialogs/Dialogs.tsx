@@ -227,7 +227,7 @@ function BestOfDialog({ projectId }: { readonly projectId: string }) {
     <Modal
       title={
         <>
-          <Columns3 size={15} /> Best of N
+          <Columns3 size={16} /> Best of N
         </>
       }
       onClose={closeDialog}
@@ -283,11 +283,11 @@ function BestOfDialog({ projectId }: { readonly projectId: string }) {
                     unbound={{ label: prefs.developer ? "Test model" : "Pick a model", disabled: !prefs.developer }}
                     onChange={(selection) => update(run.key, selection)}
                   />
-                  <Button variant="ghost" size="sm" icon={<Minus size={13} />} disabled={runs.length <= 2} onClick={() => setRuns((current) => current.filter((item) => item.key !== run.key))} aria-label={`Remove run ${String(index + 1)}`} />
+                  <Button variant="ghost" size="sm" icon={<Minus size={14} />} disabled={runs.length <= 2} onClick={() => setRuns((current) => current.filter((item) => item.key !== run.key))} aria-label={`Remove run ${String(index + 1)}`} />
                 </li>
               ))}
             </ul>
-            <Button variant="ghost" size="sm" icon={<Plus size={13} />} disabled={runs.length >= 6} onClick={() => setRuns((current) => [...current, { ...current[current.length - 1], key: newId("run"), backend: current[current.length - 1]?.backend ?? "native" }])}>
+            <Button variant="ghost" size="sm" icon={<Plus size={14} />} disabled={runs.length >= 6} onClick={() => setRuns((current) => [...current, { ...current[current.length - 1], key: newId("run"), backend: current[current.length - 1]?.backend ?? "native" }])}>
               Add run
             </Button>
           </div>
@@ -301,7 +301,7 @@ function BestOfDialog({ projectId }: { readonly projectId: string }) {
           </div>
           {blockedBy !== undefined && (
             <p className="form-warning" role="status">
-              <TriangleAlert size={13} /> {runProblemText(blockedBy, anyConnected(catalog), `run ${String(blocked + 1)}`)}
+              <TriangleAlert size={14} /> {runProblemText(blockedBy, anyConnected(catalog), `run ${String(blocked + 1)}`)}
             </p>
           )}
           {error !== undefined && <p className="form-error">{error}</p>}
@@ -429,7 +429,7 @@ function ImportDialog({ projectId }: { readonly projectId: string }) {
           {session.messages !== undefined ? <span>{session.messages} messages</span> : session.bytes !== undefined && <span>{bytes(session.bytes)}</span>}
           {session.branch !== undefined && (
             <span>
-              <GitBranch size={11} /> {session.branch}
+              <GitBranch size={12} /> {session.branch}
             </span>
           )}
           <span>{relativeTime(session.updatedAt)}</span>
@@ -467,7 +467,7 @@ function ImportDialog({ projectId }: { readonly projectId: string }) {
     <Modal
       title={
         <>
-          <Download size={15} /> Import a session
+          <Download size={16} /> Import a session
         </>
       }
       onClose={closeDialog}
@@ -505,7 +505,7 @@ function ImportDialog({ projectId }: { readonly projectId: string }) {
           ]}
         />
         <div className="search-field">
-          <Search size={13} />
+          <Search size={14} />
           <input value={query} placeholder="Filter" aria-label="Filter sessions" onChange={(event) => setQuery(event.target.value)} />
         </div>
       </div>
@@ -628,7 +628,7 @@ function ShareDialog({ threadId }: { readonly threadId: string }) {
     <Modal
       title={
         <>
-          <Link2 size={15} /> Share thread
+          <Link2 size={16} /> Share thread
         </>
       }
       onClose={closeDialog}

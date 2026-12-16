@@ -180,7 +180,7 @@ export function Palette() {
           group: "Threads" as const,
           label: thread.title,
           detail: `${projects.find((project) => project.id === thread.projectId)?.name ?? ""} · ${relativeTime(thread.updatedAt)}${thread.archived === true ? " · archived" : ""}`,
-          icon: <StatusIcon status={statuses[thread.id] ?? "idle"} size={13} />,
+          icon: <StatusIcon status={statuses[thread.id] ?? "idle"} size={14} />,
           run: () => openThread(thread.id),
         })),
       ...projects.map((project) => ({
@@ -237,7 +237,7 @@ export function Palette() {
     <div className="overlay" onMouseDown={(event) => event.target === event.currentTarget && close()}>
       <div className="palette" role="dialog" aria-modal="true" aria-label="Command palette">
         <div className="palette-input">
-          <Search size={15} />
+          <Search size={16} />
           <input
             ref={input}
             value={query}
@@ -302,7 +302,7 @@ export function Palette() {
             <Kbd keys="enter" /> open
           </span>
           <span className="muted">
-            <Archive size={11} /> archived threads appear when you search
+            <Archive size={12} /> archived threads appear when you search
           </span>
         </div>
       </div>

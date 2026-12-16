@@ -151,7 +151,7 @@ export function PeekBody({ thread, projectName, runtime, onClose }: { readonly t
           Open thread
         </Button>
         <button type="button" className="icon-btn icon-btn-sm" aria-label="Close" onClick={onClose}>
-          <X size={13} />
+          <X size={14} />
         </button>
       </div>
       <div className="peek-title">
@@ -196,7 +196,7 @@ export function PeekBody({ thread, projectName, runtime, onClose }: { readonly t
       <form className="peek-compose" onSubmit={submit}>
         <input value={draft} placeholder={busy ? "Add a follow-up" : "Reply"} aria-label={`Reply to ${title}`} onChange={(event) => setDraft(event.target.value)} />
         <button type="submit" className="peek-send" aria-label="Send" disabled={draft.trim().length === 0}>
-          <ArrowUp size={13} />
+          <ArrowUp size={14} />
         </button>
       </form>
     </>

@@ -1,14 +1,14 @@
-import { RefreshCw, Waypoints } from "lucide-react"
-import { useEffect, useState } from "react"
-import { currentLimits, footerWindows, planName, planReadings, resetText, shortWindowLabel, tightestWindow, toolName, usageLevel, usePlanLimits, windowKey, windowLabel, type PlanAccount, type PlanReading, type PlanSource } from "../../app/limits"
+import { Gauge, RefreshCw, Waypoints } from "lucide-react"
+import { useEffect, useRef, useState, type RefObject } from "react"
+import { currentLimits, footerWindows, planName, planReadings, resetText, tightestWindow, toolName, usageLevel, usePlanLimits, windowKey, windowLabel, type PlanAccount, type PlanReading, type PlanSource } from "../../app/limits"
 import type { ToolProxy } from "../../app/picker"
 import { readAccountUsage, useAccountLabels, usageReadOffered, usePlanLimitsOn, useToolProxies, useUsageAccounts, useUsageSignIns } from "../../app/planUsage"
 import { plural } from "../../lib/format"
 import { cx, Popover, Spinner } from "../common"
 
 /**
- * Plan usage as the coding tools report it: a ring per account at the rail's foot, each
- * opening its own card, the only place it shows. The context card shares the meter.
+ * Plan usage as the coding tools report it: a ring per account beside the Runrail menu, and one
+ * card for them all on hover or click, the only place it shows. The context card shares the meter.
  */
 
 /** A bar filled to `fill`, colored by how much is used; `mark` sits where the tool auto-compacts. */
@@ -71,7 +71,7 @@ function RefreshUsage({ account, name }: { readonly account: PlanAccount; readon
         })).finally(() => setReading(false))
       }}
     >
-      {reading ? <Spinner size={11} /> : <RefreshCw size={11} />}
+      {reading ? <Spinner size={12} /> : <RefreshCw size={12} />}
     </button>
   )
 }
@@ -125,8 +125,8 @@ function AccountUsage({ account, proxy }: { readonly account: PlanAccount; reado
   )
 }
 
-/** At the rail's foot: a ring per account with a reading, so usage shows in every view; nothing when none has one or plan limits are off. */
-export function RailUsage() {
+/** Beside the Runrail menu: a ring per account; nothing when there is none or plan limits are off. */
+export function SidebarUsage() {
   useMinute()
   const on = usePlanLimitsOn()
   const all = usePlanLimits((state) => state)
@@ -169,51 +169,102 @@ function UsageRing({ share, text }: { readonly share: number; readonly text: str
   )
 }
 
+/** A ring and the gap after it. */
+const RING_SLOT = 30
+
 export function UsageRings({ readings, accounts = [], labels, proxies = {} }: { readonly readings: readonly PlanReading[]; readonly accounts?: readonly PlanAccount[]; readonly labels: Readonly<Record<string, string>>; readonly proxies?: Readonly<Partial<Record<PlanSource, ToolProxy>>> }) {
-  const entries = [...readings, ...accounts.filter((account) => !readings.some((reading) => reading.account.key === account.key)).map((account) => ({ account, limits: undefined }))]
+  const entries = [...readings, ...accounts.filter((account) => !readings.some((reading) => reading.account.key === account.key)).map((account) => ({ account, limits: undefined }))].map(({ account, limits }) => {
+    const windows = limits === undefined ? [] : footerWindows(limits)
+    const proxy = proxyOf(account, proxies)
+    const share = (limits === undefined ? 0 : tightestWindow(limits)?.usedPercent ?? 0) / 100
+    const spoken = `${accountName(account, labels)}${limits?.plan === undefined ? "" : ` ${planName(limits.plan)}`}: ${windows.length === 0 ? "usage unavailable" : windows.map((window) => `${windowLabel(window, account.source)} ${String(Math.round(window.usedPercent))}%`).join(", ")}${proxy === undefined ? "" : `; ${proxyText(proxy)}`}`
+    return { account, proxy, share, spoken }
+  })
+  const slot = useRef<HTMLSpanElement>(null)
+  const [tight, setTight] = useState(false)
+  const [hovered, setHovered] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const cancel = (): void => clearTimeout(timer.current)
+  const later = (ms: number, run: () => void): void => {
+    cancel()
+    timer.current = setTimeout(run, ms)
+  }
+  useEffect(() => () => clearTimeout(timer.current), [])
+  // The slot takes the room left in the row whatever it holds, so its width says whether the rings fit.
+  useEffect(() => {
+    const node = slot.current
+    if (node === null) return
+    const observer = new ResizeObserver(() => setTight(entries.length * RING_SLOT > node.clientWidth))
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [entries.length])
   if (entries.length === 0) return null
   return (
-    <div className="rail-usage" role="group" aria-label="Plan usage">
-      {entries.map(({ account, limits }) => {
-        const windows = limits === undefined ? [] : footerWindows(limits)
-        const name = accountName(account, labels)
-        const proxy = proxyOf(account, proxies)
-        const share = (limits === undefined ? 0 : tightestWindow(limits)?.usedPercent ?? 0) / 100
-        const spoken = `${name}${limits?.plan === undefined ? "" : ` ${planName(limits.plan)}`}: ${windows.length === 0 ? "usage unavailable" : windows.map((window) => `${windowLabel(window, account.source)} ${String(Math.round(window.usedPercent))}%`).join(", ")}${proxy === undefined ? "" : `; ${proxyText(proxy)}`}`
-        return (
-          <Popover
-            key={account.key}
-            side="top"
-            align="start"
-            width={300}
-            room={360}
-            className="usage-popover rail-usage-popover"
-            trigger={({ toggle, ref, open }) => (
-              <button ref={ref} type="button" className={cx("rail-item rail-usage-item", open && "is-open")} aria-haspopup="dialog" aria-expanded={open} aria-label={`Plan usage, ${spoken}`} onClick={toggle}>
-                <UsageRing share={share} text={MONOGRAMS[account.source]} />
-                <span className="rail-tip" aria-hidden="true">
-                  {name}
-                  {limits?.plan !== undefined && <span className="rail-tip-note">{planName(limits.plan)}</span>}
-                  {account.source === "claude-code" && !windows.some((window) => window.id === "five-hour") && <span className="rail-tip-note">Session limit unavailable</span>}
-                  {windows.map((window) => (
-                    <span key={windowKey(window)} className={cx("rail-tip-usage", usageLevel(window.usedPercent / 100))}>
-                      {shortWindowLabel(window, account.source)} {Math.round(window.usedPercent)}%
-                    </span>
-                  ))}
-                  {proxy !== undefined && <span className="rail-tip-note">via proxy</span>}
-                </span>
-              </button>
-            )}
+    <span ref={slot} className="plan-slot">
+      <Popover
+        side="top"
+        align="start"
+        width={300}
+        room={360}
+        className="usage-popover"
+        takeFocus={!hovered}
+        trigger={({ open, toggle, close, ref }) => {
+          const press = (): void => {
+            cancel()
+            setHovered(false)
+            if (!open) toggle()
+          }
+          return (
+            <span
+              ref={ref as unknown as RefObject<HTMLSpanElement>}
+              className="plan-rings"
+              role="group"
+              aria-label="Plan usage"
+              onMouseEnter={() => {
+                if (open) cancel()
+                else
+                  later(150, () => {
+                    setHovered(true)
+                    toggle()
+                  })
+              }}
+              onMouseLeave={() => {
+                cancel()
+                if (open && hovered) later(200, close)
+              }}
+            >
+              {tight ? (
+                <button type="button" className={cx("usage-item usage-all", usageLevel(Math.max(...entries.map((entry) => entry.share))), open && "is-open")} aria-haspopup="dialog" aria-expanded={open} aria-label={`Plan usage, ${entries.map((entry) => entry.spoken).join(". ")}`} onClick={press}>
+                  <Gauge size={16} />
+                </button>
+              ) : (
+                entries.map(({ account, share, spoken }) => (
+                  <button key={account.key} type="button" className={cx("usage-item", open && "is-open")} aria-haspopup="dialog" aria-expanded={open} aria-label={`Plan usage, ${spoken}`} onClick={press}>
+                    <UsageRing share={share} text={MONOGRAMS[account.source]} />
+                  </button>
+                ))
+              )}
+            </span>
+          )
+        }}
+      >
+        {(close) => (
+          <div
+            className="usage-card"
+            tabIndex={-1}
+            data-autofocus=""
+            onMouseEnter={cancel}
+            onMouseLeave={() => {
+              if (hovered) later(200, close)
+            }}
           >
-            {() => (
-              <div className="usage-card" tabIndex={-1} data-autofocus="">
-                <span className="usage-title">Plan usage</span>
-                <AccountUsage account={account} proxy={proxy} />
-              </div>
-            )}
-          </Popover>
-        )
-      })}
-    </div>
+            <span className="usage-title">Plan usage</span>
+            {entries.map(({ account, proxy }) => (
+              <AccountUsage key={account.key} account={account} proxy={proxy} />
+            ))}
+          </div>
+        )}
+      </Popover>
+    </span>
   )
 }

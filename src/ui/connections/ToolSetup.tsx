@@ -336,7 +336,7 @@ export function ToolSignInStep({ connection, onBack }: { readonly connection: To
       )}
       {(!inApp || run > 0) && problem === undefined && (
         <div className="conn-wait-row" role="status">
-          <Spinner size={13} /> Waiting for {name} to say it is signed in…
+          <Spinner size={14} /> Waiting for {name} to say it is signed in…
         </div>
       )}
       <div className="conn-actions">

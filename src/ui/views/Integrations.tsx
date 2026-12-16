@@ -181,7 +181,7 @@ function ConnectorCard({ id, status }: { readonly id: ConnectorId; readonly stat
         </span>
         {connected ? (
           <span className="integrations-state is-ok">
-            <Check size={11} aria-hidden /> Connected
+            <Check size={12} aria-hidden /> Connected
           </span>
         ) : on ? (
           <span className="integrations-state is-warn">{viaGh ? "Sign in with gh" : "Needs a key"}</span>
@@ -208,7 +208,7 @@ function ConnectorCard({ id, status }: { readonly id: ConnectorId; readonly stat
       ) : (
         <div className="integrations-actions">
           {!on && (
-            <Button size="sm" variant="primary" disabled={busy} icon={viaGh ? <Plug size={13} /> : <KeyRound size={13} />} onClick={() => (viaGh ? void act(() => connectConnector(id, {}), "GitHub connected") : setForm(true))}>
+            <Button size="sm" variant="primary" disabled={busy} icon={viaGh ? <Plug size={14} /> : <KeyRound size={14} />} onClick={() => (viaGh ? void act(() => connectConnector(id, {}), "GitHub connected") : setForm(true))}>
               Connect {info.name}
             </Button>
           )}

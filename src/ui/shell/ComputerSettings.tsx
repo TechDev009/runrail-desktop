@@ -147,7 +147,7 @@ export function ComputerSettings() {
                 <span className="settings-list-hint">{app.bundleId}</span>
               </span>
               <IconButton label={`Stop letting agents use ${app.name}`} size="sm" onClick={() => remove(app.bundleId)}>
-                <X size={13} />
+                <X size={14} />
               </IconButton>
             </li>
           ))}

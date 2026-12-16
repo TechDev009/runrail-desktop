@@ -173,7 +173,7 @@ export function SubagentEditor({ project }: { readonly project: { readonly id: s
             ) : (
               <li key={agent.name} className="entry-row">
                 <span className="entry-mark" aria-hidden="true">
-                  <Bot size={13} />
+                  <Bot size={14} />
                 </span>
                 <span className="entry-text">
                   <span className="entry-name">{agent.name}</span>
@@ -232,10 +232,10 @@ export function SubagentEditor({ project }: { readonly project: { readonly id: s
         </div>
       ) : (
         <div className="entry-add">
-          <Button icon={<Plus size={13} />} disabled={editing !== undefined} onClick={() => setEditing("new")}>
+          <Button icon={<Plus size={14} />} disabled={editing !== undefined} onClick={() => setEditing("new")}>
             Add subagent
           </Button>
-          <Button icon={<Download size={13} />} disabled={editing !== undefined} title="Subagents set up in Claude Code and opencode" onClick={() => openDialog({ kind: "other-tools", section: "agents", projectId: project.id })} data-setting="subagent-import">
+          <Button icon={<Download size={14} />} disabled={editing !== undefined} title="Subagents set up in Claude Code and opencode" onClick={() => openDialog({ kind: "other-tools", section: "agents", projectId: project.id })} data-setting="subagent-import">
             From other tools…
           </Button>
         </div>

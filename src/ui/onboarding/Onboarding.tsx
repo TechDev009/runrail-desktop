@@ -131,7 +131,7 @@ export function Onboarding() {
           <p className="onboarding-sub">Runrail runs them with the logins they already have, so they use those accounts' plans or keys. Turn off any you don't use, and Runrail won't start it.</p>
           {found === undefined ? (
             <div className="onboarding-loading" role="status">
-              <Spinner size={13} /> Looking for coding tools on this computer
+              <Spinner size={14} /> Looking for coding tools on this computer
             </div>
           ) : (
             <div className="onboarding-list">
@@ -164,7 +164,7 @@ export function Onboarding() {
                 <div className="onboarding-name">Runrail's own agent</div>
                 <div className="onboarding-meta">{models !== undefined && models > 0 ? `${plural(models, "connection")} · add another any time` : "Any model with an API key, or one running on this computer"}</div>
               </div>
-              <Button size="sm" icon={<Plug size={13} />} onClick={() => connectModel()}>
+              <Button size="sm" icon={<Plug size={14} />} onClick={() => connectModel()}>
                 {models !== undefined && models > 0 ? "Add" : "Connect a model"}
               </Button>
             </div>
@@ -366,7 +366,7 @@ function Pick({ checked, disabled, onChange, name, meta }: { readonly checked: b
   return (
     <button type="button" role="checkbox" aria-checked={checked} disabled={disabled} className={cx("onboarding-item", "onboarding-choice", disabled === true && "is-disabled")} onClick={onChange}>
       <span className={cx("onboarding-check", checked && "is-on")} aria-hidden>
-        {checked && <Check size={11} strokeWidth={3} />}
+        {checked && <Check size={12} strokeWidth={3} />}
       </span>
       <div className="onboarding-grow">
         <div className="onboarding-name">{name}</div>

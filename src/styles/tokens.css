@@ -31,9 +31,9 @@
   --border-subtle: rgba(255, 255, 255, 0.06);
 
   /* Text: primary, secondary, tertiary, and faint (placeholders and disabled only). */
-  --text: #f5f5f5;
-  --text-2: rgba(255, 255, 255, 0.79);
-  --text-3: rgba(255, 255, 255, 0.63);
+  --text: #fafafa;
+  --text-2: rgba(255, 255, 255, 0.84);
+  --text-3: rgba(255, 255, 255, 0.6);
   --text-4: rgba(255, 255, 255, 0.38);
 
   /* Accent: monochrome by default. */
@@ -42,8 +42,8 @@
   --accent-soft: rgba(255, 255, 255, 0.08);
   --accent-line: rgba(255, 255, 255, 0.24);
   --text-on-accent: #000000;
-  --link: var(--text);
-  --link-line: rgba(255, 255, 255, 0.36);
+  --link: var(--blue);
+  --link-line: var(--blue-soft);
   --focus: rgba(255, 255, 255, 0.62);
   --selection: rgba(255, 255, 255, 0.2);
   --knob: #ffffff;
@@ -280,17 +280,17 @@
   --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
   /* Type ramp, one size per role: caption, label, UI, body, title, heading, display; code and
      terminal have their own. Nothing else is used. */
-  --fs-xs: 11.5px;
-  --fs-sm: 12.5px;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
   --fs-ui: 13px;
-  --fs-msg: 14.5px;
-  --fs-mono: 12.5px;
+  --fs-msg: 14px;
+  --fs-mono: 12px;
   --fs-term: 12px;
   --fs-lg: 16px;
   --fs-xl: 20px;
   --fs-2xl: 28px;
   /* Letters inside a fixed 28px ring; they do not grow with the text size. */
-  --fs-ring: 9.5px;
+  --fs-ring: 10px;
   --lh-ui: 1.4;
   --lh-msg: 1.6;
 
@@ -330,7 +330,6 @@
   /* A page's column (Extensions, Settings). */
   --page-w: 880px;
   /* The hidden sidebar's icon rail. */
-  --rail-w: 58px;
   --column: 780px;
   --gap: 8px;
 
@@ -399,8 +398,8 @@
   --border-subtle: rgba(0, 0, 0, 0.07);
 
   --text: #111111;
-  --text-2: #333333;
-  --text-3: #4f4f4f;
+  --text-2: #2e2e2e;
+  --text-3: #575757;
   --text-4: #949494;
 
   --accent: #1a1a1a;
@@ -1525,8 +1524,8 @@
 }
 
 :root[data-density="compact"] {
-  --fs-ui: 12.5px;
-  --fs-msg: 13.5px;
+  --fs-ui: 12px;
+  --fs-msg: 13px;
   --row-h: 25px;
   --control-h: 26px;
   --control-h-sm: 22px;
@@ -1537,20 +1536,20 @@
 
 /* Text size, one step either side of the default, after density so it wins over it. */
 :root[data-text-size="small"] {
-  --fs-xs: 10.5px;
-  --fs-sm: 11.5px;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
   --fs-ui: 12px;
   --fs-msg: 13px;
-  --fs-mono: 12px;
-  --fs-term: 11.5px;
+  --fs-mono: 11px;
+  --fs-term: 11px;
 }
 
 :root[data-text-size="large"] {
-  --fs-xs: 11.5px;
-  --fs-sm: 13px;
+  --fs-xs: 13px;
+  --fs-sm: 14px;
   --fs-ui: 14px;
-  --fs-msg: 15px;
-  --fs-mono: 13.5px;
+  --fs-msg: 16px;
+  --fs-mono: 13px;
   --fs-term: 13px;
 }
 

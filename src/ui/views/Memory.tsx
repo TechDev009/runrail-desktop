@@ -18,7 +18,7 @@ import { ProjectPicker } from "./ProjectPicker"
 
 type Selected = { readonly kind: "scope"; readonly scope: ScopeName } | { readonly kind: "source"; readonly id: string } | { readonly kind: "add-source" } | { readonly kind: "settings" }
 
-const SOURCE_ICONS = { folder: <FolderOpen size={13} />, github: <CircleDot size={13} />, feed: <Rss size={13} /> } as const
+const SOURCE_ICONS = { folder: <FolderOpen size={14} />, github: <CircleDot size={14} />, feed: <Rss size={14} /> } as const
 
 export function MemoryView() {
   const words = useWords()
@@ -82,7 +82,7 @@ export function MemoryView() {
         </div>
         <button type="button" className={cx("agents-item", selected.kind === "settings" && "is-active")} onClick={() => setSelected({ kind: "settings" })}>
           <span className="agents-item-title">
-            <Settings2 size={13} /> Where memory is kept
+            <Settings2 size={14} /> Where memory is kept
           </span>
           <span className={cx("agents-item-meta", memory?.status?.health.ok === false && "tone-red")}>
             {memory?.status === undefined ? "…" : memory.status.provider.kind === "local" ? `On this ${words.computer}` : (memory.status.provider.name ?? "Memory server")}
@@ -167,13 +167,13 @@ function ScopeDetail({ projectId, scope, memories, loading, now }: { readonly pr
           <div className="agents-row">
             <span className="form-hint">Recalled when a message shares its words{byMeaning ? " or its meaning" : ""}. Each recall shows on the message.</span>
             <span className="agents-spacer" />
-            <Button variant="primary" icon={<Plus size={13} />} loading={busy} disabled={text.trim().length === 0} onClick={() => void add()}>
+            <Button variant="primary" icon={<Plus size={14} />} loading={busy} disabled={text.trim().length === 0} onClick={() => void add()}>
               Add
             </Button>
           </div>
           {error !== undefined && (
             <p className="form-warning" role="alert">
-              <CircleAlert size={13} /> {error}
+              <CircleAlert size={14} /> {error}
             </p>
           )}
         </section>
@@ -283,14 +283,14 @@ function SourceDetail({ projectId, source, now, onRemoved }: { readonly projectI
           </p>
         </header>
         <div className="agents-row">
-          <Button variant="secondary" icon={<RefreshCw size={13} />} loading={syncing} onClick={() => void syncSource(projectId, source.id).catch((cause: unknown) => toast("error", toHostError(cause).message))}>
+          <Button variant="secondary" icon={<RefreshCw size={14} />} loading={syncing} onClick={() => void syncSource(projectId, source.id).catch((cause: unknown) => toast("error", toHostError(cause).message))}>
             Sync now
           </Button>
           <span className="form-hint">Synced every hour while Runrail is open.</span>
           <span className="agents-spacer" />
           <Button
             variant="ghost"
-            icon={<Trash2 size={13} />}
+            icon={<Trash2 size={14} />}
             onClick={() =>
               confirmAction({
                 title: `Remove ${source.name}?`,
@@ -315,7 +315,7 @@ function SourceDetail({ projectId, source, now, onRemoved }: { readonly projectI
                 <p className="memory-text is-clamped">{item.text}</p>
                 <div className="memory-meta">
                   <span className="muted">
-                    <FileText size={11} aria-hidden="true" /> {item.source.ref ?? source.name}
+                    <FileText size={12} aria-hidden="true" /> {item.source.ref ?? source.name}
                   </span>
                 </div>
               </li>
@@ -384,7 +384,7 @@ function AddSource({ projectId, onAdded }: { readonly projectId: string; readonl
         </label>
         {error !== undefined && (
           <p className="form-warning" role="alert">
-            <CircleAlert size={13} /> {error}
+            <CircleAlert size={14} /> {error}
           </p>
         )}
         <div className="agents-row">
@@ -499,7 +499,7 @@ function SettingsDetail({ projectId }: { readonly projectId: string }) {
         {choice !== "local" && <p className="form-hint">If the server does not answer, recall uses local memory and the message says so.</p>}
         {error !== undefined && (
           <p className="form-warning" role="alert">
-            <CircleAlert size={13} /> {error}
+            <CircleAlert size={14} /> {error}
           </p>
         )}
         <div className="agents-row">
@@ -601,7 +601,7 @@ function RecallByMeaning({ projectId, choice, onChanged }: { readonly projectId:
       )}
       {error !== undefined && (
         <p className="form-warning" role="alert">
-          <CircleAlert size={13} /> {error}
+          <CircleAlert size={14} /> {error}
         </p>
       )}
     </div>

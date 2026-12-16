@@ -318,7 +318,7 @@ function Actions({ item, selected, busy, run }: { readonly item: WaitingItem; re
         {item.kind === "quiet" ? "Open and steer" : "Open"}
       </Button>
       {item.kind === "quiet" && (
-        <Button size="sm" tabIndex={tab} icon={<Square size={11} />} onClick={() => stopQuiet(item)}>
+        <Button size="sm" tabIndex={tab} icon={<Square size={12} />} onClick={() => stopQuiet(item)}>
           Stop
         </Button>
       )}

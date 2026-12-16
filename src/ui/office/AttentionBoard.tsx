@@ -37,7 +37,7 @@ export function AttentionBoard({ items, onOpen }: { readonly items: readonly Att
                 </button>
                 {url !== undefined && (
                   <button type="button" className="office-attention-pr" onClick={() => void openUrl(url)} aria-label="Open pull request">
-                    <ExternalLink size={13} />
+                    <ExternalLink size={14} />
                     PR
                   </button>
                 )}

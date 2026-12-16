@@ -469,7 +469,7 @@ export function WorkingFooter({ threadId, runtime }: { readonly threadId: string
     return (
       <div className="row-working">
         <span className="shimmer">Starting agent…</span>
-        <Spinner size={13} />
+        <Spinner size={14} />
       </div>
     )
   const since = timeline.turnStartedAt
@@ -477,7 +477,7 @@ export function WorkingFooter({ threadId, runtime }: { readonly threadId: string
   return (
     <div className="row-working">
       <span className="shimmer">Working</span>
-      <Spinner size={13} />
+      <Spinner size={14} />
       {since !== undefined && <span className="muted">· {duration(now - since)}</span>}
       {run !== undefined && <span className="muted working-model">· {runLabel(run)}</span>}
       <span className="muted working-hint">Esc to stop</span>
@@ -617,7 +617,7 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
       case "history":
         return (
           <div className="row-history">
-            <History size={13} /> Earlier messages are not shown. The agent still has the full context.
+            <History size={14} /> Earlier messages are not shown. The agent still has the full context.
           </div>
         )
       case "footer":
@@ -721,7 +721,7 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
           className="jump-latest"
           onClick={jump}
         >
-          <ArrowDown size={13} /> Jump to latest
+          <ArrowDown size={14} /> Jump to latest
         </button>
       )}
     </div>

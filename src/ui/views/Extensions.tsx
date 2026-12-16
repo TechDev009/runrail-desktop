@@ -146,7 +146,7 @@ export function ExtensionsView({ embedded = false }: { readonly embedded?: boole
           ]}
         />
         <div className="search-field">
-          <Search size={13} />
+          <Search size={14} />
           <input value={query} placeholder={`Filter ${tab}`} aria-label={`Filter ${tab}`} onChange={(event) => setQuery(event.target.value)} />
           {query.length > 0 && (
             <button type="button" className="search-clear" aria-label="Clear filter" onClick={() => setQuery("")}>
@@ -201,7 +201,7 @@ function ListState<T>({ listing, kind, empty, children }: { readonly listing: Li
         title={unsupported ? `${kind[0]?.toUpperCase() ?? ""}${kind.slice(1)} are not available` : `Could not load ${kind}`}
         actions={
           unsupported ? undefined : (
-            <Button size="sm" icon={<RefreshCw size={13} />} onClick={listing.reload}>
+            <Button size="sm" icon={<RefreshCw size={14} />} onClick={listing.reload}>
               Try again
             </Button>
           )
@@ -221,7 +221,7 @@ function InstallBar({ label, onInstall }: { readonly label: string; readonly onI
   const [busy, setBusy] = useState(false)
   if (!open)
     return (
-      <Button size="sm" variant="secondary" icon={<Plus size={13} />} onClick={() => setOpen(true)}>
+      <Button size="sm" variant="secondary" icon={<Plus size={14} />} onClick={() => setOpen(true)}>
         Install {label}
       </Button>
     )
@@ -248,7 +248,7 @@ function InstallBar({ label, onInstall }: { readonly label: string; readonly onI
       <Button
         size="sm"
         variant="ghost"
-        icon={<FolderOpen size={13} />}
+        icon={<FolderOpen size={14} />}
         onClick={() =>
           void getHost()
             .workspacePick()
@@ -261,7 +261,7 @@ function InstallBar({ label, onInstall }: { readonly label: string; readonly onI
         Install
       </Button>
       <IconButton label="Cancel" size="sm" onClick={() => setOpen(false)}>
-        <X size={13} />
+        <X size={14} />
       </IconButton>
     </form>
   )
@@ -331,7 +331,7 @@ function Plugins({ projectId, listing, query }: { readonly projectId: string; re
                   {item.manifest.description !== undefined && <p className="ext-desc">{item.manifest.description}</p>}
                   {(item.manifest.capabilities?.length ?? 0) > 0 && (
                     <div className="ext-caps">
-                      <ShieldCheck size={11} />
+                      <ShieldCheck size={12} />
                       {item.manifest.capabilities?.map((capability) => (
                         <span key={capability} className="chip">
                           {capability}
@@ -365,7 +365,7 @@ function Plugins({ projectId, listing, query }: { readonly projectId: string; re
                       {
                         id: "update",
                         label: "Update from folder…",
-                        icon: <RefreshCw size={13} />,
+                        icon: <RefreshCw size={14} />,
                         onSelect: () =>
                           void getHost()
                             .workspacePick()
@@ -376,7 +376,7 @@ function Plugins({ projectId, listing, query }: { readonly projectId: string; re
                       {
                         id: "update-archive",
                         label: "Update from archive…",
-                        icon: <RefreshCw size={13} />,
+                        icon: <RefreshCw size={14} />,
                         onSelect: () =>
                           void getHost()
                             .archivePick()
@@ -387,7 +387,7 @@ function Plugins({ projectId, listing, query }: { readonly projectId: string; re
                       {
                         id: "rollback",
                         label: "Roll back to previous version",
-                        icon: <Undo2 size={13} />,
+                        icon: <Undo2 size={14} />,
                         onSelect: () =>
                           confirmAction({
                             title: `Roll back ${id}?`,
@@ -400,7 +400,7 @@ function Plugins({ projectId, listing, query }: { readonly projectId: string; re
                       {
                         id: "remove",
                         label: "Remove",
-                        icon: <X size={13} />,
+                        icon: <X size={14} />,
                         danger: true,
                         onSelect: () =>
                           confirmAction({
@@ -466,7 +466,7 @@ function Packages({ projectId, listing, query }: { readonly projectId: string; r
     <section className="ext-section">
       <div className="ext-toolbar">
         <p className="ext-lead">Packages bundle skills, prompts, agents, and plugins. Activation checks the lockfile and each package's digest.</p>
-        <Button size="sm" variant="ghost" icon={<ShieldCheck size={13} />} loading={verify.loading} disabled={listing.items.length === 0} onClick={() => void runVerify()}>
+        <Button size="sm" variant="ghost" icon={<ShieldCheck size={14} />} loading={verify.loading} disabled={listing.items.length === 0} onClick={() => void runVerify()}>
           Verify all
         </Button>
         <InstallBar
@@ -540,7 +540,7 @@ function Packages({ projectId, listing, query }: { readonly projectId: string; r
                       {
                         id: "update",
                         label: "Update from source…",
-                        icon: <RefreshCw size={13} />,
+                        icon: <RefreshCw size={14} />,
                         onSelect: () =>
                           void getHost()
                             .workspacePick()
@@ -551,7 +551,7 @@ function Packages({ projectId, listing, query }: { readonly projectId: string; r
                       {
                         id: "rollback",
                         label: "Roll back to previous version",
-                        icon: <Undo2 size={13} />,
+                        icon: <Undo2 size={14} />,
                         onSelect: () =>
                           confirmAction({
                             title: `Roll back ${item.manifest.displayName ?? id}?`,
@@ -564,7 +564,7 @@ function Packages({ projectId, listing, query }: { readonly projectId: string; r
                       {
                         id: "remove",
                         label: "Remove",
-                        icon: <X size={13} />,
+                        icon: <X size={14} />,
                         danger: true,
                         onSelect: () =>
                           confirmAction({
@@ -642,7 +642,7 @@ function Skills({ projectId, listing, query }: { readonly projectId: string; rea
               {list.map((skill) => (
                 <li key={skill.id} className={cx("ext-card", "is-compact", skill.enabled === false && "is-disabled")}>
                   <div className="ext-icon">
-                    <BookOpen size={15} />
+                    <BookOpen size={16} />
                   </div>
                   <div className="ext-main">
                     <div className="ext-title">

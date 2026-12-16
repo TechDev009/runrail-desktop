@@ -162,10 +162,10 @@ function RewindActions({ threadId, itemKey }: { readonly threadId: string; reado
   return (
     <>
       <IconButton size="sm" label="Edit and resend" onClick={() => void openRewind(threadId, itemKey, true)}>
-        <Pencil size={13} />
+        <Pencil size={14} />
       </IconButton>
       <IconButton size="sm" label="Go back to before this message" onClick={() => void openRewind(threadId, itemKey, false)}>
-        <History size={13} />
+        <History size={14} />
       </IconButton>
     </>
   )
@@ -184,7 +184,7 @@ function ForkButton({ threadId, itemKey, turnId, label }: { readonly threadId: s
   if (!ready) return null
   return (
     <IconButton size="sm" label={label} onClick={() => void forkAt(threadId, itemKey)}>
-      <GitBranch size={13} />
+      <GitBranch size={14} />
     </IconButton>
   )
 }
@@ -237,10 +237,10 @@ export const AssistantRow = memo(function AssistantRow({ item, workspace, thread
           {last && threadId !== undefined && (
             <>
               <IconButton size="sm" label="Ask again" onClick={() => askAgain(threadId)}>
-                <RotateCcw size={13} />
+                <RotateCcw size={14} />
               </IconButton>
               <IconButton size="sm" label="Continue in a new thread" onClick={() => void forkThread(threadId)}>
-                <GitBranch size={13} />
+                <GitBranch size={14} />
               </IconButton>
             </>
           )}
@@ -268,7 +268,7 @@ export const ReasoningRow = memo(function ReasoningRow({ item }: { readonly item
   return (
     <div className="row-reasoning">
       <button type="button" className="disclosure" onClick={() => setToggled(!open)} aria-expanded={open}>
-        <Brain size={13} />
+        <Brain size={14} />
         <span className={cx(item.streaming && "shimmer")}>{label}</span>
         {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
       </button>
@@ -483,7 +483,7 @@ export function ToolSummary({ item, children, approved = false, asking = false }
   const audit = useMemo(() => (codeMode ? parseCodeModeAudit(item.output) : undefined), [codeMode, item.output])
   return (
     <>
-      <span className={cx("tool-icon", `kind-${item.presentation.kind}`)}>{codeMode ? <FileCode size={13} /> : KIND_ICON[item.presentation.kind](13)}</span>
+      <span className={cx("tool-icon", `kind-${item.presentation.kind}`)}>{codeMode ? <FileCode size={14} /> : KIND_ICON[item.presentation.kind](13)}</span>
       <span className="tool-title">{asking ? item.presentation.title || item.name : toolTitle(item)}</span>
       {detail !== undefined && <span className="tool-detail">{detail}</span>}
       {audit !== undefined && (
@@ -695,7 +695,7 @@ export const AgentRow = memo(function AgentRow({ item, childItems, workspace }: 
     <div className={cx("row-agent", running && "is-running", item.status === "failed" && "is-failed")}>
       <button type="button" className="agent-head" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
         <span className="tool-icon kind-agent">
-          <Bot size={13} />
+          <Bot size={14} />
         </span>
         <span className="agent-type">{item.agent?.agentType ?? "Subagent"}</span>
         <span className="tool-title">{title}</span>
@@ -1087,7 +1087,7 @@ export const ApprovalCard = memo(function ApprovalCard({ item, threadId, gate, p
   if (item.status !== "pending") {
     const done = (
       <div className={cx("row-approval-done", item.status === "approved" ? "is-approved" : unanswered ? "is-unanswered" : "is-rejected")}>
-        {item.status === "approved" ? <ShieldCheck size={13} /> : unanswered ? <ShieldAlert size={13} /> : <ShieldX size={13} />}
+        {item.status === "approved" ? <ShieldCheck size={14} /> : unanswered ? <ShieldAlert size={14} /> : <ShieldX size={14} />}
         <span>{item.status === "approved" ? "Approved" : item.withdrawn === true ? "Withdrawn" : unanswered ? "Not answered" : ((gate?.errorCode === undefined ? undefined : FAILURE_LABELS[gate.errorCode]) ?? "Denied")}</span>
         {detail !== undefined && <span className="muted">{firstLine(detail, 100)}</span>}
       </div>
@@ -1113,7 +1113,7 @@ export const ApprovalCard = memo(function ApprovalCard({ item, threadId, gate, p
   return (
     <div className={cx("row-approval", assessment !== undefined && `is-risk-${assessment.risk}`)} role="group" aria-label="Approval needed" data-primary-approval={primary ? "true" : undefined}>
       <div className="approval-head">
-        <ShieldAlert size={15} />
+        <ShieldAlert size={16} />
         <span className="approval-title">{approvalQuestion(item)}</span>
         {tool !== undefined && <span className="approval-tool">{tool}</span>}
         {assessment !== undefined && (
@@ -1244,7 +1244,7 @@ export const ReviewRow = memo(function ReviewRow({ item }: { readonly item: Revi
   return (
     <div className="row-review">
       <div className={cx("row-approval-done", tone)} title={item.rationale}>
-        {item.decision === "reviewing" ? <Spinner size={13} /> : item.decision === "approved" ? <ShieldCheck size={13} /> : item.decision === "denied" ? <ShieldX size={13} /> : <ShieldAlert size={13} />}
+        {item.decision === "reviewing" ? <Spinner size={14} /> : item.decision === "approved" ? <ShieldCheck size={14} /> : item.decision === "denied" ? <ShieldX size={14} /> : <ShieldAlert size={14} />}
         <span>{reviewTitle(item)}</span>
         {item.detail !== undefined && <span className="muted review-detail">{firstLine(item.detail, 120)}</span>}
         {item.risk !== undefined && item.decision !== "reviewing" && <span className={cx("pill", item.risk === "low" ? "is-muted" : item.risk === "medium" ? "is-warn" : "is-error")}>{item.risk} risk</span>}
@@ -1259,7 +1259,7 @@ export function PlanSteps({ steps }: { readonly steps: readonly PlanStep[] }) {
     <ol className="plan-steps">
       {steps.map((step, index) => (
         <li key={index} className={cx("plan-step", `is-${step.status}`)}>
-          {step.status === "completed" ? <CircleCheck size={13} /> : step.status === "in_progress" ? <CircleDot size={13} /> : <Circle size={13} />}
+          {step.status === "completed" ? <CircleCheck size={14} /> : step.status === "in_progress" ? <CircleDot size={14} /> : <Circle size={14} />}
           <span>{step.text}</span>
         </li>
       ))}
@@ -1275,7 +1275,7 @@ export function LivePlan({ steps, explanation }: { readonly steps: readonly Plan
   return (
     <div className={cx("live-plan", open && "is-open")} role="status" aria-label="Plan">
       <button type="button" className="live-plan-head" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
-        <ListChecks size={13} />
+        <ListChecks size={14} />
         <span className="live-plan-count">
           {done} of {steps.length}
         </span>
@@ -1405,7 +1405,7 @@ function ClaudeSdkCard({ threadId }: { readonly threadId: string }) {
   }
   return (
     <div className="row-notice is-limit claude-sdk-card" role="status">
-      <Download size={13} />
+      <Download size={14} />
       <div className="limit-body">
         <span className="limit-when">Claude Code works best with the Claude Agent SDK.</span>
         <span>With it, Claude Code asks before it edits files or runs commands. Without it, Claude Code refuses anything it would ask about.</span>
@@ -1453,7 +1453,7 @@ function LimitCard({ item, threadId }: { readonly item: NoticeItem; readonly thr
   const passed = resetAt !== undefined && resetAt <= now
   return (
     <div className="row-notice is-limit" role="status">
-      <Hourglass size={13} />
+      <Hourglass size={14} />
       <div className="limit-body">
         <span>
           {text}
@@ -1503,9 +1503,9 @@ function PlainNotice({ item, threadId }: { readonly item: NoticeItem; readonly t
   const [restarting, setRestarting] = useState(false)
   const icon =
     item.code === "verification.passed" ? (
-      <ShieldCheck size={13} />
+      <ShieldCheck size={14} />
     ) : item.level === "error" ? (
-      <TriangleAlert size={13} />
+      <TriangleAlert size={14} />
     ) : item.code === "session.imported" || item.code === "session.refreshed" ? (
       <Download size={12} />
     ) : item.code === "session.continued" ? (
@@ -1513,7 +1513,7 @@ function PlainNotice({ item, threadId }: { readonly item: NoticeItem; readonly t
     ) : item.code === "session.rewound" ? (
       <History size={12} />
     ) : item.code === "stopped" ? (
-      <Square size={11} />
+      <Square size={12} />
     ) : item.code === "thinking.refused" ? (
       <Brain size={12} />
     ) : item.code === "compacted" ? (

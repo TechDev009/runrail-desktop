@@ -379,7 +379,7 @@ function ConnectionRow({
           items={items}
           trigger={({ open, toggle, ref }) => (
             <IconButton ref={ref} className="conn-row-more" label={`More for ${connection.label}`} size="sm" active={open} disabled={busy !== undefined} onClick={toggle}>
-              <Ellipsis size={15} />
+              <Ellipsis size={16} />
             </IconButton>
           )}
         />

@@ -34,8 +34,7 @@
   align-items: center;
   gap: var(--sp-6);
   height: var(--header-h);
-  /* The traffic lights overhang the rail by this much. */
-  padding: 0 var(--sp-8) 0 max(var(--sp-12), calc(var(--traffic-lights) - var(--rail-w) + var(--sp-12)));
+  padding: 0 var(--sp-8) 0 var(--sp-12);
   flex: none;
 }
 

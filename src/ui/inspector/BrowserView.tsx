@@ -226,7 +226,7 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
           </IconButton>
         ) : (
           <IconButton label="Reload" size="sm" disabled={current === undefined} onClick={() => act("reload")}>
-            <RotateCw size={13} />
+            <RotateCw size={14} />
           </IconButton>
         )}
         <div className={cx("browser-address", loading && "is-loading", agentBusy && "is-agent")}>
@@ -280,10 +280,10 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
           disabled={!live || boards}
           onClick={() => void (picking ? stopPicking() : startPicking(threadId, tab.id))}
         >
-          <MessageSquarePlus size={13} />
+          <MessageSquarePlus size={14} />
         </IconButton>
         <IconButton label={phone ? "Full width" : "Phone width"} size="sm" active={phone} disabled={!live || boards} onClick={() => setPhone((value) => !value)}>
-          <Smartphone size={13} />
+          <Smartphone size={14} />
         </IconButton>
         <IconButton
           label={boards ? "One page" : "Phone, tablet, and desktop side by side"}
@@ -295,7 +295,7 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
             setArtboards(tab.id, !boards)
           }}
         >
-          <MonitorSmartphone size={13} />
+          <MonitorSmartphone size={14} />
         </IconButton>
         <IconButton
           label="Open in your browser"
@@ -306,7 +306,7 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
             else if (current !== undefined) void openInBrowser(current)
           }}
         >
-          <SquareArrowOutUpRight size={13} />
+          <SquareArrowOutUpRight size={14} />
         </IconButton>
       </div>
       {hint !== undefined && (
@@ -401,7 +401,7 @@ function CommentForm({ threadId, picked }: { readonly threadId: string; readonly
         Add
       </Button>
       <IconButton label="Cancel" size="sm" onClick={() => void stopPicking()}>
-        <X size={13} />
+        <X size={14} />
       </IconButton>
     </form>
   )
@@ -446,7 +446,7 @@ function AgentSwitch({ threadId, busy }: { readonly threadId: string; readonly b
           aria-label={label}
           title={label}
         >
-          <MousePointerClick size={13} />
+          <MousePointerClick size={14} />
           {busy && <span className="browser-agent-dot" aria-hidden />}
         </button>
       )}

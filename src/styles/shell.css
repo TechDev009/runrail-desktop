@@ -28,12 +28,12 @@
   animation: fade-in var(--t) var(--ease);
 }
 
-/* Narrow: the threads list floats over the conversation, beside the rail. */
+/* Narrow: the sidebar floats over the conversation. */
 .app.is-narrow .sidebar {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: var(--rail-w);
+  left: 0;
   z-index: 31;
   box-shadow: var(--shadow-3);
   max-width: 86vw;
@@ -68,14 +68,9 @@
 }
 
 /* Adjacent panes share one tint. Keep more of the native material visible behind navigation. */
-:root[data-glass="on"] .app .rail,
 :root[data-glass="on"] .app:not(.is-narrow) :is(.sidebar, .settings-rail) {
   background: color-mix(in srgb, var(--window-ink) 63%, transparent);
   border-right-color: var(--window-line);
-}
-
-:root[data-glass="on"] .app .rail {
-  border-right: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
 }
 
 :root[data-glass="on"] .app > .main,
@@ -126,8 +121,7 @@
   align-items: center;
   justify-content: flex-end;
   height: var(--header-h);
-  /* The traffic lights overhang the rail by this much. */
-  padding: 0 var(--sp-8) 0 max(var(--sp-8), calc(var(--traffic-lights) - var(--rail-w) + var(--sp-8)));
+  padding: 0 var(--sp-8) 0 max(var(--sp-8), var(--traffic-lights));
   flex: none;
 }
 
@@ -321,155 +315,174 @@
   color: var(--blue);
 }
 
-/* The window's left edge: icons only, each naming itself in a pill on hover and on keyboard focus. */
-.rail {
-  position: relative;
-  /* Above the conversation so a pill can overhang it, below the narrow scrim (30). */
-  z-index: 25;
+/* Rows pinned above the threads. */
+.sidebar-nav {
   display: flex;
   flex-direction: column;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-8) var(--sp-6);
+  flex: none;
+}
+
+.sidebar-nav-row,
+.sidebar-account-menu {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  height: var(--control-h);
+  padding: 0 var(--sp-8);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: var(--fs-ui);
+  text-align: left;
+}
+
+.sidebar-nav-row > svg {
+  flex: none;
+  color: var(--text-2);
+}
+
+.sidebar-nav-row:hover:not(:disabled),
+.sidebar-account-menu:hover {
+  background: var(--surface-hover);
+}
+
+.sidebar-nav-row.is-active,
+.sidebar-account-menu.is-active {
+  background: var(--surface-active);
+}
+
+.sidebar-nav-row.is-active > svg {
+  color: var(--link);
+}
+
+.sidebar-nav-row:disabled {
+  color: var(--text-4);
+}
+
+.sidebar-nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-nav-keys {
+  opacity: 0;
+}
+
+.sidebar-nav-row:is(:hover, :focus-visible) .sidebar-nav-keys {
+  opacity: 1;
+}
+
+.sidebar-nav-badge {
+  min-width: 18px;
+  padding: 0 var(--sp-6);
+  border-radius: var(--radius-full);
+  background: var(--amber);
+  color: var(--on-status);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.sidebar-account {
+  display: flex;
   align-items: center;
   gap: var(--sp-4);
-  width: var(--rail-w);
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.sidebar-account-menu {
   flex: none;
-  height: 100%;
-  padding-bottom: var(--sp-10);
-  background: var(--bg);
-  border-right: 1px solid var(--border-subtle);
+  height: auto;
+  padding: var(--sp-4);
 }
 
-.rail-top {
-  width: 100%;
-  height: var(--header-h);
-  flex: none;
-}
-
-.rail-spacer {
-  flex: 1;
-}
-
-.rail-divider {
-  width: 20px;
-  height: 1px;
-  margin: var(--sp-4) 0;
-  flex: none;
-  background: var(--border-subtle);
-}
-
-.rail-item {
-  position: relative;
+.usage-item {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  flex: none;
-  border-radius: var(--radius);
-  color: var(--text-2);
-  transition:
-    background var(--t-fast) var(--ease),
-    color var(--t-fast) var(--ease);
+  min-width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
 }
 
-.rail-item:hover:not(:disabled) {
+.usage-all {
+  color: var(--text-2);
+}
+
+.usage-all:hover,
+.usage-all.is-open {
+  background: var(--surface-hover);
+}
+
+.usage-all.is-high {
+  color: var(--amber);
+}
+
+.usage-all.is-full {
+  color: var(--red);
+}
+
+.sidebar-account > :last-child {
+  margin-left: auto;
+}
+
+/* Pages that share a sidebar row. */
+.section-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  height: var(--header-h);
+  padding: 0 var(--sp-12);
+  flex: none;
+}
+
+.section-tab {
+  height: var(--control-h-sm);
+  padding: 0 var(--sp-10);
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  font-size: var(--fs-ui);
+  font-weight: 500;
+}
+
+.section-tab:hover {
   background: var(--surface-hover);
   color: var(--text);
 }
 
-.rail-item.is-labeled {
-  flex-direction: column;
-  gap: var(--sp-2);
-  width: 48px;
-  height: auto;
-  padding: var(--sp-6) var(--sp-2);
-}
-
-.rail-label {
-  font-size: var(--fs-ring);
-  font-weight: 500;
-  line-height: 1;
-}
-
-.rail-item.is-active,
-.rail-item[aria-expanded="true"] {
+.section-tab.is-active {
   background: var(--surface-active);
   color: var(--text);
 }
 
-.rail-item[aria-expanded="true"] .rail-tip {
-  display: none;
-}
-
-.rail-item:disabled {
-  color: var(--text-4);
-}
-
-.rail-badge {
+/* A hidden sidebar leaves the window's corner to these buttons; headers there start after them. */
+.sidebar-reveal {
   position: absolute;
-  top: 2px;
-  right: 1px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 var(--sp-4);
-  border-radius: var(--radius-full);
-  background: var(--amber);
-  box-shadow: 0 0 0 2px var(--bg);
-  color: var(--on-status);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  line-height: 16px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-.rail-tip {
-  position: absolute;
-  top: 50%;
-  left: calc(100% + var(--sp-8));
-  display: inline-flex;
+  top: 0;
+  left: max(var(--sp-8), var(--traffic-lights));
+  z-index: 25;
+  display: flex;
   align-items: center;
-  gap: var(--sp-8);
-  height: 26px;
-  padding: 0 var(--sp-10);
-  border-radius: var(--radius-full);
-  border: 1px solid var(--border-strong);
-  background: var(--surface-2);
-  box-shadow: var(--shadow-2);
-  color: var(--text);
-  font-size: var(--fs-ui);
-  font-weight: 500;
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-  transform: translate(-4px, -50%);
-  transition:
-    opacity var(--t-fast) var(--ease),
-    transform var(--t-fast) var(--ease);
+  gap: var(--sp-2);
+  height: var(--header-h);
 }
 
-.rail-item:hover .rail-tip,
-.rail-item:focus-visible .rail-tip {
-  opacity: 1;
-  transform: translate(0, -50%);
+.app.no-sidebar .main {
+  --lead: calc(max(var(--sp-8), var(--traffic-lights)) + 68px);
 }
 
-.rail-item.is-open .rail-tip {
-  opacity: 0;
+.app.no-sidebar .main.has-tabs > :not(.section-tabs) {
+  --lead: 0px;
 }
 
-.rail-tip-note {
-  color: var(--text-3);
-}
-
-.rail-account:hover .account-mark,
-.rail-account.is-open .account-mark {
-  background: var(--surface-active);
-}
-
-/* The main view sits beside the rail: clear the traffic lights that overhang it. */
-.app.has-rail .thread-header,
-.app.has-rail .view-header {
-  padding-left: max(var(--sp-12), calc(var(--traffic-lights) - var(--rail-w) + var(--sp-12)));
+.app.no-sidebar :is(.section-tabs, .thread-header, .view-header, .reviews-list-top, .agents-list-top) {
+  padding-left: max(var(--sp-12), var(--lead));
 }
 
 /* Waiting on you: approvals, failures, quiet and finished threads across projects, worked from the keyboard. */

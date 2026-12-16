@@ -4195,6 +4195,7 @@ button.welcome-card:hover > svg {
 
 .usage-popover {
   padding: 0;
+  overflow-y: auto;
 }
 
 .usage-card {
@@ -5117,15 +5118,17 @@ button.welcome-card:hover > svg {
   color: var(--text);
 }
 
-/* Plan usage at the rail's foot: a ring per account, filled to its tightest window, each opening its card. */
-.rail-usage {
+/* Plan usage in the sidebar's foot: a ring per account, filled to its tightest window, each opening its card. */
+.plan-slot {
   display: flex;
-  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.plan-rings {
+  display: flex;
   align-items: center;
   gap: var(--sp-2);
-  padding-bottom: var(--sp-4);
-  margin-bottom: var(--sp-4);
-  border-bottom: 1px solid var(--border-subtle);
 }
 
 .usage-ring {
@@ -5172,22 +5175,9 @@ button.welcome-card:hover > svg {
   color: var(--text-2);
 }
 
-.rail-usage-item:hover .usage-ring-text,
-.rail-usage-item.is-open .usage-ring-text {
+.usage-item:hover .usage-ring-text,
+.usage-item.is-open .usage-ring-text {
   color: var(--text);
-}
-
-.rail-tip-usage {
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
-}
-
-.rail-tip-usage.is-high {
-  color: var(--amber);
-}
-
-.rail-tip-usage.is-full {
-  color: var(--red);
 }
 
 /* Where the tool's own settings send its requests, such as a local Headroom proxy. */
@@ -5217,11 +5207,6 @@ button.welcome-card:hover > svg {
   flex: none;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-}
-
-/* Beside the rail, not over it: the rings stay in view while a card is open. */
-.rail-usage-popover {
-  margin-left: calc(var(--rail-w) - var(--sp-8));
 }
 
 /* ---------- Recalled memories ---------- */

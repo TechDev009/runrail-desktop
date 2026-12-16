@@ -74,11 +74,11 @@ export function TodayView({ day }: { readonly day?: string }) {
             </div>
             <div className="today-nav" role="group" aria-label="Choose a day">
               <IconButton label="Previous day" onClick={() => go(shiftDay(model.day, -1))}>
-                <ChevronLeft size={15} />
+                <ChevronLeft size={16} />
               </IconButton>
               <input className="today-picker" type="date" aria-label="Day" value={model.day} max={today} onChange={(event) => go(event.target.value)} />
               <IconButton label="Next day" disabled={model.day >= today} onClick={() => go(shiftDay(model.day, 1))}>
-                <ChevronRight size={15} />
+                <ChevronRight size={16} />
               </IconButton>
               {!model.isToday && (
                 <Button size="sm" variant="secondary" onClick={() => go(today)}>
@@ -152,7 +152,7 @@ function Group({ group, labelled, open, onToggle, now }: { readonly group: Today
     <div className={cx("today-set", group.bucket !== undefined && `is-${group.bucket}`)}>
       {labelled && (
         <button type="button" className="today-set-head" aria-expanded={open} onClick={onToggle}>
-          <ChevronDown size={13} className={cx("today-chevron", !open && "is-closed")} />
+          <ChevronDown size={14} className={cx("today-chevron", !open && "is-closed")} />
           <span className="today-dot" aria-hidden />
           <span className="today-set-label">{group.label}</span>
           <span className="today-set-count">{group.items.length}</span>
@@ -185,7 +185,7 @@ function Row({ item, now }: { readonly item: TodayItem; readonly now: number }) 
             <span className="today-row-project">{project.name}</span>
             {branch !== undefined && (
               <span className="today-row-branch">
-                <GitBranch size={11} aria-hidden /> {branch}
+                <GitBranch size={12} aria-hidden /> {branch}
               </span>
             )}
             {thread.model !== undefined && <span className="today-row-model">{thread.model}</span>}
@@ -194,7 +194,7 @@ function Row({ item, now }: { readonly item: TodayItem; readonly now: number }) 
         <span className="today-row-end">
           <span className="today-row-time">{item.at > now ? clock(now) : clock(item.at)}</span>
           <span className={cx("today-row-status", `is-${status}`)} title={statusLabel(status)}>
-            {status === "idle" ? <span className="today-idle" aria-label="Idle" /> : <StatusIcon status={status} size={13} />}
+            {status === "idle" ? <span className="today-idle" aria-label="Idle" /> : <StatusIcon status={status} size={14} />}
             {unread && <span className="today-unread" aria-label="Unread" />}
           </span>
         </span>

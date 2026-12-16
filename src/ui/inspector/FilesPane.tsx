@@ -249,7 +249,7 @@ function FolderFiles({ threadId, folder }: { readonly threadId: string; readonly
       <Crumbs workspace={workspace} at={matches === undefined ? location : ""} onPick={goTo} />
       <div className="pane-toolbar">
         <label className="search-field">
-          <Search size={13} />
+          <Search size={14} />
           <input
             ref={input}
             value={query}
@@ -301,7 +301,7 @@ function FolderFiles({ threadId, folder }: { readonly threadId: string; readonly
               return (
                 <div key={entry.path} className={cx("file-row", index === cursor && "is-active")} role="treeitem" aria-selected={index === cursor} onContextMenu={(event) => openContextMenu(event, fileMenu(entry.path, true))}>
                   <button type="button" className="file-row-main" onClick={() => setSelected(entry.path)} title={entry.path}>
-                    <File size={13} className="file-icon" />
+                    <File size={14} className="file-icon" />
                     <span className="file-name">{basename(entry.path)}</span>
                     <span className="file-dir">{entry.path.slice(0, Math.max(0, entry.path.length - basename(entry.path).length - 1))}</span>
                   </button>
@@ -344,12 +344,12 @@ function FolderFiles({ threadId, folder }: { readonly threadId: string; readonly
                     {node.type === "directory" ? (
                       <>
                         {isOpen ? <ChevronDown size={12} className="file-caret" /> : <ChevronRight size={12} className="file-caret" />}
-                        {isOpen ? <FolderOpen size={13} className="file-icon is-dir" /> : <Folder size={13} className="file-icon is-dir" />}
+                        {isOpen ? <FolderOpen size={14} className="file-icon is-dir" /> : <Folder size={14} className="file-icon is-dir" />}
                       </>
                     ) : (
                       <>
                         <span className="file-caret" />
-                        <FileText size={13} className="file-icon" />
+                        <FileText size={14} className="file-icon" />
                       </>
                     )}
                     <span className={cx("file-name", dirty && "is-dirty")}>{node.name}</span>
@@ -437,7 +437,7 @@ function FilePreview({ threadId, folder, path, preview, onBack }: { readonly thr
       <Crumbs workspace={workspace} at={path} file onPick={onBack} />
       <div className="pane-toolbar">
         <IconButton label="Back to files" size="sm" onClick={() => onBack()}>
-          <ChevronRight size={13} className="flip" />
+          <ChevronRight size={14} className="flip" />
         </IconButton>
         <span className="file-preview-name" title={path} onContextMenu={(event) => workspace !== undefined && openFileMenu(event, workspace, path, { threadId, ...(folder === undefined ? {} : { folder }) })}>
           {basename(path)}
@@ -704,7 +704,7 @@ function FileEditor({ threadId, folder, workspace, path, content, hash, onSaved,
       </div>
       {conflict && (
         <div className="file-editor-conflict" role="alert">
-          <TriangleAlert size={13} />
+          <TriangleAlert size={14} />
           <span>{basename(path)} changed since you opened it, maybe by the agent. Saving now would overwrite that change.</span>
           <div className="file-editor-conflict-actions">
             <Button size="sm" variant="secondary" onClick={() => discardThen(() => void reload(), "Load the new version?", "Load it")}>
@@ -771,7 +771,7 @@ function Crumbs({ workspace, at, file = false, onPick }: { readonly workspace: s
       <ol>
         {crumbs.map((crumb, index) => (
           <li key={`${String(index)}:${crumb.name}`}>
-            {index > 0 && <ChevronRight size={11} className="crumb-sep" aria-hidden />}
+            {index > 0 && <ChevronRight size={12} className="crumb-sep" aria-hidden />}
             {crumb.current ? (
               <span className={cx("crumb", "is-current", file && "is-file")} aria-current="location">
                 {crumb.name}

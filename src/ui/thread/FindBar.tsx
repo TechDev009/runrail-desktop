@@ -48,13 +48,13 @@ export function FindBar({ query, count, current, focus, onQuery, onStep, onClose
         {status}
       </span>
       <IconButton size="sm" label="Previous match" disabled={count === 0} onClick={() => onStep(-1)}>
-        <ChevronUp size={13} />
+        <ChevronUp size={14} />
       </IconButton>
       <IconButton size="sm" label="Next match" disabled={count === 0} onClick={() => onStep(1)}>
-        <ChevronDown size={13} />
+        <ChevronDown size={14} />
       </IconButton>
       <IconButton size="sm" label="Close find" onClick={onClose}>
-        <X size={13} />
+        <X size={14} />
       </IconButton>
     </div>
   )

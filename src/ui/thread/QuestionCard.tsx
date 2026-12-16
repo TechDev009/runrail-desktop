@@ -130,7 +130,7 @@ export const QuestionCard = memo(function QuestionCard({ item }: { readonly item
   return (
     <div className="row-question-done" role="group" aria-label={label}>
       <div className={cx("row-approval-done", answered ? "is-approved" : "is-unanswered")}>
-        {answered ? <MessageCircleReply size={13} /> : <MessageCircleX size={13} />}
+        {answered ? <MessageCircleReply size={14} /> : <MessageCircleX size={14} />}
         <span>{label}</span>
       </div>
       {lead !== undefined && <p className="question-lead is-done">{lead}</p>}
@@ -230,7 +230,7 @@ export function QuestionForm({ item, threadId, primary, compact = false }: { rea
     >
       {!compact && (
         <div className="approval-head">
-          <MessageCircleQuestion size={15} />
+          <MessageCircleQuestion size={16} />
           <span className="approval-title">{questions.length > 1 ? `${String(questions.length)} questions for you` : "A question for you"}</span>
         </div>
       )}

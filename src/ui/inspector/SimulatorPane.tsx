@@ -47,7 +47,7 @@ export function SimulatorPane() {
   return (
     <div className="simulator">
       <div className="pane-toolbar">
-        <Smartphone size={13} aria-hidden="true" className="muted" />
+        <Smartphone size={14} aria-hidden="true" className="muted" />
         <Select className="select-sm simulator-device" label="Simulator" value={device.udid} onChange={selectDevice}>
           {(devices ?? []).map((entry) => (
             <option key={entry.udid} value={entry.udid}>
@@ -59,7 +59,7 @@ export function SimulatorPane() {
         <div className="pane-toolbar-spacer" />
         {device.booted && <AppMenu device={device} />}
         <IconButton label="Show in the Simulator app" size="sm" onClick={() => void getHost().simulatorOpen(device.udid).catch((failure: unknown) => toast("error", toHostError(failure).message))}>
-          <ExternalLink size={13} />
+          <ExternalLink size={14} />
         </IconButton>
         {device.booted && (
           <Button size="sm" variant="ghost" icon={<Power size={12} />} loading={busy === device.udid} onClick={() => void shutdownDevice(device.udid)}>
@@ -119,15 +119,15 @@ function AppMenu({ device }: { readonly device: SimulatorDevice }) {
         align="end"
         width={260}
         items={[
-          { id: "install", label: "Install a built app…", icon: <Plus size={13} />, onSelect: () => void install() },
-          { id: "address", label: "Open an address…", icon: <Globe size={13} />, onSelect: () => setAddress("") },
+          { id: "install", label: "Install a built app…", icon: <Plus size={14} />, onSelect: () => void install() },
+          { id: "address", label: "Open an address…", icon: <Globe size={14} />, onSelect: () => setAddress("") },
           { separator: true, id: "sep" },
           { heading: apps === undefined ? "Looking for apps…" : apps.length === 0 ? "No apps installed yet" : "Open an app", id: "apps" },
           ...(apps ?? []).map((app) => ({
             id: app.bundleId,
             label: app.name,
             hint: app.bundleId,
-            icon: <AppWindow size={13} />,
+            icon: <AppWindow size={14} />,
             onSelect: () => void getHost().simulatorLaunch(device.udid, app.bundleId).catch(fail(`Could not open ${app.name}`)),
           })),
         ]}
@@ -186,10 +186,10 @@ function SimulatorScreen({ device, canInput }: { readonly device: SimulatorDevic
         canInput ? (
           <>
             <IconButton label="Home" size="sm" onClick={() => act(() => getHost().simulatorInput(device.udid, { kind: "button", button: "home" }))}>
-              <House size={13} />
+              <House size={14} />
             </IconButton>
             <IconButton label="Lock" size="sm" onClick={() => act(() => getHost().simulatorInput(device.udid, { kind: "button", button: "lock" }))}>
-              <Circle size={13} />
+              <Circle size={14} />
             </IconButton>
             <span className="simulator-note">Click to tap, drag to swipe. Click the screen, then type.</span>
           </>

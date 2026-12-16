@@ -368,10 +368,10 @@ function ReviewChanges({ threadId, folder }: { readonly threadId: string; readon
   const selectedOlderTurn = folder === undefined && selectedTurnId !== undefined && selectedTurnId !== latestTurn?.turnId
   const scopeLabel = scope === "head" ? "All Changes" : scope === "turn" ? (selectedOlderTurn ? "Selected Turn" : "Last Turn") : scope === "unstaged" ? "Unstaged Changes" : "Staged Changes"
   const turnScopeItems: MenuEntry[] = []
-  if (selectedOlderTurn) turnScopeItems.push({ id: "selected-turn", label: "Selected Turn", icon: <FileDiff size={13} />, hint: <span className="menu-hint-text">{turnChanges?.files ?? 0}</span>, description: "The turn selected in the timeline", checked: scope === "turn", onSelect: () => setScope("turn") })
-  if (folder === undefined && latestTurn !== undefined) turnScopeItems.push({ id: "last-turn", label: "Last Turn", icon: <FileDiff size={13} />, hint: <span className="menu-hint-text">{latestTurnChanges?.files ?? 0}</span>, description: "Files changed in the most recent turn", checked: scope === "turn" && !selectedOlderTurn, onSelect: () => { setSelectedTurnId(undefined); setScope("turn") } })
+  if (selectedOlderTurn) turnScopeItems.push({ id: "selected-turn", label: "Selected Turn", icon: <FileDiff size={14} />, hint: <span className="menu-hint-text">{turnChanges?.files ?? 0}</span>, description: "The turn selected in the timeline", checked: scope === "turn", onSelect: () => setScope("turn") })
+  if (folder === undefined && latestTurn !== undefined) turnScopeItems.push({ id: "last-turn", label: "Last Turn", icon: <FileDiff size={14} />, hint: <span className="menu-hint-text">{latestTurnChanges?.files ?? 0}</span>, description: "Files changed in the most recent turn", checked: scope === "turn" && !selectedOlderTurn, onSelect: () => { setSelectedTurnId(undefined); setScope("turn") } })
   const scopeItems: readonly MenuEntry[] = [
-    { id: "all", label: "All Changes", icon: <FileDiff size={13} />, hint: <span className="menu-hint-text">{entries.size}</span>, description: "All uncommitted changes", checked: scope === "head", onSelect: () => setScope("head") },
+    { id: "all", label: "All Changes", icon: <FileDiff size={14} />, hint: <span className="menu-hint-text">{entries.size}</span>, description: "All uncommitted changes", checked: scope === "head", onSelect: () => setScope("head") },
     ...turnScopeItems,
     { id: "scope-separator", separator: true },
     { id: "unstaged", label: "Unstaged Changes", hint: <span className="menu-hint-text">{scopeCount(entries, "unstaged")}</span>, checked: scope === "unstaged", onSelect: () => setScope("unstaged") },
@@ -392,7 +392,7 @@ function ReviewChanges({ threadId, folder }: { readonly threadId: string; readon
       <section className={cx("review-file", seen && "is-viewed")} aria-label={file.path} onFocus={() => pinned !== file.path && setPinned(file.path)}>
         <div className="review-file-head" onContextMenu={(event) => workspace !== undefined && openFileMenu(event, workspace, file.path, at)}>
           <button type="button" className="review-file-toggle" aria-expanded={open} onClick={() => setExpanded((current) => ({ ...current, [file.path]: !open }))}>
-            {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+            {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
             <span className={cx("change-badge", `change-${change.letter}`)} title={change.label}>
               {change.letter}
             </span>
@@ -402,7 +402,7 @@ function ReviewChanges({ threadId, folder }: { readonly threadId: string; readon
             </span>
             {fileComments.length > 0 && (
               <span className="review-file-comments" title={plural(fileComments.length, "comment")}>
-                <MessageSquare size={11} /> {fileComments.length}
+                <MessageSquare size={12} /> {fileComments.length}
               </span>
             )}
             <span className="review-file-counts">
@@ -458,7 +458,7 @@ function ReviewChanges({ threadId, folder }: { readonly threadId: string; readon
                 disabled={busy}
                 onClick={() => void mutate(fullyStaged ? "git.unstage" : "git.stage", [file.path])}
               >
-                {busy ? <Spinner size={10} /> : fullyStaged ? <Check size={11} /> : partial ? <Minus size={11} /> : null}
+                {busy ? <Spinner size={10} /> : fullyStaged ? <Check size={12} /> : partial ? <Minus size={12} /> : null}
               </button>
             )}
           </div>
@@ -507,7 +507,7 @@ function ReviewChanges({ threadId, folder }: { readonly threadId: string; readon
           width={240}
           items={scopeItems}
           trigger={({ toggle, ref, open }) => (
-            <Button ref={ref} size="sm" variant="secondary" className={cx("review-scope-trigger", open && "is-active")} icon={<FileDiff size={13} />} onClick={toggle} aria-haspopup="menu" aria-expanded={open}>
+            <Button ref={ref} size="sm" variant="secondary" className={cx("review-scope-trigger", open && "is-active")} icon={<FileDiff size={14} />} onClick={toggle} aria-haspopup="menu" aria-expanded={open}>
               {scopeLabel} <ChevronDown size={12} aria-hidden />
             </Button>
           )}
@@ -522,7 +522,7 @@ function ReviewChanges({ threadId, folder }: { readonly threadId: string; readon
           options={DIFF_LAYOUTS}
         />
         <IconButton label="Refresh" size="sm" onClick={() => void refresh()} disabled={loading}>
-          {loading ? <Spinner size={13} /> : <RefreshCw size={13} />}
+          {loading ? <Spinner size={14} /> : <RefreshCw size={14} />}
         </IconButton>
       </div>
 
@@ -555,7 +555,7 @@ function ReviewChanges({ threadId, folder }: { readonly threadId: string; readon
 
       {scope !== "turn" && conflicted > 0 && (
         <div className="strip is-error">
-          <CircleAlert size={13} />
+          <CircleAlert size={14} />
           <span className="strip-text">{plural(conflicted, "file")} with merge conflicts. Resolve them before committing.</span>
         </div>
       )}
@@ -605,7 +605,7 @@ function ReviewChanges({ threadId, folder }: { readonly threadId: string; readon
 
       {comments.length > 0 && (
         <div className="review-comments-bar">
-          <MessageSquare size={13} />
+          <MessageSquare size={14} />
           <span>{plural(comments.length, "comment")}</span>
           <div className="pane-toolbar-spacer" />
           <Button size="sm" variant="ghost" onClick={clearComments}>
@@ -629,7 +629,7 @@ function ReviewMyChanges({ threadId }: { readonly threadId: string }) {
   const review = useSelfReviews((state) => state[threadId])
   if (review?.state === "running")
     return (
-      <Button size="sm" variant="ghost" icon={<Spinner size={11} />} onClick={() => openSelfReview(threadId)} title="Open the review thread">
+      <Button size="sm" variant="ghost" icon={<Spinner size={12} />} onClick={() => openSelfReview(threadId)} title="Open the review thread">
         Reviewing…
       </Button>
     )
@@ -648,7 +648,7 @@ function SelfReviewNotes({ threadId }: { readonly threadId: string }) {
   return (
     <div className={cx("review-notes", failed && "is-failed")}>
       <div className="review-notes-head">
-        <ShieldCheck size={13} />
+        <ShieldCheck size={14} />
         <span>{failed ? "The review ended without findings Runrail could read." : `Review: ${review.placed === 0 ? "no line comments" : plural(review.placed, "comment")} on the changes below${review.general.length === 0 ? "" : `, ${String(review.general.length)} more here`}`}</span>
         <div className="pane-toolbar-spacer" />
         <Button size="sm" variant="ghost" onClick={() => openSelfReview(threadId)}>
@@ -823,25 +823,25 @@ function CommitBox({
         }}
       />
       <div className="commit-actions">
-        <Button size="sm" variant="primary" icon={<GitCommitHorizontal size={13} />} loading={committing} disabled={!canCommit} onClick={() => void commit()} kbd="mod+enter">
+        <Button size="sm" variant="primary" icon={<GitCommitHorizontal size={14} />} loading={committing} disabled={!canCommit} onClick={() => void commit()} kbd="mod+enter">
           {stageAll ? "Stage all & commit" : "Commit"}
         </Button>
         <div className="pane-toolbar-spacer" />
         {canPush && (
-          <Button size="sm" variant="secondary" icon={<ArrowUpFromLine size={13} />} loading={push === "loading"} disabled={noRemote} title={noRemote ? "This repository has no remote. Add one with git remote add, then refresh." : undefined} onClick={() => void previewPush()}>
+          <Button size="sm" variant="secondary" icon={<ArrowUpFromLine size={14} />} loading={push === "loading"} disabled={noRemote} title={noRemote ? "This repository has no remote. Add one with git remote add, then refresh." : undefined} onClick={() => void previewPush()}>
             {ahead > 0 ? `Push ${String(ahead)}` : "Publish branch"}
           </Button>
         )}
         {!remote ? null : open !== undefined ? (
-          <Button size="sm" variant="ghost" icon={<GitPullRequest size={13} />} onClick={() => void openUrl(open.url)} title={open.title}>
+          <Button size="sm" variant="ghost" icon={<GitPullRequest size={14} />} onClick={() => void openUrl(open.url)} title={open.title}>
             #{open.number}
-            <ExternalLink size={11} />
+            <ExternalLink size={12} />
           </Button>
         ) : (
           hasUpstream &&
           ahead === 0 &&
           branch !== undefined && (
-            <Button size="sm" variant="ghost" icon={<GitPullRequest size={13} />} disabled={!pullsReady} title={pullsReady ? undefined : "Pull requests need a GitHub connector in the engine configuration"} onClick={() => setPr(true)}>
+            <Button size="sm" variant="ghost" icon={<GitPullRequest size={14} />} disabled={!pullsReady} title={pullsReady ? undefined : "Pull requests need a GitHub connector in the engine configuration"} onClick={() => setPr(true)}>
               Create PR
             </Button>
           )

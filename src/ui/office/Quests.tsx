@@ -111,7 +111,7 @@ export function TodayPill() {
       className="today-panel"
       trigger={({ open, toggle, ref }) => (
         <button ref={ref} type="button" className={cx("today-pill", open && "is-active")} aria-expanded={open} aria-label={`Today's quests, ${String(done)} of ${String(total)}${notices.length > 0 ? ", a quest file to review" : ""}`} onClick={toggle}>
-          <Trophy size={13} className="today-pill-icon" aria-hidden />
+          <Trophy size={14} className="today-pill-icon" aria-hidden />
           Today
           <Meter value={done} max={total} done={total > 0 && done >= total} />
           <span className="today-pill-count">
@@ -191,7 +191,7 @@ function QuestNotices({ notices, onDismiss }: { readonly notices: readonly Quest
               The quest file in <strong>{project.name}</strong> was not used. Line {file.result.line}: {file.result.reason}
             </span>
             <IconButton label="Dismiss" size="sm" onClick={() => onDismiss(key)}>
-              <X size={13} />
+              <X size={14} />
             </IconButton>
           </section>
         ),

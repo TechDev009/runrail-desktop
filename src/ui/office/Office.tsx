@@ -329,7 +329,7 @@ function Room({ project, quiet, filter, now, moving }: { readonly project: Proje
             </h2>
             {facts.branch !== undefined && (
               <span className="room-branch">
-                <GitBranch size={11} />
+                <GitBranch size={12} />
                 {facts.branch}
               </span>
             )}
@@ -360,7 +360,7 @@ function Room({ project, quiet, filter, now, moving }: { readonly project: Proje
             items={menu}
             trigger={({ toggle, ref, open: shown }) => (
               <button ref={ref} type="button" className={cx("icon-btn icon-btn-sm", shown && "is-active")} aria-label={`${project.name} options`} onClick={toggle}>
-                <Ellipsis size={15} />
+                <Ellipsis size={16} />
               </button>
             )}
           />

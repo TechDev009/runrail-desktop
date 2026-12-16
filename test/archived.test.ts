@@ -3,7 +3,7 @@ import { archiveWithUndo, confirmDeleteForever, showArchivedThreads } from "../s
 import { connectionsChanged } from "../src/app/connections"
 import { archiveThread } from "../src/app/engines"
 import { defaultState, type Project, type ThreadMeta } from "../src/app/persist"
-import { placeOf } from "../src/app/rail"
+import { placeOf } from "../src/app/nav"
 import { archivedCount, archivedList } from "../src/app/sidebar"
 import { addProject, createThread, get, set, threadById } from "../src/app/store"
 import { setHost } from "../src/host"

@@ -254,7 +254,7 @@ function StatusLine({ server, status, checking }: { readonly server: McpServer; 
   if (checking)
     return (
       <span className="entry-status">
-        <Spinner size={11} /> Starting it to check…
+        <Spinner size={12} /> Starting it to check…
       </span>
     )
   if (!server.enabled) return <span className="entry-status is-off">Off</span>
@@ -262,12 +262,12 @@ function StatusLine({ server, status, checking }: { readonly server: McpServer; 
   if (status.state === "ready")
     return (
       <span className="entry-status is-ok">
-        <CircleCheck size={11} /> Started, {plural(status.tools, "tool")}
+        <CircleCheck size={12} /> Started, {plural(status.tools, "tool")}
       </span>
     )
   return (
     <span className="entry-status is-failed" title={status.code}>
-      <CircleAlert size={11} /> {mcpFailureText(status.code)}
+      <CircleAlert size={12} /> {mcpFailureText(status.code)}
     </span>
   )
 }
@@ -276,7 +276,7 @@ function StatusLine({ server, status, checking }: { readonly server: McpServer; 
 function SigningIn({ view, onOpen, onCancel }: { readonly view: SignInView; readonly onOpen: () => void; readonly onCancel: () => void }) {
   return (
     <span className="entry-status" role="status">
-      <Spinner size={11} /> {view.phase === "finishing" ? "Finishing the sign-in…" : view.phase === "browser" ? "Finish signing in on the page that opened in your browser." : "Starting the sign-in…"}
+      <Spinner size={12} /> {view.phase === "finishing" ? "Finishing the sign-in…" : view.phase === "browser" ? "Finish signing in on the page that opened in your browser." : "Starting the sign-in…"}
       {view.phase === "browser" && (
         <button type="button" className="link-button" onClick={onOpen}>
           Open the page again
@@ -522,7 +522,7 @@ export function McpSection() {
                 ) : (
                   <li key={server.name} className={cx("entry-row", !server.enabled && "is-off")}>
                     <span className="entry-mark" aria-hidden="true">
-                      <Cable size={13} />
+                      <Cable size={14} />
                     </span>
                     <span className="entry-text">
                       <span className="entry-name">{server.name}</span>
@@ -538,7 +538,7 @@ export function McpSection() {
                       )}
                     </span>
                     {server.url !== undefined && signsIn(server) && known !== undefined && entryOf(server)?.signedIn !== true && signing?.name !== server.name && (
-                      <Button size="sm" variant="ghost" icon={<KeyRound size={13} />} disabled={signing !== undefined} title="Sign in to this server in your browser" onClick={() => signIn({ ...server, url: server.url! })}>
+                      <Button size="sm" variant="ghost" icon={<KeyRound size={14} />} disabled={signing !== undefined} title="Sign in to this server in your browser" onClick={() => signIn({ ...server, url: server.url! })}>
                         Sign in
                       </Button>
                     )}
@@ -616,7 +616,7 @@ export function McpSection() {
           ) : (
             <div className="entry-add">
               <Button
-                icon={<Plus size={13} />}
+                icon={<Plus size={14} />}
                 disabled={servers.length >= 16 || editing !== undefined}
                 onClick={() => {
                   setSeed(EMPTY)
@@ -625,7 +625,7 @@ export function McpSection() {
               >
                 Add server
               </Button>
-              <Button icon={<Download size={13} />} disabled={project === undefined || servers.length >= 16 || editing !== undefined} title={project === undefined ? "Open a project first" : "Servers set up in Claude Code, Codex, Cursor, and other tools"} onClick={() => project !== undefined && openDialog({ kind: "other-tools", section: "servers", projectId: project.id })} data-setting="mcp-import">
+              <Button icon={<Download size={14} />} disabled={project === undefined || servers.length >= 16 || editing !== undefined} title={project === undefined ? "Open a project first" : "Servers set up in Claude Code, Codex, Cursor, and other tools"} onClick={() => project !== undefined && openDialog({ kind: "other-tools", section: "servers", projectId: project.id })} data-setting="mcp-import">
                 From other tools…
               </Button>
               {servers.length >= 16 && <span className="setting-hint">At most 16 servers.</span>}
@@ -641,7 +641,7 @@ export function McpSection() {
                 {HOSTED_SERVERS.filter((hosted) => !servers.some((server) => server.name === hosted.name || server.url === hosted.url)).map((hosted) => (
                   <Button
                     key={hosted.name}
-                    icon={<KeyRound size={13} />}
+                    icon={<KeyRound size={14} />}
                     loading={connecting === hosted.name}
                     disabled={connecting !== undefined || signing !== undefined}
                     title={hosted.ownApp === true ? `${hosted.url} (needs an app you register with GitHub)` : hosted.url}

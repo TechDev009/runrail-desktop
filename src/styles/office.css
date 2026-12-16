@@ -30,8 +30,8 @@
 }
 
 /* The thread header's rule for the macOS traffic lights, for the floor's header. */
-.app.has-rail .office-header {
-  padding-left: max(var(--sp-12), calc(var(--traffic-lights) - var(--rail-w) + var(--sp-12)));
+.app.no-sidebar .office-header {
+  padding-left: max(var(--sp-12), var(--lead));
 }
 
 .office-title {

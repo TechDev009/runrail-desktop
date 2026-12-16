@@ -45,7 +45,7 @@ export function ProjectFolders({ project }: { readonly project: Project }) {
           <Folder size={12} aria-hidden="true" />
           {basename(path)}
           <button type="button" className="project-folder-remove" aria-label={`Remove ${basename(path)}`} onClick={() => change(folders.filter((item) => item !== path))}>
-            <X size={11} />
+            <X size={12} />
           </button>
         </span>
       ))}

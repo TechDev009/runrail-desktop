@@ -201,7 +201,7 @@ export function ReviewImpactBadge({ root, path, sensitive, deleted, onJump }: Re
               {summary.hiddenTests > 0 ? ` (+${summary.hiddenTests} tests)` : ""}
             </span>
             <IconButton label="Close callers" size="sm" onClick={() => setOpen(false)}>
-              <X size={11} />
+              <X size={12} />
             </IconButton>
           </div>
           <ul className="fcg-list">

@@ -192,7 +192,7 @@ function PageCommentChip({ comment, onRemove }: { readonly comment: PageComment;
         {label}: {comment.comment}
       </span>
       <button type="button" className="chip-remove" aria-label={`Remove the comment on ${label}`} onClick={onRemove}>
-        <X size={11} />
+        <X size={12} />
       </button>
     </span>
   )
@@ -202,7 +202,7 @@ function LiveSubagentsStrip({ threadId, agents }: { readonly threadId: string; r
   const now = useTicker(agents.length > 0, 1_000)
   return (
     <div className="strip subagents-strip" role="status" aria-label="Running subagents">
-      <Bot size={13} aria-hidden="true" />
+      <Bot size={14} aria-hidden="true" />
       <div className="subagents-pills">
         {agents.map((agent) => (
           <button
@@ -239,7 +239,7 @@ function Strips({ threadId }: { readonly threadId: string }) {
   if (busy && computing !== undefined)
     strips.push(
       <div key="computer" className="strip is-computer" role="status">
-        <AppWindowMac size={13} />
+        <AppWindowMac size={14} />
         <span className="strip-text">{computing.app === undefined ? `Using apps on ${place}` : `Using ${computing.app} on ${place}`}</span>
         <Button
           size="sm"
@@ -258,7 +258,7 @@ function Strips({ threadId }: { readonly threadId: string }) {
     const stoppable = background.filter((value) => value === 1).length
     strips.push(
       <div key="background" className="strip is-background">
-        <ListChecks size={13} />
+        <ListChecks size={14} />
         <span className="strip-text">{background.length === 1 ? "1 task running in the background" : `${String(background.length)} tasks running in the background`}</span>
         <Button size="sm" variant="ghost" onClick={() => openPanel(threadId, "tasks")}>
           View
@@ -285,7 +285,7 @@ function Strips({ threadId }: { readonly threadId: string }) {
   if (runtime.engine === "failed" && runtime.engineError !== "CONNECTION_REMOVED")
     strips.push(
       <div key="engine" className="strip is-error" role="alert">
-        <TriangleAlert size={13} />
+        <TriangleAlert size={14} />
         <span>{startFailureText(runtime.engineError, runtime.lastError, worktree)}</span>
         {runtime.engineError === "WORKSPACE_MISSING" ? (
           <Button size="sm" variant="ghost" onClick={() => void archiveWithUndo(threadId)}>
@@ -309,7 +309,7 @@ function Strips({ threadId }: { readonly threadId: string }) {
   if (runtime.goal !== undefined && runtime.goal.status === "running")
     strips.push(
       <div key="goal" className="strip is-goal">
-        <Target size={13} />
+        <Target size={14} />
         <span className="strip-text">
           Goal · attempt {runtime.goal.iteration} of {runtime.goal.max} · <span className="muted">{firstLine(promptLabel(runtime.goal.objective), 80)}</span>
         </span>
@@ -321,7 +321,7 @@ function Strips({ threadId }: { readonly threadId: string }) {
   else if (runtime.goal !== undefined && runtime.goal.status !== "stopped")
     strips.push(
       <div key="goal" className={cx("strip", runtime.goal.status === "passed" ? "is-ok" : "is-warn")}>
-        <Target size={13} />
+        <Target size={14} />
         <span className="strip-text">{runtime.goal.status === "passed" ? `Goal reached after ${String(runtime.goal.iteration)} attempt(s)` : `Goal not reached after ${String(runtime.goal.max)} attempts`}</span>
         <IconButton size="sm" label="Dismiss" onClick={() => patchRuntime(threadId, { goal: undefined })}>
           <X size={12} />
@@ -358,7 +358,7 @@ function Strips({ threadId }: { readonly threadId: string }) {
   if (runtime.lastError !== undefined && runtime.engine !== "failed")
     strips.push(
       <div key="error" className="strip is-error" role="alert">
-        <TriangleAlert size={13} />
+        <TriangleAlert size={14} />
         <span className="strip-text">{runtime.lastError}</span>
         <IconButton size="sm" label="Dismiss" onClick={() => patchRuntime(threadId, { lastError: undefined })}>
           <X size={12} />
@@ -650,34 +650,34 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
   const runnables = useRunnables(projectId, popup?.kind === "slash" && project?.git === true)
   const commands = useMemo((): Suggestion[] => {
     const list: Suggestion[] = [
-      { id: "plan", label: "/plan", detail: mode === "plan" ? "Leave Plan: back to your permissions" : "Plan: read and propose, change nothing", icon: <Slash size={13} />, run: () => chooseAccess(mode === "plan" ? permission : "plan") },
-      { id: "goal", label: "/goal", detail: mode === "goal" ? "Stop working toward a goal" : "Work until the goal's checks pass", icon: <Slash size={13} />, run: () => chooseGoal(mode !== "goal") },
-      { id: "model", label: "/model", detail: "Change model or reasoning", icon: <Slash size={13} />, run: () => setModelSignal((value) => value + 1) },
-      { id: "review", label: "/review", detail: "Open the review pane", icon: <Slash size={13} />, run: () => openPanelHere("review") },
-      { id: "terminal", label: "/terminal", detail: "Open a terminal", icon: <Slash size={13} />, run: () => openPanelHere("terminal") },
-      { id: "files", label: "/files", detail: "Browse project files", icon: <Slash size={13} />, run: () => openPanelHere("files") },
-      { id: "new", label: "/new", detail: "Start a new thread", icon: <Slash size={13} />, run: () => startNewThread(projectId) },
+      { id: "plan", label: "/plan", detail: mode === "plan" ? "Leave Plan: back to your permissions" : "Plan: read and propose, change nothing", icon: <Slash size={14} />, run: () => chooseAccess(mode === "plan" ? permission : "plan") },
+      { id: "goal", label: "/goal", detail: mode === "goal" ? "Stop working toward a goal" : "Work until the goal's checks pass", icon: <Slash size={14} />, run: () => chooseGoal(mode !== "goal") },
+      { id: "model", label: "/model", detail: "Change model or reasoning", icon: <Slash size={14} />, run: () => setModelSignal((value) => value + 1) },
+      { id: "review", label: "/review", detail: "Open the review pane", icon: <Slash size={14} />, run: () => openPanelHere("review") },
+      { id: "terminal", label: "/terminal", detail: "Open a terminal", icon: <Slash size={14} />, run: () => openPanelHere("terminal") },
+      { id: "files", label: "/files", detail: "Browse project files", icon: <Slash size={14} />, run: () => openPanelHere("files") },
+      { id: "new", label: "/new", detail: "Start a new thread", icon: <Slash size={14} />, run: () => startNewThread(projectId) },
     ]
-    if (project?.git === true) list.push({ id: "best-of", label: "/best-of", detail: "Run this task on several models and compare", icon: <Slash size={13} />, run: () => openDialog({ kind: "best-of-n", projectId }) })
-    list.push({ id: "import", label: "/import", detail: "Import sessions from other coding tools", icon: <Slash size={13} />, run: () => openDialog({ kind: "import", projectId }) })
+    if (project?.git === true) list.push({ id: "best-of", label: "/best-of", detail: "Run this task on several models and compare", icon: <Slash size={14} />, run: () => openDialog({ kind: "best-of-n", projectId }) })
+    list.push({ id: "import", label: "/import", detail: "Import sessions from other coding tools", icon: <Slash size={14} />, run: () => openDialog({ kind: "import", projectId }) })
     if (threadId !== undefined) {
-      if (canCompact) list.push({ id: "compact", label: "/compact", detail: "Summarize context to free up room", icon: <Slash size={13} />, run: () => void compactThread(threadId) })
-      if (shareOffered(prefs.developer)) list.push({ id: "share", label: "/share", detail: "Make a content-free share record of this thread", icon: <Slash size={13} />, run: () => openDialog({ kind: "share", threadId }) })
+      if (canCompact) list.push({ id: "compact", label: "/compact", detail: "Summarize context to free up room", icon: <Slash size={14} />, run: () => void compactThread(threadId) })
+      if (shareOffered(prefs.developer)) list.push({ id: "share", label: "/share", detail: "Make a content-free share record of this thread", icon: <Slash size={14} />, run: () => openDialog({ kind: "share", threadId }) })
     }
     // Saved setups run on the message; saved workflows start at once. Both come before skills.
     const free = (label: string): boolean => !list.some((item) => item.label === label)
     for (const setup of runnables.setups) {
       const label = `/${commandName(setup.name)}`
-      if (free(label)) list.push({ id: `setup:${setup.id}`, label, detail: `Run the ${setup.name} setup on your message`, icon: <Bot size={13} />, run: () => setTokens((current) => [...current.filter((token) => token.kind !== "setup"), { kind: "setup", id: setup.id, name: setup.name }]) })
+      if (free(label)) list.push({ id: `setup:${setup.id}`, label, detail: `Run the ${setup.name} setup on your message`, icon: <Bot size={14} />, run: () => setTokens((current) => [...current.filter((token) => token.kind !== "setup"), { kind: "setup", id: setup.id, name: setup.name }]) })
     }
     for (const workflow of runnables.workflows) {
       const label = `/${commandName(workflow.name)}`
-      if (free(label)) list.push({ id: `workflow:${workflow.id}`, label, detail: `Run the ${workflow.name} workflow now`, icon: <Workflow size={13} />, run: () => void runWorkflowNow(projectId, workflow) })
+      if (free(label)) list.push({ id: `workflow:${workflow.id}`, label, detail: `Run the ${workflow.name} workflow now`, icon: <Workflow size={14} />, run: () => void runWorkflowNow(projectId, workflow) })
     }
     for (const skill of catalog.skills) {
       if (skill.enabled === false) continue
       const name = skill.name ?? skill.id
-      list.push({ id: `skill:${skill.id}`, label: `/${name}`, detail: skill.description ?? "Skill", icon: <Zap size={13} />, run: () => addToken({ kind: "skill", id: skill.id, name }) })
+      list.push({ id: `skill:${skill.id}`, label: `/${name}`, detail: skill.description ?? "Skill", icon: <Zap size={14} />, run: () => addToken({ kind: "skill", id: skill.id, name }) })
     }
     return list
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -694,7 +694,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
       id: `thread:${other.id}`,
       label: other.title,
       detail: "Thread",
-      icon: <MessagesSquare size={13} />,
+      icon: <MessagesSquare size={14} />,
       run: () => {
         const element = inputRef.current
         const caret = element?.selectionStart ?? text.length
@@ -706,7 +706,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
     const paths = rank(popup.query, files.entries, (entry) => entry.path, 10).map((entry) => ({
       id: entry.path,
       label: entry.path,
-      icon: entry.type === "directory" ? <Folder size={13} /> : <File size={13} />,
+      icon: entry.type === "directory" ? <Folder size={14} /> : <File size={14} />,
       run: () => {
         const element = inputRef.current
         const caret = element?.selectionStart ?? text.length
@@ -1056,7 +1056,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
                   {attachment.previewUrl !== undefined ? <img src={attachment.previewUrl} alt={attachment.name} /> : <File size={14} />}
                   <span className="attachment-name">{attachment.name}</span>
                   <button type="button" className="attachment-remove" aria-label={`Remove ${attachment.name}`} onClick={() => removeAttachment(attachment.id)}>
-                    <X size={11} />
+                    <X size={12} />
                   </button>
                 </div>
               ))}

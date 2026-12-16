@@ -66,7 +66,7 @@ function RulesPopoverBody({
                 title="Revoke for this session"
                 onClick={() => void removeSessionRule(threadId, rule.tool, rule.match)}
               >
-                <X size={11} />
+                <X size={12} />
               </button>
             </div>
           ))}
@@ -157,12 +157,12 @@ export function HarnessTelemetry({ threadId }: { readonly threadId: string }) {
         </span>
         {run !== undefined && (
           <span className="telemetry-item telemetry-model" title={runLabel(run)}>
-            <Cpu size={11} aria-hidden="true" />
+            <Cpu size={12} aria-hidden="true" />
             <span>{runLabel(run)}</span>
           </span>
         )}
         <span className={cx("telemetry-pill", access === "plan" && "is-plan", access === "auto" && "is-auto", access === "full" && "is-danger")} title={`Access mode: ${ACCESS_LABELS[access]}`}>
-          {access === "full" ? <ShieldAlert size={11} aria-hidden="true" /> : <Shield size={11} aria-hidden="true" />}
+          {access === "full" ? <ShieldAlert size={12} aria-hidden="true" /> : <Shield size={12} aria-hidden="true" />}
           <span>{ACCESS_LABELS[access]}</span>
         </span>
         {backend === "native" && totalRules > 0 && (
@@ -200,7 +200,7 @@ export function HarnessTelemetry({ threadId }: { readonly threadId: string }) {
         )}
         {thread.worktree !== undefined && (
           <span className="telemetry-pill is-worktree" title={`Isolated worktree: ${thread.worktree.path}`}>
-            <GitBranch size={11} aria-hidden="true" />
+            <GitBranch size={12} aria-hidden="true" />
             <span>Worktree</span>
           </span>
         )}
@@ -209,7 +209,7 @@ export function HarnessTelemetry({ threadId }: { readonly threadId: string }) {
       <div className="telemetry-group telemetry-right">
         {runtime.queue.length > 0 && (
           <span className="telemetry-item telemetry-queue" title={`${plural(runtime.queue.length, "message")} queued`}>
-            <Layers size={11} aria-hidden="true" />
+            <Layers size={12} aria-hidden="true" />
             <span>{String(runtime.queue.length)} queued</span>
           </span>
         )}
@@ -220,13 +220,13 @@ export function HarnessTelemetry({ threadId }: { readonly threadId: string }) {
             onClick={() => openTask(threadId, runningAgents.length === 1 ? runningAgents[0]?.id : undefined)}
             title={runningAgents.length > 0 ? "Inspect running subagents" : "Open active tasks"}
           >
-            <Bot size={11} aria-hidden="true" />
+            <Bot size={12} aria-hidden="true" />
             <span>{runningAgents.length > 0 && runningAgents.length === runningTasks.length ? plural(runningAgents.length, "subagent") : `${plural(runningTasks.length, "task")} active`}</span>
           </button>
         )}
         {lastCheck !== undefined && (
           <span className={cx("telemetry-check", lastCheck ? "is-ok" : "is-failed")} title={lastCheck ? "Checks passed" : "Checks failed"}>
-            {lastCheck ? <CheckCircle2 size={11} aria-hidden="true" /> : <XCircle size={11} aria-hidden="true" />}
+            {lastCheck ? <CheckCircle2 size={12} aria-hidden="true" /> : <XCircle size={12} aria-hidden="true" />}
             <span>{lastCheck ? "Checks" : "Failed"}</span>
           </span>
         )}

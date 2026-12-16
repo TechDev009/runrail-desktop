@@ -72,7 +72,7 @@ export function ImportProviders() {
         return (
           <li key={key} className="entry-row">
             <span className="entry-mark" aria-hidden="true">
-              <Download size={13} />
+              <Download size={14} />
             </span>
             <span className="entry-text">
               <span className="entry-name">{candidate.name}</span>

@@ -147,14 +147,14 @@ export function CreateProjectDialog({ where: start = "local" }: { readonly where
             setError(undefined)
           }}
           options={[
-            { value: "local", label: "This Mac", icon: <Folder size={13} /> },
-            { value: "remote", label: "Remote machine", icon: <Server size={13} /> },
-            { value: "new", label: "New app", icon: <Sparkles size={13} /> },
+            { value: "local", label: "This Mac", icon: <Folder size={14} /> },
+            { value: "remote", label: "Remote machine", icon: <Server size={14} /> },
+            { value: "new", label: "New app", icon: <Sparkles size={14} /> },
           ]}
         />
         <label className="create-project-name">
           <span className="create-project-name-icon" aria-hidden>
-            {where === "new" ? <Sparkles size={15} /> : <Folder size={15} />}
+            {where === "new" ? <Sparkles size={16} /> : <Folder size={16} />}
           </span>
           <input
             value={name}
@@ -172,7 +172,7 @@ export function CreateProjectDialog({ where: start = "local" }: { readonly where
           />
           {where === "new" && folderName !== undefined && (
             <span className="create-project-slug" title={`The folder is named ${folderName}`}>
-              <Folder size={11} aria-hidden />
+              <Folder size={12} aria-hidden />
               {folderName}
             </span>
           )}
@@ -202,7 +202,7 @@ export function CreateProjectDialog({ where: start = "local" }: { readonly where
             </div>
           ) : (
             <div className="create-project-folder">
-              <Folder size={15} className="create-project-folder-icon" />
+              <Folder size={16} className="create-project-folder-icon" />
               <span className="create-project-folder-path" title={folder.remote === undefined ? folder.path : `${folder.remote.host}:${folder.path}`}>
                 {folder.remote === undefined ? compactPath(folder.path) : `${folder.remote.host}:${folder.path}`}
               </span>
@@ -212,7 +212,7 @@ export function CreateProjectDialog({ where: start = "local" }: { readonly where
                 </span>
               )}
               <IconButton label="Remove folder" size="sm" onClick={() => { setFolder(undefined); setFolders([]) }}>
-                <X size={13} />
+                <X size={14} />
               </IconButton>
             </div>
           )}
@@ -222,9 +222,9 @@ export function CreateProjectDialog({ where: start = "local" }: { readonly where
               <p className="muted">The agent can read and edit these alongside the source folder.</p>
               {folders.map((entry) => (
                 <div key={entry.path} className="create-project-folder">
-                  <Folder size={15} />
+                  <Folder size={16} />
                   <span className="create-project-folder-path" title={entry.path}>{compactPath(entry.path)}</span>
-                  <IconButton label={`Remove ${entry.name}`} size="sm" onClick={() => setFolders((current) => current.filter((item) => item.path !== entry.path))}><X size={13} /></IconButton>
+                  <IconButton label={`Remove ${entry.name}`} size="sm" onClick={() => setFolders((current) => current.filter((item) => item.path !== entry.path))}><X size={14} /></IconButton>
                 </div>
               ))}
               {folders.length < MAX_PROJECT_FOLDERS && <Button size="sm" icon={<FolderPlus size={14} />} disabled={picking} loading={picking} onClick={() => void addFolder()}>Add folder</Button>}
@@ -254,10 +254,10 @@ export function CreateProjectDialog({ where: start = "local" }: { readonly where
 }
 
 const STARTER_ICONS: Record<string, ReactNode> = {
-  nifra: <Sparkles size={15} />,
-  vite: <Zap size={15} />,
-  next: <PanelsTopLeft size={15} />,
-  empty: <FolderGit2 size={15} />,
+  nifra: <Sparkles size={16} />,
+  vite: <Zap size={16} />,
+  next: <PanelsTopLeft size={16} />,
+  empty: <FolderGit2 size={16} />,
 }
 
 /**
@@ -300,11 +300,11 @@ function NewApp({
               <input className="sr-only" type="radio" name="starter" value={entry.id} checked={entry.id === starter} disabled={making} onChange={() => onStarter(entry.id)} />
               <span className="starter-top">
                 <span className="starter-icon" aria-hidden>
-                  {STARTER_ICONS[entry.id] ?? <Package size={15} />}
+                  {STARTER_ICONS[entry.id] ?? <Package size={16} />}
                 </span>
                 {entry.recommended && <span className="starter-badge">Recommended</span>}
                 <span className="starter-check" aria-hidden>
-                  <Check size={11} strokeWidth={3} />
+                  <Check size={12} strokeWidth={3} />
                 </span>
               </span>
               <span className="starter-label">{entry.label}</span>
@@ -318,7 +318,7 @@ function NewApp({
         <MakingApp folderName={folderName} creator={chosen?.creator} />
       ) : (
         <p className="starter-note">
-          <Info size={13} aria-hidden />
+          <Info size={14} aria-hidden />
           <span>
             {chosen?.creator === undefined
               ? "Runrail makes the folder and its first commit, in the place you choose next."

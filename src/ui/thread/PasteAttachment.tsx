@@ -16,7 +16,7 @@ export function PasteAttachment({ block, onRemove }: { readonly block: PastedBlo
       </button>
       {onRemove !== undefined && (
         <button type="button" className="attachment-remove" aria-label={`Remove ${name}`} onClick={onRemove}>
-          <X size={11} />
+          <X size={12} />
         </button>
       )}
       {open && (

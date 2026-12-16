@@ -102,7 +102,7 @@ export function CompareView({ groupId }: { readonly groupId: string }) {
 
   const header = (
     <header className="view-header" data-tauri-drag-region>
-      <Columns3 size={15} />
+      <Columns3 size={16} />
       <h1 className="view-title-bounded" title={label}>
         {label}
       </h1>
@@ -154,7 +154,7 @@ export function CompareView({ groupId }: { readonly groupId: string }) {
             )}
           </div>
           <IconButton label="Dismiss" size="sm" onClick={() => setApplied(undefined)}>
-            <X size={13} />
+            <X size={14} />
           </IconButton>
         </div>
       )}
@@ -223,7 +223,7 @@ function CandidateApproval({ threadId, item, items }: { readonly threadId: strin
   return (
     <div className="candidate-approval" role="group" aria-label="Approval needed">
       <div className="candidate-approval-head">
-        <ShieldQuestion size={13} />
+        <ShieldQuestion size={14} />
         <span>{approvalQuestion(item)}</span>
       </div>
       {item.questions !== undefined ? (
@@ -501,16 +501,16 @@ function Candidate({
             </IconButton>
           )}
           items={[
-            { id: "apply-discard", label: "Apply and discard the others", icon: <GitMerge size={13} />, disabled: running || discarded || files.length === 0, onSelect: () => onApply(true) },
-            { id: "reload", label: "Refresh changes", icon: <RefreshCw size={13} />, disabled: discarded, onSelect: onReload },
+            { id: "apply-discard", label: "Apply and discard the others", icon: <GitMerge size={14} />, disabled: running || discarded || files.length === 0, onSelect: () => onApply(true) },
+            { id: "reload", label: "Refresh changes", icon: <RefreshCw size={14} />, disabled: discarded, onSelect: onReload },
             ...(check === undefined
               ? []
-              : [{ id: "send-failures", label: "Send failures to this run", icon: <Send size={13} />, disabled: discarded || running || !failed, onSelect: () => sendFailures(thread.id) }]),
+              : [{ id: "send-failures", label: "Send failures to this run", icon: <Send size={14} />, disabled: discarded || running || !failed, onSelect: () => sendFailures(thread.id) }]),
             { separator: true, id: "sep" },
             {
               id: "discard",
               label: "Discard this run",
-              icon: <X size={13} />,
+              icon: <X size={14} />,
               danger: true,
               disabled: discarded,
               onSelect: () =>

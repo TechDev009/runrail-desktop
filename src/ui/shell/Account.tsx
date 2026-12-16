@@ -6,7 +6,7 @@ import { checkForUpdates, useUpdates } from "../../app/updates"
 import { relativeTime } from "../../lib/format"
 import { cx, useOutside, type MenuEntry } from "../common"
 
-/** The Runrail menu at the rail's foot, Codex style: notifications, updates, and the version. */
+/** The Runrail menu in the sidebar's foot: notifications, updates, and the version. */
 
 export function useMenuItems(): MenuEntry[] {
   const version = useApp((state) => state.hostVersion)

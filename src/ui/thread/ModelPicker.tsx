@@ -205,7 +205,7 @@ function ModelMenu({
               disabled={busy}
               onClick={() => onFastModeChange(value.fastMode !== true)}
             >
-              <Zap size={13} />
+              <Zap size={14} />
             </IconButton>
           )}
         </span>
@@ -223,7 +223,7 @@ function ModelMenu({
             disabled={reset === undefined || reset === level || !reasoning.enabled}
             onClick={() => reset !== undefined && onThinking(reset)}
           >
-            <RotateCcw size={13} />
+            <RotateCcw size={14} />
           </IconButton>
         </span>
       </div>
@@ -450,7 +450,7 @@ export function PickerPanel({
               disabled={busy}
               onClick={() => onFastModeChange(value.fastMode !== true)}
             >
-              <Zap size={13} />
+              <Zap size={14} />
             </IconButton>
             {onBack !== undefined && (
               <IconButton label="Back to effort" size="sm" onClick={onBack}>
@@ -465,7 +465,7 @@ export function PickerPanel({
         ) : null}
         {view.search ? (
           <label className="picker-search">
-            <Search size={13} />
+            <Search size={14} />
             <input
               ref={search}
               type="text"
@@ -523,11 +523,11 @@ export function PickerPanel({
                   Try again
                 </Button>
               ) : view.empty === "none-ready" ? (
-                <Button size="sm" variant="primary" icon={<Settings2 size={13} />} onClick={openConnections}>
+                <Button size="sm" variant="primary" icon={<Settings2 size={14} />} onClick={openConnections}>
                   Open Connections
                 </Button>
               ) : (
-                <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={connect}>
+                <Button size="sm" variant="primary" icon={<Plus size={14} />} onClick={connect}>
                   Connect a model
                 </Button>
               )}

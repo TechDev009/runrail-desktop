@@ -122,12 +122,12 @@ export function CustomScreenView() {
                   <option value="layout">Layout</option>
                 </select>
               </label>
-              <Button size="sm" variant="ghost" icon={<RotateCcw size={13} />} onClick={reset}>Reset</Button>
-              <Button size="sm" variant="primary" icon={<Play size={13} />} disabled={tooLarge} onClick={() => { setEditing(false); setError(undefined) }}>Run</Button>
+              <Button size="sm" variant="ghost" icon={<RotateCcw size={14} />} onClick={reset}>Reset</Button>
+              <Button size="sm" variant="primary" icon={<Play size={14} />} disabled={tooLarge} onClick={() => { setEditing(false); setError(undefined) }}>Run</Button>
             </>
           ) : (
             <>
-              <Button size="sm" variant="secondary" icon={<Code2 size={13} />} onClick={() => setEditing(true)}>Edit code</Button>
+              <Button size="sm" variant="secondary" icon={<Code2 size={14} />} onClick={() => setEditing(true)}>Edit code</Button>
             </>
           )}
         </div>

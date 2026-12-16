@@ -143,7 +143,7 @@ export function SettingsPage() {
           <ArrowLeft size={14} /> Back to app
         </button>
         <label className="settings-search">
-          <Search size={13} />
+          <Search size={14} />
           <input
             ref={search}
             type="search"
@@ -790,7 +790,7 @@ function ClaudeSdkRow() {
       {status.ready ? (
         <span className="setting-value">{status.source === "downloaded" ? `Installed, ${status.version}` : "Installed"}</span>
       ) : status.source === "installable" ? (
-        <Button size="sm" icon={<Download size={13} />} loading={installing} onClick={() => void installClaudeSdkEverywhere()}>
+        <Button size="sm" icon={<Download size={14} />} loading={installing} onClick={() => void installClaudeSdkEverywhere()}>
           {error === undefined ? "Install" : "Try again"}
         </Button>
       ) : (
@@ -1372,10 +1372,10 @@ function SkillsSection() {
         </div>
         {project !== undefined && (
           <div className="settings-head-actions">
-            <Button icon={<Download size={13} />} onClick={() => openDialog({ kind: "other-tools", section: "skills", projectId: project.id })} data-setting="skill-from-tools" title="Skills set up in Claude Code, Codex, opencode, and Pi">
+            <Button icon={<Download size={14} />} onClick={() => openDialog({ kind: "other-tools", section: "skills", projectId: project.id })} data-setting="skill-from-tools" title="Skills set up in Claude Code, Codex, opencode, and Pi">
               From other tools…
             </Button>
-            <Button icon={<FolderOpen size={13} />} loading={importing} onClick={importFolder} data-setting="skill-import" title="Copy a folder with a SKILL.md into this project's .agents/skills">
+            <Button icon={<FolderOpen size={14} />} loading={importing} onClick={importFolder} data-setting="skill-import" title="Copy a folder with a SKILL.md into this project's .agents/skills">
               Import a folder…
             </Button>
           </div>
@@ -1487,7 +1487,7 @@ function Projects() {
         <div>
           <Head title="Projects" lead="Folders Runrail works in, and the git host each is on. Removing one takes it and its threads out of the sidebar; nothing on disk is deleted." />
         </div>
-        <Button size="sm" icon={<Plus size={13} />} onClick={() => void pickProject()}>
+        <Button size="sm" icon={<Plus size={14} />} onClick={() => void pickProject()}>
           Add project
         </Button>
       </div>
@@ -1519,7 +1519,7 @@ function Projects() {
                 </span>
                 {project.remote === undefined && (
                   <IconButton label={words.reveal} size="sm" onClick={() => void reveal(project.path)}>
-                    <FolderOpen size={13} />
+                    <FolderOpen size={14} />
                   </IconButton>
                 )}
                 <IconButton
@@ -1535,7 +1535,7 @@ function Projects() {
                     })
                   }
                 >
-                  <Trash size={13} />
+                  <Trash size={14} />
                 </IconButton>
               </li>
             )
@@ -1562,11 +1562,11 @@ function ImportSection() {
       <p className="setting-hint">Claude Code, Codex, Cursor, Gemini CLI, opencode, and Pi keep their own. Pick what to bring over; tokens and other secret values are never copied.</p>
       <div className="settings-head-actions is-wrapping">
         {(["skills", "servers", "agents"] as const).map((section) => (
-          <Button key={section} size="sm" icon={<Download size={13} />} disabled={project === undefined} title={project === undefined ? "Open a project first" : undefined} onClick={() => project !== undefined && openDialog({ kind: "other-tools", section, projectId: project.id })}>
+          <Button key={section} size="sm" icon={<Download size={14} />} disabled={project === undefined} title={project === undefined ? "Open a project first" : undefined} onClick={() => project !== undefined && openDialog({ kind: "other-tools", section, projectId: project.id })}>
             {section === "skills" ? "Skills…" : section === "servers" ? "MCP servers…" : "Subagents…"}
           </Button>
         ))}
-        <Button size="sm" variant="ghost" icon={<FileText size={13} />} onClick={() => set({ settings: "instructions" })}>
+        <Button size="sm" variant="ghost" icon={<FileText size={14} />} onClick={() => set({ settings: "instructions" })}>
           Instructions
         </Button>
       </div>
@@ -1613,7 +1613,7 @@ function Updates() {
           {update.notes !== undefined && <pre className="update-notes">{update.notes}</pre>}
           {status.phase === "failed" && (
             <div className="update-error">
-              <CircleAlert size={13} aria-hidden /> {status.message}
+              <CircleAlert size={14} aria-hidden /> {status.message}
             </div>
           )}
           <div className="update-actions">
@@ -2132,7 +2132,7 @@ function Developer() {
       <h3>
         Engines
         <IconButton label="Refresh engines" size="sm" onClick={() => setNonce((value) => value + 1)} disabled={engines.loading}>
-          {engines.loading ? <Spinner size={11} /> : <RotateCcw size={11} />}
+          {engines.loading ? <Spinner size={12} /> : <RotateCcw size={12} />}
         </IconButton>
       </h3>
       {engines.error !== undefined ? (
@@ -2165,7 +2165,7 @@ function Developer() {
       <h3>
         Counters
         <IconButton label="Reset counters" size="sm" onClick={resetDiagnostics}>
-          <RotateCcw size={11} />
+          <RotateCcw size={12} />
         </IconButton>
       </h3>
       {counters.length === 0 ? (

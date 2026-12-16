@@ -191,14 +191,14 @@ export function HarnessDesigner({ screen }: { readonly screen: CustomScreen }) {
         {!catalog.loading && modelProblem !== undefined && (
           <div className="custom-screen-setup-hint is-error">
             <span>{modelProblem === "no-model" && anyConnected(catalog) ? "Choose a model before asking AI to build this screen." : "Connect or repair an AI model before building this screen."}</span>
-            <Button size="sm" onClick={openModelSettings}><Plug size={13} />{modelProblem === "no-model" && anyConnected(catalog) ? "Choose model" : "Connect model"}</Button>
+            <Button size="sm" onClick={openModelSettings}><Plug size={14} />{modelProblem === "no-model" && anyConnected(catalog) ? "Choose model" : "Connect model"}</Button>
           </div>
         )}
         {sourceTooLarge && <p className="custom-screen-setup-hint is-error">This screen is too large to include in a refinement. Reduce it in Edit code first.</p>}
         {project === undefined && projects.length === 0 && (
           <div className="custom-screen-setup-hint">
             <span>Add a project so the AI uses the right Runrail workspace context.</span>
-            <Button size="sm" onClick={() => openDialog({ kind: "create-project" })}><FolderPlus size={13} />Add project</Button>
+            <Button size="sm" onClick={() => openDialog({ kind: "create-project" })}><FolderPlus size={14} />Add project</Button>
           </div>
         )}
         {message !== undefined && <p className="custom-screen-designer-message" role="status">{message}</p>}
@@ -220,7 +220,7 @@ export function HarnessDesigner({ screen }: { readonly screen: CustomScreen }) {
             <Button
               size="sm"
               variant={approvals.length > 0 ? "primary" : "ghost"}
-              icon={<MessageCircle size={13} />}
+              icon={<MessageCircle size={14} />}
               onClick={() => openThread(usableThread.id)}
             >
               {approvals.length > 0 ? "Review in conversation" : "Open AI conversation"}

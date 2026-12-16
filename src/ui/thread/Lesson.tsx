@@ -92,7 +92,7 @@ export const LessonCard = memo(function LessonCard({ threadId, anchor, lesson, l
           </button>
         )}
         <IconButton label="Dismiss lesson" size="sm" onClick={dismiss}>
-          <X size={13} />
+          <X size={14} />
         </IconButton>
       </div>
     </section>

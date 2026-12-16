@@ -252,7 +252,7 @@ function useTabLook(threadId: string, tab: PanelTab, number: number, many: boole
     case "browser": {
       const url = page?.url ?? tab.url
       const title = page?.title?.trim() || hostOf(url) || "New tab"
-      return { title, ...(url === undefined ? {} : { detail: url }), ...(page?.loading === true ? { badge: <Spinner size={11} /> } : {}) }
+      return { title, ...(url === undefined ? {} : { detail: url }), ...(page?.loading === true ? { badge: <Spinner size={12} /> } : {}) }
     }
   }
 }
@@ -435,7 +435,7 @@ function EmptyPanel({ threadId }: { readonly threadId: string }) {
             {servers.map((server) => (
               <button key={server.id} type="button" className="panel-launch-item" onClick={server.run}>
                 <span className="panel-launch-icon">
-                  <Globe size={15} />
+                  <Globe size={16} />
                 </span>
                 <span className="panel-launch-label">{server.label}</span>
                 <span className="panel-launch-detail">{server.detail}</span>

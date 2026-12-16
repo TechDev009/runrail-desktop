@@ -5,7 +5,8 @@ import { closeWindow, installAppMenu, setOfficeInMenu } from "../../app/appMenu"
 import { activeTab, closePanelTab, cyclePanelTab, forgetPanel, openPanel, panelOf, requestLauncher, shownKind } from "../../app/panels"
 import { answerCustomScreenRequest } from "../../app/harnessApi"
 import { listenPreviewShortcuts } from "../../app/previewKeys"
-import { listShown, placeOf } from "../../app/rail"
+import { pageTabs, placeOf } from "../../app/nav"
+import { showList, showOffice } from "../../app/office"
 import { pendingQuestionQueue } from "../../app/pendingQuestions"
 import { readWaiting, REVIEWS_BADGE_MS } from "../../app/reviews"
 import { sidebarModel, steppedThread } from "../../app/sidebar"
@@ -25,7 +26,7 @@ import { shownPanes } from "../../app/split"
 import { useShallow } from "zustand/react/shallow"
 import { InboxPanel } from "./Account"
 import { Palette } from "./Palette"
-import { goTo, Rail } from "./Rail"
+import { PageTabs, SidebarReveal } from "./PageTabs"
 import { SHORTCUTS, type ShortcutId } from "./shortcuts"
 import { Sidebar, SIDEBAR_SEARCH_ID } from "./Sidebar"
 import { Toasts } from "./Toasts"
@@ -68,7 +69,7 @@ export function App() {
   const loaded = useApp((state) => state.loaded)
   const onboarded = useApp((state) => state.prefs.onboarded)
   const view = useApp((state) => state.view)
-  const list = useApp((state) => listShown(state.view, state.layout.sidebarOpen))
+  const list = useApp((state) => state.layout.sidebarOpen)
   const inspectorOpen = useApp((state) => state.layout.inspectorOpen)
   const activeThreadId = useApp((state) => (state.threads.some((thread) => thread.id === state.layout.activeThreadId) ? state.layout.activeThreadId : undefined))
   const palette = useApp((state) => state.palette)
@@ -89,11 +90,11 @@ export function App() {
 
   useEffect(() => getHost().onCustomScreenRequest((request) => void answerCustomScreenRequest(request)), [])
 
-  // On narrow windows the sidebar is an overlay: picking a thread closes it.
+  // On narrow windows the sidebar is an overlay: going somewhere closes it.
   useEffect(() => {
     if (narrow && get().layout.sidebarOpen) setLayout({ sidebarOpen: false })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [narrow, activeThreadId])
+  }, [narrow, activeThreadId, view.kind])
 
   // The splash index.html draws covers the window until the saved state is in (main.tsx).
   if (!loaded) return null
@@ -156,17 +157,18 @@ export function App() {
 
   return (
     <div
-      className={`app${narrow ? " is-narrow" : ""}${medium ? " is-medium" : ""}${!list || narrow ? " has-rail" : ""}${showInspector && previewShown ? " has-preview" : ""}`}
+      className={`app${narrow ? " is-narrow" : ""}${medium ? " is-medium" : ""}${!list || narrow ? " no-sidebar" : ""}${showInspector && previewShown ? " has-preview" : ""}`}
       style={{ "--panel-w": `${String(inspectorWidth)}px` } as CSSProperties}
     >
-      <Rail />
       {list && (
         <>
           {narrow && <div className="scrim" aria-hidden onClick={() => setLayout({ sidebarOpen: false })} />}
           <Sidebar />
         </>
       )}
-      <div className="main">
+      {(!list || narrow) && <SidebarReveal />}
+      <div className={pageTabs(view).length > 0 ? "main has-tabs" : "main"}>
+        <PageTabs />
         <Suspense fallback={<ViewLoading />}>{main}</Suspense>
       </div>
       {showInspector && (
@@ -277,13 +279,9 @@ function run(id: ShortcutId): void {
       set({ settings: "shortcuts" })
       return
     case "sidebar":
-      if (placeOf(state.view) !== "threads") {
-        goTo("threads")
-        setLayout({ sidebarOpen: true })
-      } else setLayout({ sidebarOpen: !state.layout.sidebarOpen })
+      setLayout({ sidebarOpen: !state.layout.sidebarOpen })
       return
     case "search":
-      if (placeOf(state.view) !== "threads") goTo("threads")
       setLayout({ sidebarOpen: true })
       requestAnimationFrame(() => document.getElementById(SIDEBAR_SEARCH_ID)?.focus())
       return
@@ -342,7 +340,10 @@ function run(id: ShortcutId): void {
       setTrayOpen(!useTray.getState().open)
       return
     case "go-threads":
-      goTo("threads")
+      // Already on the threads: the same key shows or hides the sidebar.
+      if (placeOf(state.view) === "threads") setLayout({ sidebarOpen: !state.layout.sidebarOpen })
+      else if (state.prefs.officeMode !== "off") showList()
+      else set({ view: { kind: "thread" } })
       return
     case "go-reviews":
       set({ view: { kind: "reviews" } })
@@ -372,7 +373,8 @@ function run(id: ShortcutId): void {
       set({ view: { kind: "integrations" } })
       return
     case "go-office":
-      goTo("office")
+      if (state.prefs.officeMode !== "off") showOffice()
+      else set({ view: { kind: "usage" } })
       return
   }
 }

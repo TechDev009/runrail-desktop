@@ -27,7 +27,7 @@ export function TestingBar({ threadId, workspace }: { readonly threadId: string;
           disabled={status === "running"}
           onClick={() => void runTestingMode(threadId, workspace, "unit")}
         >
-          {status === "running" ? <Spinner size={11} /> : <FlaskConical size={12} />}
+          {status === "running" ? <Spinner size={12} /> : <FlaskConical size={12} />}
           {status === "running" ? "Running…" : "Run unit tests"}
         </Button>
 
@@ -51,7 +51,7 @@ export function TestingBar({ threadId, workspace }: { readonly threadId: string;
             className={cx("testing-status-pill", lastRun.ok ? "is-pass" : "is-fail")}
             onClick={() => setShowLog((v) => !v)}
           >
-            {lastRun.ok ? <CheckCircle2 size={11} /> : <XCircle size={11} />}
+            {lastRun.ok ? <CheckCircle2 size={12} /> : <XCircle size={12} />}
             {lastRun.ok ? `Passed (${String(Math.round(lastRun.durationMs / 1000))}s)` : `Failed (${String(lastRun.exitCode)})`}
           </button>
         )}

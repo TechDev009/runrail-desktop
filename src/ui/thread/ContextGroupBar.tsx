@@ -9,17 +9,17 @@ const EMPTY: readonly ContextBuffer[] = []
 function kindIcon(kind: ContextBufferKind) {
   switch (kind) {
     case "file_slice":
-      return <FileCode size={11} />
+      return <FileCode size={12} />
     case "impact_graph":
-      return <GitFork size={11} />
+      return <GitFork size={12} />
     case "git_diff":
-      return <FileDiff size={11} />
+      return <FileDiff size={12} />
     case "terminal_tail":
-      return <Terminal size={11} />
+      return <Terminal size={12} />
     case "browser_snapshot":
-      return <Globe size={11} />
+      return <Globe size={12} />
     case "pr_thread":
-      return <MessageSquare size={11} />
+      return <MessageSquare size={12} />
   }
 }
 
@@ -39,9 +39,9 @@ export function ContextGroupBar({ threadId }: { readonly threadId: string }) {
           onClick={() => openPanel(threadId, "buffers")}
           title="Open Buffers tab to inspect auto-context and token budget"
         >
-          <Zap size={11} />
+          <Zap size={12} />
           <span>Auto-context ready · open a file for fcg skeleton (~100 tok)</span>
-          <Layers size={11} />
+          <Layers size={12} />
         </button>
       </div>
     )
@@ -57,7 +57,7 @@ export function ContextGroupBar({ threadId }: { readonly threadId: string }) {
         title="Inspect Context Buffers & token budget"
         onClick={() => openPanel(threadId, "buffers")}
       >
-        <Pin size={11} />
+        <Pin size={12} />
         {buffers.length} · ~{compact(totalTokens)} tok
       </button>
       <div className="context-group-chips">

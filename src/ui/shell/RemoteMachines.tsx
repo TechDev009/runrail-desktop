@@ -24,7 +24,7 @@ export function RemoteMachines() {
       <div className="settings-head-row">
         <h3>Remote machines</h3>
         {!adding && (
-          <Button size="sm" variant="ghost" icon={<Plus size={13} />} onClick={() => setAdding(true)}>
+          <Button size="sm" variant="ghost" icon={<Plus size={14} />} onClick={() => setAdding(true)}>
             Add machine
           </Button>
         )}
@@ -79,7 +79,7 @@ function MachineRow({ machine, used }: { readonly machine: RemoteMachine; readon
         disabled={used > 0}
         onClick={() => void removeRemote(machine.id).catch((failure: unknown) => toast("error", toHostError(failure).message))}
       >
-        <Trash size={13} />
+        <Trash size={14} />
       </IconButton>
     </li>
   )

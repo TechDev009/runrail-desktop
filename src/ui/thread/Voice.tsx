@@ -84,7 +84,7 @@ export function MicButton({ draftKey, threadId, busy, onSend, onFocus }: { reado
       disabled={transcribing}
       onClick={toggle}
     >
-      {transcribing ? <Spinner size={12} /> : <Mic size={15} />}
+      {transcribing ? <Spinner size={12} /> : <Mic size={16} />}
     </IconButton>
   )
 }
@@ -101,7 +101,7 @@ export function TalkButton({ threadId, draftKey }: { readonly threadId: string; 
   if (!talking)
     return (
       <IconButton label="Talk: speak, hear the answer, speak again" className="send-button is-talk" onClick={() => startTalking(threadId)}>
-        <AudioLines size={15} />
+        <AudioLines size={16} />
       </IconButton>
     )
   return (
@@ -130,7 +130,7 @@ export function ReadAloudButton({ text, itemKey }: { readonly text: string; read
   if (!readAloudAvailable()) return null
   return (
     <IconButton label={playing ? "Stop reading" : "Read aloud"} size="sm" onClick={() => (playing ? stopSpeaking() : speak(text, itemKey))}>
-      {playing ? <Square size={11} fill="currentColor" /> : <Volume2 size={13} />}
+      {playing ? <Square size={12} fill="currentColor" /> : <Volume2 size={14} />}
     </IconButton>
   )
 }

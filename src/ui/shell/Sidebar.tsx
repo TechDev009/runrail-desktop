@@ -50,6 +50,7 @@ import { cx, IconButton, Menu, Resizer, StatusIcon, statusLabel, useTicker, type
 import { useStatuses } from "../hooks"
 import { shareOffered } from "../../app/workflows"
 import { openProjectSettings } from "./revealSetting"
+import { SidebarAccount, SidebarNav } from "./SidebarNav"
 import { serviceLine } from "../../app/gitHosts"
 
 const VISIBLE_THREADS = 8
@@ -87,9 +88,10 @@ export function Sidebar() {
     <aside className="sidebar" style={{ width }} aria-label="Projects and threads">
       <div className="sidebar-top" data-tauri-drag-region>
         <IconButton label="Hide sidebar" kbd="mod+b" size="sm" onClick={() => setLayout({ sidebarOpen: false })}>
-          <PanelLeftClose size={15} />
+          <PanelLeftClose size={16} />
         </IconButton>
       </div>
+      <SidebarNav />
       <div className="sidebar-section-head">
         <SearchField value={query} onChange={setQuery} />
         <ViewMenu view={sidebarView} projects={projects} collapsed={collapsed} />
@@ -100,7 +102,7 @@ export function Sidebar() {
       <div className="sidebar-scroll" role="tree" aria-label={sidebarView.organize === "chronological" ? "Threads" : "Projects"}>
         {projects.length === 0 && (
           <button type="button" className="sidebar-empty" onClick={() => void pickProject()}>
-            <FolderPlus size={15} />
+            <FolderPlus size={16} />
             <span>Open a project folder to start</span>
           </button>
         )}
@@ -143,6 +145,7 @@ export function Sidebar() {
             Preview
           </span>
         )}
+        <SidebarAccount />
       </div>
       <Resizer side="right" width={width} min={200} max={480} onResize={(next) => setLayout({ sidebarWidth: next })} />
     </aside>
@@ -153,12 +156,12 @@ export function Sidebar() {
 function SearchField({ value, onChange }: { readonly value: string; readonly onChange: (value: string) => void }) {
   return (
     <label className="sidebar-search">
-      <Search size={13} aria-hidden />
+      <Search size={14} aria-hidden />
       <input
         id={SIDEBAR_SEARCH_ID}
         type="text"
         value={value}
-        placeholder="Search"
+        placeholder="Filter threads"
         aria-label="Search projects and threads"
         autoComplete="off"
         spellCheck={false}
@@ -390,7 +393,7 @@ const ProjectSection = memo(function ProjectSection({
             <span className="project-icon">{project.remote !== undefined ? <Server size={14} aria-label={`On ${project.remote.host}`} /> : open ? <FolderOpen size={14} /> : <Folder size={14} />}</span>
             <span className="project-name">{project.name}</span>
             <ServiceMark project={project} />
-            {!open && running > 0 && <StatusIcon status="running" size={13} />}
+            {!open && running > 0 && <StatusIcon status="running" size={14} />}
           </button>
         )}
         {!renaming && (
@@ -457,27 +460,27 @@ function GroupRow({
         </button>
         {evalRun !== undefined ? (
           <button type="button" className="thread-main" onClick={() => set({ view: { kind: "evals", runId: evalRun } })} title="Open the eval">
-            <span className="thread-lead"><FlaskConical size={13} /></span>
+            <span className="thread-lead"><FlaskConical size={14} /></span>
             <span className="thread-title">{row.label}</span>
             {project !== undefined && <span className="thread-project">{project}</span>}
             <span className="thread-meta">{plural(row.threads.length, "thread")}</span>
-            {status !== "idle" && <StatusIcon status={status} size={13} />}
+            {status !== "idle" && <StatusIcon status={status} size={14} />}
           </button>
         ) : setupRun === undefined ? (
           <button type="button" className="thread-main" onClick={() => set({ view: { kind: "compare", groupId: row.id } })} title={`Compare ${plural(row.threads.length, "run")}`}>
-            <span className="thread-lead"><Columns3 size={13} /></span>
+            <span className="thread-lead"><Columns3 size={14} /></span>
             <span className="thread-title">{row.label}</span>
             {project !== undefined && <span className="thread-project">{project}</span>}
             <span className="thread-meta">{plural(row.threads.length, "run")}</span>
-            {status !== "idle" && <StatusIcon status={status} size={13} />}
+            {status !== "idle" && <StatusIcon status={status} size={14} />}
           </button>
         ) : (
           <button type="button" className="thread-main" onClick={() => set({ view: { kind: "agents", runId: setupRun } })} title="Open the setup run">
-            <span className="thread-lead"><Bot size={13} /></span>
+            <span className="thread-lead"><Bot size={14} /></span>
             <span className="thread-title">{row.label}</span>
             {project !== undefined && <span className="thread-project">{project}</span>}
             <span className="thread-meta">{plural(row.threads.length, "role")}</span>
-            {status !== "idle" && <StatusIcon status={status} size={13} />}
+            {status !== "idle" && <StatusIcon status={status} size={14} />}
           </button>
         )}
       </div>
@@ -547,29 +550,29 @@ const ThreadRow = memo(function ThreadRow({ thread, status, active, nested, proj
       ) : (
         <button type="button" className="thread-main" onClick={(event) => (event.metaKey || event.ctrlKey ? openToSide(thread.id) : selectThread(thread.id))} onDoubleClick={() => setRenaming(true)} title={project === undefined ? thread.title : `${thread.title}\n${project}`}>
           <span className="thread-lead" aria-label={thread.unread === true ? "Unread" : undefined}>
-            {thread.unread === true ? <span className="unread-dot" /> : thread.pinned === true ? <Pin size={11} className="muted" /> : null}
+            {thread.unread === true ? <span className="unread-dot" /> : thread.pinned === true ? <Pin size={12} className="muted" /> : null}
           </span>
           <span className={cx("thread-title", !thread.titled && nested !== true && "is-placeholder")}>{label}</span>
           {project !== undefined && <span className="thread-project">{project}</span>}
-          {thread.worktree !== undefined && <GitBranch size={11} className="thread-flag" aria-label="Runs in a worktree" />}
+          {thread.worktree !== undefined && <GitBranch size={12} className="thread-flag" aria-label="Runs in a worktree" />}
           {background > 0 && (
             <span className="thread-bg" title={background === 1 ? "1 task running in the background" : `${String(background)} tasks running in the background`}>
               {background}
             </span>
           )}
           {(status === "waiting" || showTimestamps) && <span className="thread-time">{status === "waiting" ? (asking ? "Answer" : "Approve") : relativeTime(thread.updatedAt)}</span>}
-          {showStatus && <span className="thread-status" aria-label={statusLabel(status)}><StatusIcon status={status} size={13} /></span>}
+          {showStatus && <span className="thread-status" aria-label={statusLabel(status)}><StatusIcon status={status} size={14} /></span>}
         </button>
       )}
       {!renaming && (
         <div className="row-actions">
           {thread.archived !== true && (
             <IconButton label={thread.pinned === true ? "Unpin" : "Pin"} size="sm" onClick={() => patchThread(thread.id, { pinned: thread.pinned !== true })}>
-              {thread.pinned === true ? <PinOff size={13} /> : <Pin size={13} />}
+              {thread.pinned === true ? <PinOff size={14} /> : <Pin size={14} />}
             </IconButton>
           )}
           <IconButton label={thread.archived === true ? "Restore" : "Archive"} size="sm" onClick={() => archiveOrRestore(thread)}>
-            {thread.archived === true ? <ArchiveRestore size={13} /> : <Archive size={13} />}
+            {thread.archived === true ? <ArchiveRestore size={14} /> : <Archive size={14} />}
           </IconButton>
           <Menu
             align="end"
@@ -577,7 +580,7 @@ const ThreadRow = memo(function ThreadRow({ thread, status, active, nested, proj
             items={menu}
             trigger={({ toggle, ref, open }) => (
               <IconButton ref={ref} label="Thread actions" size="sm" active={open} onClick={toggle}>
-                <Ellipsis size={13} />
+                <Ellipsis size={14} />
               </IconButton>
             )}
           />

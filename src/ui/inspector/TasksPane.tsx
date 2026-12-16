@@ -100,7 +100,7 @@ export function TasksPane({ threadId }: { readonly threadId: string }) {
         <span className="tasks-summary">{running.length === 0 ? "Nothing running" : `${String(running.length)} running`}</span>
         <div className="pane-toolbar-spacer" />
         {stoppable > 1 && (
-          <Button size="sm" variant="secondary" className="task-stop" icon={<Square size={11} />} onClick={stopAll}>
+          <Button size="sm" variant="secondary" className="task-stop" icon={<Square size={12} />} onClick={stopAll}>
             Stop all
           </Button>
         )}
@@ -113,7 +113,7 @@ export function TasksPane({ threadId }: { readonly threadId: string }) {
             void refreshBackground(threadId, { servers: true }).finally(() => setRefreshing(false))
           }}
         >
-          {refreshing ? <Spinner size={11} /> : <RefreshCw size={12} />}
+          {refreshing ? <Spinner size={12} /> : <RefreshCw size={12} />}
         </IconButton>
       </div>
       <div className="tasks-scroll">
@@ -194,7 +194,7 @@ function TaskLine({ row, busy, stopping, onOpen, onStop }: { readonly row: TaskR
           {row.detail !== undefined && row.status === "running" && <span className="task-detail">{row.detail}</span>}
         </span>
         <span className="task-status" title={STATUS_TEXT[row.status]}>
-          {row.status === "running" ? <Spinner size={12} /> : <StatusIcon status={statusIcon(row.status)} size={13} />}
+          {row.status === "running" ? <Spinner size={12} /> : <StatusIcon status={statusIcon(row.status)} size={14} />}
         </span>
       </button>
       {canStop(row, busy) && <TaskStopButton row={row} stopping={stopping} onStop={onStop} />}
@@ -272,7 +272,7 @@ function TaskDetail({ threadId, row, busy, stopping, onStop, onBack }: { readonl
       </div>
       <div className="tasks-scroll">
         <div className="task-head">
-          <span className="task-status">{row.status === "running" ? <Spinner size={12} /> : <StatusIcon status={statusIcon(row.status)} size={13} />}</span>
+          <span className="task-status">{row.status === "running" ? <Spinner size={12} /> : <StatusIcon status={statusIcon(row.status)} size={14} />}</span>
           <span className="task-head-label">{row.label}</span>
         </div>
         <div className="task-head-meta">
@@ -286,7 +286,7 @@ function TaskDetail({ threadId, row, busy, stopping, onStop, onBack }: { readonl
 }
 
 export function TaskStopButton({ row, stopping, onStop }: { readonly row: TaskRow; readonly stopping: boolean; readonly onStop: () => void }) {
-  return <Button size="sm" variant="secondary" className="task-stop" icon={<Square size={11} />} loading={stopping} onClick={onStop} title={row.entry?.stoppable === true ? "Stop this task" : "Stops the turn this task belongs to"}>
+  return <Button size="sm" variant="secondary" className="task-stop" icon={<Square size={12} />} loading={stopping} onClick={onStop} title={row.entry?.stoppable === true ? "Stop this task" : "Stops the turn this task belongs to"}>
     {stopping ? "Stopping..." : row.entry?.stoppable === true ? "Stop" : "Stop turn"}
   </Button>
 }
