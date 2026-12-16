@@ -5838,3 +5838,79 @@ button.welcome-card:hover > svg {
 .context-group-clear:hover {
   color: var(--text);
 }
+
+/* Code-Mode sandbox audit rows (Phase 4) */
+.codemode-meta-inline,
+.codemode-audit-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
+.codemode-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--sp-2) var(--sp-6);
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.codemode-pill.is-approval {
+  border-color: var(--amber);
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.codemode-pill.is-error {
+  border-color: var(--red);
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.codemode-proposals {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-8);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.codemode-proposals-head {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6);
+  color: var(--amber);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.codemode-proposal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-6);
+  padding: var(--sp-4) var(--sp-6);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  font-size: var(--fs-xs);
+}
+
+.codemode-proposal-target {
+  color: var(--text);
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.codemode-proposal-rationale {
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}

@@ -400,16 +400,98 @@ export function toolTitle(item: ToolItem): string {
   return title
 }
 
+export interface CodeModeAuditProposal {
+  readonly kind: "patch" | "command"
+  readonly path?: string
+  readonly program?: string
+  readonly args?: readonly string[]
+  readonly rationale: string
+  readonly requiresApproval: boolean
+}
+
+export interface CodeModeAudit {
+  readonly ok: boolean
+  readonly rpcCalls: number
+  readonly durationMs: number
+  readonly rssBytes?: number
+  readonly timedOut: boolean
+  readonly truncated: boolean
+  readonly logs: readonly string[]
+  readonly proposals: readonly CodeModeAuditProposal[]
+  readonly result?: unknown
+  readonly errorCode?: string
+  readonly error?: string
+}
+
+export function isCodeModeTool(item: Pick<ToolItem, "name" | "presentation">): boolean {
+  return item.name === "code_mode" || item.presentation.tool === "code_mode"
+}
+
+export function parseCodeModeAudit(output: string | undefined): CodeModeAudit | undefined {
+  if (output === undefined || output.trim().length === 0) return undefined
+  let raw: unknown
+  try {
+    raw = JSON.parse(output)
+  } catch {
+    return undefined
+  }
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined
+  const obj = raw as Record<string, unknown>
+  if (typeof obj.ok !== "boolean" || typeof obj.rpcCalls !== "number" || typeof obj.durationMs !== "number") return undefined
+  const logs = Array.isArray(obj.logs) ? obj.logs.filter((line): line is string => typeof line === "string") : []
+  const proposals: CodeModeAuditProposal[] = []
+  if (Array.isArray(obj.proposals)) {
+    for (const entry of obj.proposals) {
+      if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue
+      const p = entry as Record<string, unknown>
+      if ((p.kind === "patch" || p.kind === "command") && typeof p.rationale === "string") {
+        proposals.push({
+          kind: p.kind,
+          ...(typeof p.path === "string" ? { path: p.path } : {}),
+          ...(typeof p.program === "string" ? { program: p.program } : {}),
+          ...(Array.isArray(p.args) ? { args: p.args.filter((a): a is string => typeof a === "string") } : {}),
+          rationale: p.rationale,
+          requiresApproval: p.requiresApproval !== false,
+        })
+      }
+    }
+  }
+  return {
+    ok: obj.ok,
+    rpcCalls: obj.rpcCalls,
+    durationMs: obj.durationMs,
+    ...(typeof obj.rssBytes === "number" ? { rssBytes: obj.rssBytes } : {}),
+    timedOut: obj.timedOut === true,
+    truncated: obj.truncated === true,
+    logs,
+    proposals,
+    ...("result" in obj ? { result: obj.result } : {}),
+    ...(typeof obj.errorCode === "string" ? { errorCode: obj.errorCode } : {}),
+    ...(typeof obj.error === "string" ? { error: obj.error } : {}),
+  }
+}
+
 /** `asking`: the call waits on an approval, so it reads as the question (what it would do), not as running. */
 export function ToolSummary({ item, children, approved = false, asking = false }: { readonly item: ToolItem; readonly children?: number; readonly approved?: boolean; readonly asking?: boolean }) {
   const diff = editDiff(item, 2_000)
   const counts = toolCounts(item, diff)
   const detail = toolDetail(item)
+  const codeMode = isCodeModeTool(item)
+  const audit = codeMode ? parseCodeModeAudit(item.output) : undefined
   return (
     <>
-      <span className={cx("tool-icon", `kind-${item.presentation.kind}`)}>{KIND_ICON[item.presentation.kind](13)}</span>
+      <span className={cx("tool-icon", `kind-${item.presentation.kind}`)}>{codeMode ? <FileCode size={13} /> : KIND_ICON[item.presentation.kind](13)}</span>
       <span className="tool-title">{asking ? item.presentation.title || item.name : toolTitle(item)}</span>
       {detail !== undefined && <span className="tool-detail">{detail}</span>}
+      {audit !== undefined && (
+        <span className="codemode-meta-inline">
+          <span className="codemode-pill">{String(audit.rpcCalls)}/64 RPC</span>
+          <span className="codemode-pill">{String(audit.durationMs)}ms</span>
+          {audit.proposals.length > 0 && (
+            <span className="codemode-pill is-approval">{plural(audit.proposals.length, "proposal")} awaiting approval</span>
+          )}
+        </span>
+      )}
       {counts !== undefined && (counts.additions > 0 || counts.deletions > 0) && (
         <span className="tool-counts">
           <span className="add">+{counts.additions}</span> <span className="del">-{counts.deletions}</span>
@@ -481,7 +563,58 @@ function Output({ text, label }: { readonly text: string; readonly label?: strin
 function ToolBody({ item, childItems, workspace }: { readonly item: ToolItem; readonly childItems?: readonly ToolItem[]; readonly workspace?: string }) {
   const p = item.presentation
   const diff = editDiff(item, 2_000)
+  const codeMode = isCodeModeTool(item)
+  const audit = codeMode ? parseCodeModeAudit(item.output) : undefined
   const parts: ReactNode[] = []
+  if (codeMode) {
+    if (p.content !== undefined && p.content.length > 0) {
+      parts.push(<Output key="cm-script" text={p.content} label="Code-Mode TypeScript" />)
+    }
+    if (audit !== undefined) {
+      parts.push(
+        <div key="cm-meta" className="codemode-audit-bar">
+          <span className="codemode-pill">{String(audit.rpcCalls)} / 64 RPC calls</span>
+          <span className="codemode-pill">{String(audit.durationMs)}ms</span>
+          {audit.rssBytes !== undefined && (
+            <span className="codemode-pill">{String(Math.max(1, Math.round(audit.rssBytes / (1024 * 1024))))} MB RSS</span>
+          )}
+          {audit.timedOut && <span className="codemode-pill is-error">Timed out</span>}
+          {audit.truncated && <span className="codemode-pill is-approval">Payload capped</span>}
+        </div>,
+      )
+      if (audit.proposals.length > 0) {
+        parts.push(
+          <div key="cm-proposals" className="codemode-proposals">
+            <div className="codemode-proposals-head">
+              <ShieldAlert size={12} aria-hidden="true" />
+              <span>Queued mutations ({String(audit.proposals.length)}) — routed to approval</span>
+            </div>
+            {audit.proposals.map((prop, idx) => (
+              <div key={idx} className="codemode-proposal">
+                <span className="codemode-pill is-approval">{prop.kind === "patch" ? "Patch" : "Command"} · Awaiting approval</span>
+                <span className="codemode-proposal-target">
+                  {prop.kind === "patch"
+                    ? visibleText(prop.path ?? "")
+                    : visibleText([prop.program ?? "", ...(prop.args ?? [])].join(" ").trim())}
+                </span>
+                <span className="codemode-proposal-rationale">{visibleText(prop.rationale)}</span>
+              </div>
+            ))}
+          </div>,
+        )
+      }
+      if (audit.logs.length > 0) {
+        parts.push(<Output key="cm-logs" text={audit.logs.join("\n")} label="Console logs" />)
+      }
+      if (audit.error !== undefined && audit.error.length > 0) {
+        parts.push(<div key="cm-err" className="tool-error" role="alert">{audit.error}</div>)
+      }
+      if (audit.result !== undefined && audit.result !== null) {
+        const formatted = typeof audit.result === "string" ? audit.result : JSON.stringify(audit.result, null, 2)
+        parts.push(<Output key="cm-res" text={formatted} label="Return value" />)
+      }
+    }
+  }
   if (p.kind === "shell" && p.command !== undefined) {
     parts.push(
       <pre key="cmd" className="tool-command">
@@ -511,7 +644,7 @@ function ToolBody({ item, childItems, workspace }: { readonly item: ToolItem; re
     )
   const failure = failureLine(item)
   if (failure !== undefined) parts.push(<div key="error" className="tool-error" role="alert">{failure}</div>)
-  if (item.output !== undefined && item.output.length > 0 && diff === undefined && p.kind !== "plan") parts.push(<Output key="out" text={item.output} {...(p.kind === "read" ? { label: "Content" } : {})} />)
+  if (audit === undefined && item.output !== undefined && item.output.length > 0 && diff === undefined && p.kind !== "plan") parts.push(<Output key="out" text={item.output} {...(p.kind === "read" ? { label: "Content" } : {})} />)
   const paths = p.path !== undefined ? [p.path] : (p.paths ?? [])
   if (workspace !== undefined && paths.length > 0 && (p.kind === "read" || p.kind === "write" || p.kind === "edit" || p.kind === "patch"))
     parts.push(

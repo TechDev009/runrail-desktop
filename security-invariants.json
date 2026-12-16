@@ -43,5 +43,10 @@
     "id": "testing-config-hash-approval",
     "file": "test/testing-mode.test.ts",
     "test": "editing .runrail/testing.json invalidates prior approval and scrubs test env"
+  },
+  {
+    "id": "codemode-sandbox-isolation",
+    "file": "test/codemode-sandbox.test.ts",
+    "test": "code-mode worker blocks raw fs, net, env access and enforces timeout and approval routing"
   }
 ]
