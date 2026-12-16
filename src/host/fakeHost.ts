@@ -2824,6 +2824,19 @@ export function createFakeHost(scenario: PreviewScenario = {}): Host {
     previewScreenshot: async () => {
       throw new HostError("PREVIEW_UNSUPPORTED", "screenshots need the desktop app", 501)
     },
+    fcgStatus: async () => ({ available: false, installHint: "brew install TechDev009/tap/fcg" }),
+    fcgFind: async () => {
+      throw new HostError("FCG_UNAVAILABLE", "fcg code navigation needs the desktop app", 501)
+    },
+    fcgOutline: async () => {
+      throw new HostError("FCG_UNAVAILABLE", "fcg symbol outline needs the desktop app", 501)
+    },
+    fcgImpact: async () => {
+      throw new HostError("FCG_UNAVAILABLE", "fcg impact analysis needs the desktop app", 501)
+    },
+    fcgSlice: async () => {
+      throw new HostError("FCG_UNAVAILABLE", "fcg slicing needs the desktop app", 501)
+    },
     openUrl: async (url) => {
       if (!/^https:\/\//i.test(url)) throw new HostError("LINK_REFUSED", "Only https links open in your browser.")
       window.open(url, "_blank", "noopener,noreferrer")

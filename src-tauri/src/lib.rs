@@ -22,6 +22,7 @@ mod automation;
 mod connections;
 mod engine;
 mod error;
+mod fcg;
 mod http;
 mod instructions;
 mod login;
@@ -1734,6 +1735,122 @@ async fn update_install(app: tauri::AppHandle) -> BridgeResult<()> {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+
+#[tauri::command]
+async fn fcg_status(
+    state: tauri::State<'_, Arc<fcg::FcgPool>>,
+    root: String,
+) -> BridgeResult<fcg::FcgStatusResponse> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || pool.status(&root))
+        .await
+        .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg status task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_find(
+    state: tauri::State<'_, Arc<fcg::FcgPool>>,
+    root: String,
+    query: String,
+    kind: Option<String>,
+    path_prefix: Option<String>,
+    max_tokens: Option<u32>,
+) -> BridgeResult<serde_json::Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut args = serde_json::json!({ "query": query, "json": true });
+        if let Some(k) = kind {
+            args["kind"] = serde_json::Value::String(k);
+        }
+        if let Some(p) = path_prefix {
+            args["pathPrefix"] = serde_json::Value::String(p);
+        }
+        if let Some(m) = max_tokens {
+            args["maxTokens"] = serde_json::Value::from(m.min(4000));
+        }
+        pool.call_tool(&root, "fcg_find", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg find task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_outline(
+    state: tauri::State<'_, Arc<fcg::FcgPool>>,
+    root: String,
+    paths: Vec<String>,
+    depth: Option<u8>,
+    max_tokens: Option<u32>,
+) -> BridgeResult<serde_json::Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut args = serde_json::json!({ "paths": paths, "json": true });
+        if let Some(d) = depth {
+            args["depth"] = serde_json::Value::from(d.clamp(1, 2));
+        }
+        if let Some(m) = max_tokens {
+            args["maxTokens"] = serde_json::Value::from(m.min(4000));
+        }
+        pool.call_tool(&root, "fcg_outline", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg outline task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_impact(
+    state: tauri::State<'_, Arc<fcg::FcgPool>>,
+    root: String,
+    target: String,
+    direction: Option<String>,
+    hops: Option<u8>,
+    include_tests: Option<bool>,
+    max_tokens: Option<u32>,
+) -> BridgeResult<serde_json::Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut args = serde_json::json!({ "target": target, "json": true });
+        if let Some(d) = direction {
+            args["direction"] = serde_json::Value::String(d);
+        }
+        if let Some(h) = hops {
+            args["hops"] = serde_json::Value::from(h.clamp(1, 4));
+        }
+        if let Some(t) = include_tests {
+            args["includeTests"] = serde_json::Value::Bool(t);
+        }
+        if let Some(m) = max_tokens {
+            args["maxTokens"] = serde_json::Value::from(m.min(4000));
+        }
+        pool.call_tool(&root, "fcg_impact", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg impact task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_slice(
+    state: tauri::State<'_, Arc<fcg::FcgPool>>,
+    root: String,
+    spans: Vec<String>,
+    context_lines: Option<u8>,
+    max_tokens: Option<u32>,
+) -> BridgeResult<serde_json::Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut args = serde_json::json!({ "spans": spans, "json": true });
+        if let Some(c) = context_lines {
+            args["contextLines"] = serde_json::Value::from(c.min(10));
+        }
+        if let Some(m) = max_tokens {
+            args["maxTokens"] = serde_json::Value::from(m.min(4000));
+        }
+        pool.call_tool(&root, "fcg_slice", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg slice task failed"))?
+}
+
 pub fn run() {
     #[cfg(all(target_os = "macos", debug_assertions))]
     responsibility::claim();
@@ -1803,6 +1920,7 @@ pub fn run() {
                 preview_gtk::install(&window);
             }
             app.manage(preview::Previews::default());
+            app.manage(Arc::new(fcg::FcgPool::default()));
             app.manage(custom_screen::CustomScreen::default());
             let resolver = app.handle().clone();
             let assets: phone::Assets = Arc::new(move |path| resolver.asset_resolver().get(path.to_string()).map(|asset| (asset.bytes, asset.mime_type)));
@@ -2015,6 +2133,11 @@ pub fn run() {
             preview_eval,
             preview_screenshot,
             preview_zoom,
+            fcg_status,
+            fcg_find,
+            fcg_outline,
+            fcg_impact,
+            fcg_slice,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Runrail desktop app");
@@ -2041,6 +2164,9 @@ pub fn run() {
             }
         }
         if matches!(event, RunEvent::Exit) {
+            if let Some(fcg_pool) = handle.try_state::<Arc<fcg::FcgPool>>() {
+                fcg_pool.shutdown_all();
+            }
             if let Some(phone) = handle.try_state::<Arc<phone::Phone>>() {
                 phone.shutdown();
             }

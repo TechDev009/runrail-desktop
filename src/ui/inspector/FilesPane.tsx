@@ -1,10 +1,12 @@
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { AtSign, ChevronDown, ChevronRight, File, FileText, Folder, FolderOpen, Pencil, RefreshCw, Search, SquareArrowOutUpRight, TriangleAlert, X } from "lucide-react"
+import { AtSign, ChevronDown, ChevronRight, File, FileText, Folder, FolderOpen, GitFork, ListTree, Pencil, RefreshCw, Search, SquareArrowOutUpRight, TriangleAlert, X } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react"
 import { confirmAction, EDITOR_LABELS, focusComposer, openInEditor, reveal, useEditors, workspaceOf } from "../../app/actions"
 import { useFiles } from "../../app/catalog"
 import { fileMenuItems, openFileMenu } from "../../app/fileMenu"
-import { usePreviewRequest, type PreviewRequest } from "../../app/filePreview"
+import { previewWorkspaceFile, usePreviewRequest, type PreviewRequest } from "../../app/filePreview"
+import { fcgGoToDefinition } from "../../app/fcg"
+import { FileFcgDrawer, type FcgDrawerTab } from "./FcgWidgets"
 import { folderRpc, refreshFolderGit, showFolder, useFolderGit, useShownFolder } from "../../app/folderGit"
 import { shownKind } from "../../app/panels"
 import { useWords } from "../../app/platformWords"
@@ -402,6 +404,7 @@ function FilePreview({ threadId, folder, path, preview, onBack }: { readonly thr
   const [state, setState] = useState<Loaded>({ loading: true })
   const [view, setView] = useState<"changes" | "file">(preview?.view ?? "file")
   const [editing, setEditing] = useState(() => preview?.view !== "changes" && unsaved.has(unsavedKey(threadId, path, folder)))
+  const [fcgTab, setFcgTab] = useState<FcgDrawerTab | undefined>(undefined)
   const writable = useApp((app) => hasCapability(app.runtime[threadId]?.contract, "workspace.write"))
   const words = useWords()
   const { editor } = useEditors()
@@ -433,6 +436,16 @@ function FilePreview({ threadId, folder, path, preview, onBack }: { readonly thr
         {line !== undefined && view === "file" && !editing && <span className="file-preview-line">Line {line}</span>}
         {state.bytes !== undefined && <span className="muted">{bytes(state.bytes)}</span>}
         <div className="pane-toolbar-spacer" />
+        {workspace !== undefined && (
+          <>
+            <IconButton label="Symbol outline (fcg)" size="sm" onClick={() => setFcgTab((t) => (t === "outline" ? undefined : "outline"))}>
+              <ListTree size={12} />
+            </IconButton>
+            <IconButton label="Callers & impact (fcg)" size="sm" onClick={() => setFcgTab((t) => (t === "callers" ? undefined : "callers"))}>
+              <GitFork size={12} />
+            </IconButton>
+          </>
+        )}
         {editable && !editing && (
           <IconButton label="Edit file" size="sm" onClick={() => { setView("file"); setEditing(true) }}>
             <Pencil size={12} />
@@ -450,12 +463,23 @@ function FilePreview({ threadId, folder, path, preview, onBack }: { readonly thr
         </IconButton>
       </div>
       {preview?.view === "changes" && !editing && <div className="pane-toolbar"><Segmented label="File view" value={view} onChange={setView} options={[{ value: "changes", label: "Changes" }, { value: "file", label: "File" }]} /></div>}
+      {fcgTab !== undefined && workspace !== undefined && (
+        <FileFcgDrawer
+          root={workspace}
+          path={path}
+          tab={fcgTab}
+          onTab={setFcgTab}
+          onClose={() => setFcgTab(undefined)}
+          onJump={(targetPath, targetLine) => previewWorkspaceFile(workspace, targetPath, { threadId, line: targetLine, ...(folder === undefined ? {} : { folder }) })}
+        />
+      )}
       {view === "changes" && !editing ? (
         <FileChanges threadId={threadId} path={path} {...(preview?.change === undefined ? {} : { change: preview.change })} />
       ) : editing && editable ? (
         <FileEditor
           threadId={threadId}
           {...(folder === undefined ? {} : { folder })}
+          {...(workspace === undefined ? {} : { workspace })}
           path={path}
           content={state.content ?? ""}
           hash={state.hash ?? ""}
@@ -535,7 +559,7 @@ function useLineBand(body: RefObject<HTMLDivElement | null>, line: number | unde
  * theirs by overwriting it on purpose. Edits not saved stay in memory while the pane shows
  * another file, and come back with this one.
  */
-function FileEditor({ threadId, folder, path, content, hash, onSaved, onDone }: { readonly threadId: string; readonly folder?: string; readonly path: string; readonly content: string; readonly hash: string; readonly onSaved: (content: string, hash: string) => void; readonly onDone: () => void }) {
+function FileEditor({ threadId, folder, workspace, path, content, hash, onSaved, onDone }: { readonly threadId: string; readonly folder?: string; readonly workspace?: string; readonly path: string; readonly content: string; readonly hash: string; readonly onSaved: (content: string, hash: string) => void; readonly onDone: () => void }) {
   const key = unsavedKey(threadId, path, folder)
   const host = useRef<HTMLDivElement>(null)
   const editor = useRef<CodeEditor | undefined>(undefined)
@@ -582,7 +606,28 @@ function FileEditor({ threadId, folder, path, content, hash, onSaved, onDone }: 
     let live = true
     void import("./codeEditor").then(({ createCodeEditor }) => {
       if (!live || host.current === null) return
-      editor.current = createCodeEditor({ parent: host.current, text: draft.current?.text ?? content, path, onChange: note, onSave: () => void save.current() })
+      editor.current = createCodeEditor({
+        parent: host.current,
+        text: draft.current?.text ?? content,
+        path,
+        onChange: note,
+        onSave: () => void save.current(),
+        onNavigateSymbol: workspace === undefined ? undefined : (symbol) => {
+          void fcgGoToDefinition(workspace, symbol, path).then((hit) => {
+            if (hit === null) {
+              toast("info", `No definition found for ${symbol}.`)
+              return
+            }
+            if (hit.path === path) {
+              editor.current?.scrollToLine(hit.line)
+              return
+            }
+            previewWorkspaceFile(workspace, hit.path, { threadId, line: hit.line, ...(folder === undefined ? {} : { folder }) })
+          }).catch(() => {
+            toast("info", "fcg is not installed — run `brew install TechDev009/tap/fcg` for Go-to-Definition.")
+          })
+        },
+      })
       editor.current.focus()
     })
     return () => {

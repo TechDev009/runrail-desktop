@@ -150,6 +150,11 @@
     "allow-preview-script",
     "allow-preview-eval",
     "allow-preview-screenshot",
-    "allow-preview-zoom"
+    "allow-preview-zoom",
+    "allow-fcg-status",
+    "allow-fcg-find",
+    "allow-fcg-outline",
+    "allow-fcg-impact",
+    "allow-fcg-slice"
   ]
 }

@@ -25,6 +25,7 @@ import { mergeDiff, PARTIAL_LIMIT } from "../../app/diffRefresh"
 import { refreshGit, send, steer, threadRpc } from "../../app/engines"
 import { openFileMenu } from "../../app/fileMenu"
 import { previewWorkspaceFile } from "../../app/filePreview"
+import { ReviewImpactBadge } from "./FcgWidgets"
 import { folderKey, folderRpc, NOT_A_REPOSITORY, patchFolderGit, refreshFolderGit, showFolder, useFolderGit, useShownFolder, type FolderGitView } from "../../app/folderGit"
 import { useReviewScopeRequest } from "../../app/panels"
 import type { WorktreeBase } from "../../app/persist"
@@ -407,6 +408,15 @@ function ReviewChanges({ threadId, folder }: { readonly threadId: string; readon
             </span>
           </button>
           <div className="review-file-actions">
+            {workspace !== undefined && (
+              <ReviewImpactBadge
+                root={workspace}
+                path={file.path}
+                sensitive={file.sensitive}
+                deleted={change.letter === "D"}
+                onJump={(targetPath, targetLine) => previewWorkspaceFile(workspace, targetPath, { ...at, line: targetLine })}
+              />
+            )}
             {workspace !== undefined && change.letter !== "D" && (
               <IconButton label="Open file" size="sm" onClick={() => previewWorkspaceFile(workspace, file.path, at)}>
                 <FileText size={12} />

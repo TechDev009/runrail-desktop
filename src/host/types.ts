@@ -452,6 +452,11 @@ export interface ModelProgress {
 export interface Host {
   readonly kind: "tauri" | "preview"
   info(): Promise<HostInfo>
+  fcgStatus?(root: string): Promise<FcgStatus>
+  fcgFind?(input: { root: string; query: string; kind?: "all" | "symbol" | "file" | "text"; pathPrefix?: string; maxTokens?: number }): Promise<FcgFindResult>
+  fcgOutline?(input: { root: string; paths: readonly string[]; depth?: 1 | 2; maxTokens?: number }): Promise<FcgOutlineResult>
+  fcgImpact?(input: { root: string; target: string; direction?: "callers" | "callees" | "both"; hops?: number; includeTests?: boolean; maxTokens?: number }): Promise<FcgImpactResult>
+  fcgSlice?(input: { root: string; spans: readonly string[]; contextLines?: number; maxTokens?: number }): Promise<FcgSliceResult>
   /** Tells the host the window is ready; it keeps the first answer per launch. */
   startupReady(): Promise<StartupTiming | null>
   engineStart(input: EngineStartInput): Promise<EngineInfo>
@@ -861,4 +866,80 @@ export interface GithubRelayEvent {
   readonly attempt?: number
   readonly conclusion?: string
   readonly occurredAt: string
+}
+
+
+export interface FcgStatus {
+  readonly available: boolean
+  readonly version?: string
+  readonly installHint?: string
+  readonly freshness?: {
+    readonly state?: string
+    readonly syncing?: boolean
+    readonly initial_indexing?: boolean
+  }
+  readonly status?: {
+    readonly indexed_files?: number
+    readonly is_git_repo?: boolean
+  }
+}
+
+export interface FcgFindHit {
+  readonly kind?: string
+  readonly path?: string
+  readonly file_path?: string
+  readonly line?: number
+  readonly line_start?: number
+  readonly line_end?: number
+  readonly score?: number
+  readonly signature?: string
+  readonly symbol?: string
+  readonly snippet?: string
+}
+
+export interface FcgFindResult {
+  readonly query: string
+  readonly total: number
+  readonly omitted: number
+  readonly truncated: boolean
+  readonly hits: readonly FcgFindHit[]
+}
+
+export interface FcgOutlineEntry {
+  readonly kind: string
+  readonly path: string
+  readonly line_start: number
+  readonly line_end: number
+  readonly signature: string
+}
+
+export interface FcgOutlineResult {
+  readonly entries: readonly FcgOutlineEntry[]
+}
+
+export interface FcgImpactHit {
+  readonly edge_kind: string
+  readonly file_path: string
+  readonly hop: number
+  readonly is_test: boolean
+  readonly line_start: number
+  readonly line_end: number
+  readonly score: number
+  readonly signature?: string
+  readonly symbol?: string
+}
+
+export interface FcgImpactResult {
+  readonly hits: readonly FcgImpactHit[]
+  readonly hidden_tests?: number
+}
+
+export interface FcgSliceResult {
+  readonly slices?: readonly {
+    readonly path?: string
+    readonly line_start?: number
+    readonly line_end?: number
+    readonly content?: string
+  }[]
+  readonly text?: string
 }
