@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fcg-find"
+description = "Enables the fcg_find command without any pre-configured scope."
+commands.allow = ["fcg_find"]
+
+[[permission]]
+identifier = "deny-fcg-find"
+description = "Denies the fcg_find command without any pre-configured scope."
+commands.deny = ["fcg_find"]

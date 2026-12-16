@@ -5914,3 +5914,44 @@ button.welcome-card:hover > svg {
   color: var(--text-3);
   overflow-wrap: anywhere;
 }
+
+
+.context-group-bar.is-empty {
+  padding: var(--sp-4) var(--sp-10);
+}
+
+.context-group-empty-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  padding: var(--sp-2) var(--sp-6);
+  border-radius: var(--radius-sm);
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.context-group-empty-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.context-buffer-chip.is-auto {
+  border-style: dashed;
+  border-color: var(--accent-line);
+  background: var(--surface);
+}
+
+.context-buffer-pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-2);
+  border-radius: var(--radius-xs);
+  color: var(--text-3);
+}
+
+.context-buffer-pin:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}

@@ -345,31 +345,31 @@ function run(id: ShortcutId): void {
       goTo("threads")
       return
     case "go-reviews":
-      goTo("reviews")
+      set({ view: { kind: "reviews" } })
       return
     case "go-agents":
-      goTo("agents")
+      set({ view: { kind: "agents" } })
       return
     case "go-workflows":
-      goTo("workflows")
+      set({ view: { kind: "workflows" } })
       return
     case "go-evals":
-      goTo("evals")
+      set({ view: { kind: "evals" } })
       return
     case "go-memory":
-      goTo("memory")
+      set({ view: { kind: "memory" } })
       return
     case "go-today":
-      goTo("today")
+      set({ view: { kind: "today" } })
       return
     case "go-machines":
-      goTo("machines")
+      set({ view: { kind: "machines" } })
       return
     case "go-usage":
-      goTo("usage")
+      set({ view: { kind: "usage" } })
       return
     case "go-integrations":
-      goTo("integrations")
+      set({ view: { kind: "integrations" } })
       return
     case "go-office":
       goTo("office")

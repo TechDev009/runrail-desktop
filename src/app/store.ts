@@ -1,3 +1,4 @@
+import type { ContextBuffer } from "./contextBuffers"
 import { splitPastes, type PastedBlock } from "./paste"
 import { create } from "zustand"
 import type { PermissionRule } from "../host/types"
@@ -47,6 +48,7 @@ export interface Attachment {
 }
 
 export interface QueuedPrompt {
+  readonly context?: readonly ContextBuffer[]
   readonly id: string
   readonly text: string
   readonly attachments: readonly Attachment[]

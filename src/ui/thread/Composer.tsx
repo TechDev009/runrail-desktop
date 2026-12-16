@@ -5,7 +5,7 @@ import { confirmAction, connectModel, openDialog, startNewThread, workspaceOf } 
 import { archiveWithUndo } from "../../app/archive"
 import { computerPlace, useComputerActivity } from "../../app/computerAgent"
 import { clearPageComments, elementLabel, pageCommentsBlock, removePageComment, usePageComments, type PageComment } from "../../app/pageComments"
-import { formatContextGroupForPrompt } from "../../app/contextBuffers"
+import { getThreadBuffers } from "../../app/contextBuffers"
 import { ContextGroupBar } from "./ContextGroupBar"
 import { useCatalog, useFiles } from "../../app/catalog"
 import { commandName, runSetupOn, runWorkflowNow, useRunnables } from "../../app/composerRuns"
@@ -864,10 +864,9 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
     setTokens([])
     clearPageComments(threadId)
     bytes.current.clear()
-    const contextBlock = formatContextGroupForPrompt(threadId)
-    const outgoingMessage = contextBlock.length > 0 ? `${contextBlock}\n\n${message}` : message
-    if (intent === "steer" && running && canSteer) await steer(threadId, { text: outgoingMessage, attachments: outgoing, skills, trackUsage: true })
-    else send(threadId, { text: outgoingMessage, attachments: outgoing, skills, trackUsage: true })
+    const input = { text: message, context: getThreadBuffers(threadId), attachments: outgoing, skills, trackUsage: true as const }
+    if (intent === "steer" && running && canSteer) await steer(threadId, input)
+    else send(threadId, input)
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {

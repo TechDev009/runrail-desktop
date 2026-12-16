@@ -65,7 +65,12 @@ writeFileSync(
     `  registerClaudeAgentSdkLoader(agentSdkLoader(${JSON.stringify(pin)}, directory))`,
     `  registerClaudeAgentSdkInstaller(agentSdkInstaller(${JSON.stringify(pin)}, directory))`,
     "}",
-    "await runCliMain()",
+    // The compiled runner re-enters this executable with its isolated Bun flags and worker path.
+    'if (process.argv.at(-2) === "--smol" && /[\\\\/]worker\\.ts$/.test(process.argv.at(-1) ?? "")) {',
+    `  await import(${JSON.stringify(join(runrail, "src/codemode/worker.ts"))})`,
+    "} else {",
+    "  await runCliMain()",
+    "}",
     "",
   ].join("\n"),
 )

@@ -67,6 +67,7 @@ pub fn resolve_fcg_binary() -> Option<PathBuf> {
             PathBuf::from("/usr/local/bin/fcg"),
         ];
         if let Ok(home) = std::env::var("HOME") {
+            standard.push(PathBuf::from(&home).join(".local/bin/fcg"));
             standard.push(PathBuf::from(home).join(".cargo/bin/fcg"));
         }
         for candidate in standard {
@@ -349,6 +350,7 @@ struct PoolInner {
     workers: HashMap<PathBuf, Arc<Mutex<FcgWorker>>>,
     max_workers: usize,
     idle_ttl: Duration,
+    reaping: bool,
 }
 
 impl PoolInner {
@@ -356,6 +358,9 @@ impl PoolInner {
         let now = Instant::now();
         let ttl = self.idle_ttl;
         self.workers.retain(|_, worker_arc| {
+            if Arc::strong_count(worker_arc) > 1 {
+                return true;
+            }
             let Ok(mut guard) = worker_arc.try_lock() else {
                 return true; // currently executing a request
             };
@@ -368,6 +373,7 @@ impl PoolInner {
             let oldest_key = self
                 .workers
                 .iter()
+                .filter(|(_, v)| Arc::strong_count(v) == 1)
                 .filter_map(|(k, v)| v.try_lock().ok().map(|g| (k.clone(), g.last_used)))
                 .min_by_key(|(_, ts)| *ts)
                 .map(|(k, _)| k);
@@ -381,7 +387,7 @@ impl PoolInner {
 
 /// Supervised LRU pool of independent `fcg mcp` workers, one per canonical worktree root.
 pub struct FcgPool {
-    inner: Mutex<PoolInner>,
+    inner: Arc<Mutex<PoolInner>>,
 }
 
 impl Default for FcgPool {
@@ -393,11 +399,12 @@ impl Default for FcgPool {
 impl FcgPool {
     pub fn new(max_workers: usize, idle_ttl: Duration) -> Self {
         Self {
-            inner: Mutex::new(PoolInner {
+            inner: Arc::new(Mutex::new(PoolInner {
                 workers: HashMap::new(),
                 max_workers: max_workers.max(1),
-                idle_ttl,
-            }),
+                idle_ttl: idle_ttl.max(Duration::from_millis(10)),
+                reaping: false,
+            })),
         }
     }
 
@@ -418,6 +425,7 @@ impl FcgPool {
                 "workspace root is not a directory",
             ));
         }
+        crate::approvals::check(&canonical)?;
         Ok(canonical)
     }
 
@@ -428,18 +436,35 @@ impl FcgPool {
             .map_err(|_| BridgeError::new("FCG_LOCK_POISONED", "fcg pool unavailable"))?;
         inner.reap_idle();
 
-        if let Some(existing) = inner.workers.get(canonical_root).cloned() {
-            let alive = existing
-                .lock()
-                .map(|mut w| w.is_alive())
-                .unwrap_or(false);
-            if alive {
-                return Ok(existing);
-            }
-            inner.workers.remove(canonical_root);
+        if let Some(existing) = inner.workers.get(canonical_root) {
+            return Ok(Arc::clone(existing));
         }
 
         inner.evict_lru_if_full();
+        if inner.workers.len() >= inner.max_workers {
+            return Err(BridgeError::new("FCG_BUSY", "All graph workers are in use"));
+        }
+        if !inner.reaping {
+            let pool = Arc::downgrade(&self.inner);
+            let mut delay = inner.idle_ttl;
+            std::thread::Builder::new().name("fcg-idle".into()).spawn(move || loop {
+                std::thread::sleep(delay);
+                let Some(pool) = pool.upgrade() else { break };
+                let Ok(mut state) = pool.lock() else { break };
+                state.reap_idle();
+                if state.workers.is_empty() {
+                    state.reaping = false;
+                    break;
+                }
+                delay = state.workers.values()
+                    .filter_map(|w| w.try_lock().ok())
+                    .map(|w| state.idle_ttl.saturating_sub(w.last_used.elapsed()))
+                    .filter(|d| !d.is_zero())
+                    .min()
+                    .unwrap_or(state.idle_ttl);
+            }).map_err(|_| BridgeError::new("FCG_SPAWN_FAILED", "Cannot schedule graph cleanup"))?;
+            inner.reaping = true;
+        }
         let worker = Arc::new(Mutex::new(FcgWorker::spawn(bin, canonical_root)?));
         inner
             .workers
@@ -562,6 +587,24 @@ mod tests {
         let second = read_bounded_line(&mut reader, 1024).unwrap();
         assert_eq!(first, "{\"ok\":true}");
         assert_eq!(second, "{\"next\":1}");
+    }
+
+    #[test]
+    fn worker_limit_and_idle_cleanup_with_installed_fcg() {
+        let Some(bin) = resolve_fcg_binary() else { return };
+        let dir = std::env::temp_dir().join(format!("runrail-graph-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pool = FcgPool::new(1, Duration::from_millis(100));
+        let worker = pool.get_or_spawn(&dir, &bin).unwrap();
+        assert!(worker.lock().unwrap().call_tool("fcg_status", json!({"json":true})).is_ok());
+        assert_eq!(pool.get_or_spawn(&dir.join("other"), &bin).err().unwrap().code, "FCG_BUSY");
+        drop(worker);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !pool.inner.lock().unwrap().workers.is_empty() {
+            assert!(Instant::now() < deadline, "idle worker was not stopped");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = std::fs::remove_dir(&dir);
     }
 
     #[test]

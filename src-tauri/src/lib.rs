@@ -1864,8 +1864,7 @@ async fn fcg_affected(
         let Some(bin) = fcg::resolve_fcg_binary() else {
             return Err(BridgeError::new("FCG_NOT_INSTALLED", "fcg is not installed on PATH"));
         };
-        let canonical = std::fs::canonicalize(root.trim())
-            .map_err(|_| BridgeError::new("FCG_INVALID_ROOT", "workspace root does not exist"))?;
+        let canonical = resolve_workspace(&root)?;
         test_runner::run_fcg_affected(&bin, &canonical, &targets.unwrap_or_default(), max_hops, max_tokens)
     })
     .await
@@ -1873,8 +1872,57 @@ async fn fcg_affected(
 }
 
 #[tauri::command]
+async fn context_path_ignored(root: String, path: String) -> BridgeResult<bool> {
+    blocking(move || {
+        let workspace = resolve_workspace(&root)?;
+        if path.is_empty() || !Path::new(&path).components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+            return Err(BridgeError::new("CONTEXT_PATH", "Expected a workspace-relative file"));
+        }
+        check_context_ignore(&workspace, &path)
+    }).await
+}
+
+fn check_context_ignore(workspace: &Path, path: &str) -> BridgeResult<bool> {
+    // The UI's workspace badge deliberately skips some parent directories on macOS.
+    // Only skip Git when every ancestor is known to have no repository marker.
+    let mut repository = false;
+    for dir in workspace.ancestors() {
+        if dir.join(".git").try_exists().map_err(|_| {
+            BridgeError::new("CONTEXT_IGNORE", "Cannot verify repository boundary")
+        })? {
+            repository = true;
+            break;
+        }
+    }
+    if !repository {
+        return Ok(false);
+    }
+    let mut git = std::process::Command::new("git");
+    git.env_clear();
+    for key in test_runner::TEST_SAFE_ENV_ALLOWLIST {
+        if let Some(value) = std::env::var_os(key) {
+            git.env(key, value);
+        }
+    }
+    let status = git.current_dir(workspace)
+        .args(["-c", "core.fsmonitor=false", "check-ignore", "-q", "--", path])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    match status.ok().and_then(|s| s.code()) {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(BridgeError::new("CONTEXT_IGNORE", "Cannot verify Git ignore rules")),
+    }
+}
+
+#[tauri::command]
 async fn testing_read_config(root: String) -> BridgeResult<test_runner::TestingConfigResponse> {
-    tauri::async_runtime::spawn_blocking(move || test_runner::read_testing_config(&root))
+    tauri::async_runtime::spawn_blocking(move || {
+        let workspace = resolve_workspace(&root)?;
+        test_runner::read_testing_config(&workspace.to_string_lossy())
+    })
         .await
         .map_err(|_| BridgeError::new("TESTING_TASK_FAILED", "testing config task failed"))?
 }
@@ -1887,7 +1935,8 @@ async fn testing_run(
     timeout_secs: Option<u64>,
 ) -> BridgeResult<test_runner::TestingRunResponse> {
     tauri::async_runtime::spawn_blocking(move || {
-        test_runner::run_approved_profile(&root, &profile, &approved_hash, timeout_secs)
+        let workspace = resolve_workspace(&root)?;
+        test_runner::run_approved_profile(&workspace.to_string_lossy(), &profile, &approved_hash, timeout_secs)
     })
     .await
     .map_err(|_| BridgeError::new("TESTING_TASK_FAILED", "testing run task failed"))?
@@ -2181,6 +2230,7 @@ pub fn run() {
             fcg_impact,
             fcg_slice,
             fcg_affected,
+            context_path_ignored,
             testing_read_config,
             testing_run,
         ])
@@ -2265,6 +2315,21 @@ fn remember_window(window: &tauri::Window) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn context_ignore_checks_parent_repository_and_fails_closed() {
+        let root = std::env::temp_dir().join(format!("rr-ignore-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let child = root.join("nested");
+        std::fs::create_dir(&child).unwrap();
+        assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(&root).status().unwrap().success());
+        std::fs::write(root.join(".gitignore"), "/nested/private.txt\n").unwrap();
+        assert!(check_context_ignore(&child, "private.txt").unwrap());
+        assert!(!check_context_ignore(&child, "public.ts").unwrap());
+        std::fs::write(child.join(".git"), "invalid").unwrap();
+        assert!(check_context_ignore(&child, "private.txt").is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn a_memory_provider_that_runs_or_sends_is_named_for_confirmation() {

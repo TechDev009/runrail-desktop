@@ -1,7 +1,8 @@
-import { FileDiff, FolderTree, Globe, ListChecks, Plus, Smartphone, SquareTerminal, TabletSmartphone, X } from "lucide-react"
+import { FileDiff, FolderTree, Globe, Layers, ListChecks, Plus, Smartphone, SquareTerminal, TabletSmartphone, X } from "lucide-react"
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { refreshBackground, useBackground } from "../../app/background"
+import { useContextBuffers } from "../../app/contextBuffers"
 import {
   activeTab,
   canAdd,
@@ -23,6 +24,7 @@ import { shortcut } from "../../lib/format"
 import { cx, IconButton, Kbd, Menu, Resizer, Spinner, type MenuEntry } from "../common"
 import { useGit, useThread } from "../hooks"
 import { BrowserView } from "./BrowserView"
+import { BuffersPane } from "./BuffersPane"
 import { FilesPane } from "./FilesPane"
 import { ReviewPane } from "./ReviewPane"
 import { SimulatorPane } from "./SimulatorPane"
@@ -41,6 +43,7 @@ const TerminalView = lazy(() => import("./TerminalPane").then((module) => ({ def
 const KINDS: Readonly<Record<PanelKind, { readonly label: string; readonly icon: (size: number) => ReactNode; readonly kbd?: string }>> = {
   review: { label: "Review", icon: (size) => <FileDiff size={size} />, kbd: "mod+shift+d" },
   files: { label: "Files", icon: (size) => <FolderTree size={size} />, kbd: "mod+p" },
+  buffers: { label: "Buffers", icon: (size) => <Layers size={size} /> },
   tasks: { label: "Tasks", icon: (size) => <ListChecks size={size} />, kbd: "mod+shift+a" },
   terminal: { label: "Terminal", icon: (size) => <SquareTerminal size={size} />, kbd: "mod+j" },
   browser: { label: "Browser", icon: (size) => <Globe size={size} />, kbd: "mod+shift+b" },
@@ -88,6 +91,8 @@ function Body({ threadId, tab, archived }: { readonly threadId: string; readonly
       return <ReviewPane threadId={threadId} />
     case "files":
       return <FilesPane threadId={threadId} />
+    case "buffers":
+      return <BuffersPane threadId={threadId} />
     case "tasks":
       return <TasksPane threadId={threadId} />
     case "simulator":
@@ -220,6 +225,7 @@ interface TabLook {
 function useTabLook(threadId: string, tab: PanelTab, number: number, many: boolean): TabLook {
   const git = useGit(threadId)
   const running = useRunningTasks(threadId)
+  const bufCount = useContextBuffers((state) => (tab.kind === "buffers" ? (state.byThread[threadId]?.length ?? 0) : 0))
   const term = useTermMeta((state) => (tab.kind === "terminal" ? state[tab.id] : undefined))
   const page = usePreviews((state) => (tab.kind === "browser" ? state[tab.id] : undefined))
   switch (tab.kind) {
@@ -230,6 +236,8 @@ function useTabLook(threadId: string, tab: PanelTab, number: number, many: boole
     }
     case "files":
       return { title: "Files" }
+    case "buffers":
+      return { title: "Buffers", ...(bufCount > 0 ? { badge: <span className="tab-count">{bufCount}</span>, detail: `${String(bufCount)} active` } : {}) }
     case "simulator":
       return { title: "Simulator" }
     case "android":

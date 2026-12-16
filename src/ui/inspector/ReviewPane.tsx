@@ -21,12 +21,12 @@ import {
 } from "lucide-react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { confirmAction, focusComposer, openUrl, workspaceOf } from "../../app/actions"
+import { confirmAction, focusComposer, openUrl } from "../../app/actions"
 import { mergeDiff, PARTIAL_LIMIT } from "../../app/diffRefresh"
 import { refreshGit, send, steer, threadRpc } from "../../app/engines"
 import { openFileMenu } from "../../app/fileMenu"
 import { previewWorkspaceFile } from "../../app/filePreview"
-import { pinBuffer } from "../../app/contextBuffers"
+import { pinWorkspaceBuffer } from "../../app/contextBuffers"
 import { ReviewImpactBadge } from "./FcgWidgets"
 import { TestingBar } from "./TestingBar"
 import { folderKey, folderRpc, NOT_A_REPOSITORY, patchFolderGit, refreshFolderGit, showFolder, useFolderGit, useShownFolder, type FolderGitView } from "../../app/folderGit"
@@ -150,7 +150,7 @@ function ReviewChanges({ threadId, folder }: { readonly threadId: string; readon
   const listRef = useRef<HTMLDivElement>(null)
   const comments = useReviewMemory((state) => state.comments[memoryKey] ?? EMPTY_COMMENTS)
   const viewed = useReviewMemory((state) => state.viewed[memoryKey] ?? EMPTY_VIEWED)
-  const workspace = folder ?? workspaceOf(threadId)
+  const workspace = project && project.remote === undefined ? folder ?? thread?.worktree?.cwd ?? project.path : undefined
   const status = git.status
   // Pull requests need a GitHub connector in the engine; without one the engine refuses the call.
   const pullsReady = useApp((state) => hasCapability(state.runtime[threadId]?.contract, "git.pr"))
@@ -420,12 +420,12 @@ function ReviewChanges({ threadId, folder }: { readonly threadId: string; readon
                 onJump={(targetPath, targetLine) => previewWorkspaceFile(workspace, targetPath, { ...at, line: targetLine })}
               />
             )}
-            {file.sensitive !== true && file.patch !== undefined && file.patch.length > 0 && (
+            {workspace !== undefined && file.sensitive !== true && file.patch !== undefined && file.patch.length > 0 && (
               <IconButton
                 label="Pin diff to context group"
                 size="sm"
-                onClick={() => {
-                  const res = pinBuffer(threadId, { kind: "git_diff", label: `diff:${basename(file.path)}`, sourcePath: file.path, content: file.patch ?? "" })
+                onClick={async () => {
+                  const res = await pinWorkspaceBuffer(threadId, workspace, { kind: "git_diff", label: `diff:${basename(file.path)}`, sourcePath: file.path, content: file.patch ?? "" })
                   if (!res.ok) toast("error", res.message)
                   else toast("info", `Pinned ${res.buffer.label} (~${String(res.buffer.tokens)} tok).`)
                 }}
@@ -569,7 +569,7 @@ function ReviewChanges({ threadId, folder }: { readonly threadId: string; readon
           </Button>
         </div>
       )}
-      {workspace !== undefined && <TestingBar threadId={threadId} workspace={workspace} />}
+      {folder === undefined && project?.remote === undefined && workspace !== undefined && <TestingBar threadId={threadId} workspace={workspace} />}
       {scope !== "turn" && folder === undefined && <SelfReviewNotes threadId={threadId} />}
       <div ref={scrollRef} className="review-files">
         {error !== undefined && shownDiff === undefined ? (

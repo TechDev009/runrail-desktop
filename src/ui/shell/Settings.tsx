@@ -334,8 +334,8 @@ function General() {
         id="glass"
         label="Translucent window"
         hint={glassAvailable(platform)
-          ? "Frost menus and panels. The sidebar also shows the desktop when the default palette matches your Mac’s appearance."
-          : "Use translucent sidebars and frost menus and dialogs. System accessibility settings take priority."}
+          ? "Frost panels and menus. The desktop shows through the window when the default palette matches your system appearance."
+          : "Use translucent panels and frosted menus and dialogs. System accessibility settings take priority."}
       >
         <Toggle label="Translucent window" checked={prefs.sidebarGlass} onChange={(sidebarGlass) => setPrefs({ sidebarGlass })} />
       </Row>

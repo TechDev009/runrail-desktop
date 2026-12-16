@@ -104,7 +104,7 @@ export function screenBufferContent(input: ScreenBufferInput): ScreenBufferResul
     return {
       ok: false,
       reason: "gitignored-secret",
-      message: "Gitignored secret files cannot be pinned into model context.",
+      message: "Gitignored files cannot be pinned into model context.",
     }
   }
   if (isSensitiveBufferPath(input.sourcePath)) {

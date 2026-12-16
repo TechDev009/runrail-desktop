@@ -24,6 +24,11 @@
   border-right: 1px solid var(--border-subtle);
 }
 
+:root[data-glass="on"] .agents-list {
+  background: color-mix(in srgb, var(--window-ink) 46%, transparent);
+  border-right-color: var(--window-line);
+}
+
 .agents-list-top {
   display: flex;
   align-items: center;

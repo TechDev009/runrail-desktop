@@ -157,6 +157,7 @@
     "allow-fcg-impact",
     "allow-fcg-slice",
     "allow-fcg-affected",
+    "allow-context-path-ignored",
     "allow-testing-read-config",
     "allow-testing-run"
   ]

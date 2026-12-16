@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fcg-slice"
+description = "Enables the fcg_slice command without any pre-configured scope."
+commands.allow = ["fcg_slice"]
+
+[[permission]]
+identifier = "deny-fcg-slice"
+description = "Denies the fcg_slice command without any pre-configured scope."
+commands.deny = ["fcg_slice"]

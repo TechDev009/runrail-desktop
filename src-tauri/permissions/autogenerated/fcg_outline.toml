@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fcg-outline"
+description = "Enables the fcg_outline command without any pre-configured scope."
+commands.allow = ["fcg_outline"]
+
+[[permission]]
+identifier = "deny-fcg-outline"
+description = "Denies the fcg_outline command without any pre-configured scope."
+commands.deny = ["fcg_outline"]

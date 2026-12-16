@@ -200,7 +200,7 @@ function applyTheme(): void {
   const glass = prefs.sidebarGlass && !window.matchMedia("(prefers-reduced-transparency: reduce)").matches && !window.matchMedia("(prefers-contrast: more)").matches
   root.dataset.glass = glass ? "on" : "off"
   // The native material follows the OS appearance, even when the app has its own theme.
-  root.dataset.material = glass && glassAvailable(platform) && dark === systemDark && palette === "default" ? "desktop" : "app"
+  root.dataset.material = glass && glassAvailable(platform) && dark === systemDark ? "desktop" : "app"
   root.dataset.palette = palette
   root.dataset.accent = profile === undefined ? prefs.accent : "custom"
   const customProperties = ["--accent", "--accent-hover", "--accent-soft", "--accent-line", "--text-on-accent", "--link", "--link-line", "--focus", "--effort-fill", "--effort-stop-on", "--effort-ink"]

@@ -57,52 +57,47 @@
   background: transparent;
 }
 
-:root[data-glass="on"] .app:not(.is-narrow) {
-  background:
-    radial-gradient(ellipse 590px 480px at 0 0, var(--frame-top), transparent),
-    radial-gradient(ellipse 560px 430px at 8% 100%, var(--frame-bottom), transparent),
-    var(--frame-base);
+:root[data-glass="on"] .app {
+  --window-ink: color-mix(in srgb, var(--surface) 92%, var(--accent));
+  --window-line: color-mix(in srgb, var(--text) 13%, transparent);
+  background: var(--bg);
 }
 
 :root[data-material="desktop"] .app {
-  --frame-base: var(--glass-tint);
+  background: transparent;
 }
 
-:root[data-glass="on"]:not([data-palette="default"]) .app {
-  --frame-base: var(--bg);
-  --frame-top: var(--accent-line);
-  --frame-bottom: var(--accent-soft);
+/* Adjacent panes share one tint. Keep more of the native material visible behind navigation. */
+:root[data-glass="on"] .app .rail,
+:root[data-glass="on"] .app:not(.is-narrow) :is(.sidebar, .settings-rail) {
+  background: color-mix(in srgb, var(--window-ink) 63%, transparent);
+  border-right-color: var(--window-line);
 }
 
-:root[data-glass="on"] .app:not(.is-narrow) .sidebar,
-:root[data-glass="on"] .app:not(.is-narrow) .rail,
-:root[data-glass="on"] .app:not(.is-narrow) .settings-rail {
-  background: var(--frame-sheen);
-  border-right-color: var(--border-subtle);
+:root[data-glass="on"] .app .rail {
+  border-right: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
 }
 
-:root[data-glass="on"] .app:not(.is-narrow) > .main,
-:root[data-glass="on"] .app:not(.is-narrow):not(.is-medium) > .inspector,
-:root[data-glass="on"] .app.is-settings:not(.is-narrow) .settings-main {
-  margin: var(--sp-8) var(--sp-8) var(--sp-8) 0;
-  border-radius: var(--radius-lg);
-  box-shadow: var(--panel-shadow);
+:root[data-glass="on"] .app > .main,
+:root[data-glass="on"] .app.is-settings .settings-main {
+  background: color-mix(in srgb, var(--window-ink) 88%, transparent);
   overflow: hidden;
 }
 
-/* Beside the conversation the side panel is a second panel of its own, not a column of the first. */
-:root[data-glass="on"] .app:not(.is-narrow):not(.is-medium) > .inspector {
-  height: auto;
-  border-left: 0;
+:root[data-glass="on"] .app > .main .thread-view {
+  background: transparent;
 }
 
-:root[data-glass="on"] .app.is-medium:not(.is-narrow) > .inspector {
-  top: var(--sp-8);
-  right: var(--sp-8);
-  bottom: var(--sp-8);
-  border-left: 0;
-  border-radius: var(--radius-lg);
+:root[data-glass="on"] .app > .inspector {
+  background: color-mix(in srgb, var(--window-ink) 85%, transparent);
+  border-left-color: var(--window-line);
   overflow: hidden;
+}
+
+:root[data-glass="on"] .app:is(.is-medium, .is-narrow) > .inspector {
+  background: var(--float-bg);
+  -webkit-backdrop-filter: var(--float-blur);
+  backdrop-filter: var(--float-blur);
 }
 
 /* Row actions cannot fade into a material they cannot see, so the row's text fades out instead. */
@@ -154,7 +149,7 @@
   padding: 0 var(--sp-4) 0 var(--sp-8);
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
-  background: var(--surface-hover);
+  background: transparent;
   color: var(--text-2);
   cursor: text;
   transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
@@ -381,9 +376,28 @@
   color: var(--text);
 }
 
-.rail-item.is-active {
+.rail-item.is-labeled {
+  flex-direction: column;
+  gap: var(--sp-2);
+  width: 48px;
+  height: auto;
+  padding: var(--sp-6) var(--sp-2);
+}
+
+.rail-label {
+  font-size: var(--fs-ring);
+  font-weight: 500;
+  line-height: 1;
+}
+
+.rail-item.is-active,
+.rail-item[aria-expanded="true"] {
   background: var(--surface-active);
   color: var(--text);
+}
+
+.rail-item[aria-expanded="true"] .rail-tip {
+  display: none;
 }
 
 .rail-item:disabled {

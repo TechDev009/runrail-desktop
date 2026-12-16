@@ -1,17 +1,17 @@
 import type { View } from "./store"
 
 /**
- * The rail's places, each with its digit: Threads 1, Reviews 2, Agents 3, Workflows 4, Evals 5,
- * Integrations 6, Memory 7, Office 8, Custom screen 9.
+ * Navigation places in the consolidated left rail. All 12+ workspace destinations
+ * roll up into 4 primary hubs (Work, Triage, Build, Office), with section menus on the rail.
  */
-export type RailPlace = "threads" | "today" | "machines" | "reviews" | "agents" | "workflows" | "evals" | "integrations" | "memory" | "usage" | "office" | "custom"
+export type RailPlace = "threads" | "triage" | "build" | "office"
 
 export interface RailItem {
   readonly place: RailPlace
   readonly label: string
   readonly keys: string
   readonly active: boolean
-  /** Threads waiting on the person on Office; pull requests waiting on their review on Reviews. */
+  /** Pending approvals, reviews, or live agents waiting on the person. */
   readonly badge?: number
 }
 
@@ -28,61 +28,82 @@ export interface RailInput {
 }
 
 const PLACES: readonly { readonly place: RailPlace; readonly label: string; readonly keys: string }[] = [
-  { place: "threads", label: "Threads", keys: "mod+1" },
-  { place: "today", label: "Today", keys: "mod+shift+t" },
-  { place: "reviews", label: "Reviews", keys: "mod+2" },
-  { place: "machines", label: "Machines", keys: "mod+shift+e" },
-  { place: "agents", label: "Agents", keys: "mod+3" },
-  { place: "workflows", label: "Workflows", keys: "mod+4" },
-  { place: "evals", label: "Evals", keys: "mod+5" },
-  { place: "integrations", label: "Integrations", keys: "mod+6" },
-  { place: "memory", label: "Memory", keys: "mod+7" },
-  { place: "usage", label: "Usage", keys: "mod+0" },
+  { place: "threads", label: "Work", keys: "mod+1" },
+  { place: "triage", label: "Triage", keys: "mod+2" },
+  { place: "build", label: "Build", keys: "mod+4" },
   { place: "office", label: "Office", keys: "mod+8" },
-  { place: "custom", label: "Custom screen", keys: "mod+9" },
 ]
+
+interface Destination {
+  readonly view: View
+  readonly label: string
+  readonly keys: string
+}
+
+const sections: Record<Exclude<RailPlace, "threads">, readonly Destination[]> = {
+  triage: [
+    { view: { kind: "today" }, label: "Today", keys: "mod+shift+t" },
+    { view: { kind: "reviews" }, label: "Reviews", keys: "mod+2" },
+    { view: { kind: "machines" }, label: "Machines", keys: "mod+shift+e" },
+  ],
+  build: [
+    { view: { kind: "workflows" }, label: "Workflows", keys: "mod+4" },
+    { view: { kind: "evals" }, label: "Evals", keys: "mod+5" },
+    { view: { kind: "agents" }, label: "Agents", keys: "mod+3" },
+    { view: { kind: "integrations" }, label: "Apps & MCP", keys: "mod+6" },
+  ],
+  office: [
+    { view: { kind: "office" }, label: "Live Office", keys: "mod+8" },
+    { view: { kind: "usage" }, label: "Usage", keys: "mod+0" },
+    { view: { kind: "memory" }, label: "Memory", keys: "mod+7" },
+  ],
+}
+
+export function railSections(place: Exclude<RailPlace, "threads">, office: boolean): readonly Destination[] {
+  return sections[place].filter(({ view }) => office || view.kind !== "office")
+}
 
 export function placeOf(view: View): RailPlace {
   switch (view.kind) {
     case "thread":
     case "compare":
     case "archived":
+    case "custom-screen":
       return "threads"
     case "today":
-      return "today"
-    case "machines":
-      return "machines"
     case "reviews":
-      return "reviews"
-    case "agents":
-      return "agents"
+    case "machines":
+      return "triage"
     case "workflows":
-      return "workflows"
     case "evals":
-      return "evals"
+    case "agents":
     case "integrations":
-      return "integrations"
-    case "memory":
-      return "memory"
-    case "usage":
-      return "usage"
+      return "build"
     case "office":
+    case "usage":
+    case "memory":
       return "office"
-    case "custom-screen":
-      return "custom"
   }
 }
 
-export function railItems({ view, office, waiting, reviewsWaiting = 0, agentsWaiting = 0, evalsRunning = 0, customLabel }: RailInput): readonly RailItem[] {
+export function railItems({ view, office, waiting, reviewsWaiting = 0, agentsWaiting = 0, evalsRunning = 0 }: RailInput): readonly RailItem[] {
   const current = placeOf(view)
-  const badges: Partial<Record<RailPlace, number>> = { office: waiting, reviews: reviewsWaiting, agents: agentsWaiting, evals: evalsRunning }
-  return PLACES.filter((item) => (item.place !== "office" || office) && item.place !== "custom").map((item) => {
+  const badges: Partial<Record<RailPlace, number>> = {
+    triage: reviewsWaiting,
+    build: agentsWaiting + evalsRunning,
+    office: office ? waiting : 0,
+  }
+  return PLACES.map((item) => {
     const badge = badges[item.place] ?? 0
-    return { ...item, ...(item.place === "custom" && customLabel !== undefined ? { label: customLabel } : {}), active: item.place === current, ...(badge > 0 ? { badge } : {}) }
+    return {
+      ...item,
+      active: item.place === current,
+      ...(badge > 0 ? { badge } : {}),
+    }
   })
 }
 
-/** The threads list sits beside the rail on the Threads place only, when the person keeps it open. */
+/** The threads list sits beside the rail on the Work place only, when the person keeps it open. */
 export function listShown(view: View, open: boolean): boolean {
   return open && placeOf(view) === "threads"
 }
@@ -97,10 +118,9 @@ export function ariaKeys(keys: string, mac: boolean): string {
 
 /**
  * What choosing a place does. Choosing the place already shown toggles the threads list for
- * Threads and does nothing elsewhere; Office does nothing while office mode is off.
+ * Work and does nothing elsewhere.
  */
 export function railAction(place: RailPlace, input: { readonly view: View; readonly office: boolean }): "show" | "toggle-list" | "none" {
-  if (place === "office" && !input.office) return "none"
   if (placeOf(input.view) !== place) return "show"
   return place === "threads" ? "toggle-list" : "none"
 }

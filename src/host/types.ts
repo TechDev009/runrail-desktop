@@ -458,6 +458,7 @@ export interface Host {
   fcgImpact?(input: { root: string; target: string; direction?: "callers" | "callees" | "both"; hops?: number; includeTests?: boolean; maxTokens?: number }): Promise<FcgImpactResult>
   fcgSlice?(input: { root: string; spans: readonly string[]; contextLines?: number; maxTokens?: number }): Promise<FcgSliceResult>
   fcgAffected?(input: { root: string; targets?: readonly string[]; maxHops?: number; maxTokens?: number }): Promise<FcgAffectedResult>
+  contextPathIgnored?(root: string, path: string): Promise<boolean>
   testingReadConfig?(root: string): Promise<TestingConfigResponse>
   testingRun?(input: { root: string; profile: "unit" | "typecheck" | "e2eSmoke"; approvedHash: string; timeoutSecs?: number }): Promise<TestingRunResponse>
   /** Tells the host the window is ready; it keeps the first answer per launch. */
@@ -956,6 +957,8 @@ export interface FcgAffectedTest {
 }
 
 export interface FcgAffectedResult {
+  readonly direct?: readonly { readonly file_path: string }[]
+  readonly transitive?: readonly { readonly file_path: string }[]
   readonly affected_tests?: readonly (string | FcgAffectedTest)[]
   readonly tests?: readonly (string | FcgAffectedTest)[]
   readonly files?: readonly string[]

@@ -43,7 +43,7 @@ export function paletteChange(prefs: Pick<Prefs, "accent">, palette: Palette): P
 export function glassAvailable(platform: string | undefined): boolean {
   return platform === "macos"
 }
-export const PANEL_KINDS = ["review", "files", "tasks", "terminal", "browser", "simulator", "android"] as const
+export const PANEL_KINDS = ["review", "files", "buffers", "tasks", "terminal", "browser", "simulator", "android"] as const
 export type PanelKind = (typeof PANEL_KINDS)[number]
 
 /** One tab in a thread's side panel. A browser tab keeps the page's origin and path only. */
@@ -60,7 +60,7 @@ export interface PanelState {
 
 /** How many of each a thread's panel holds, and how many threads' panels are kept. */
 export const PANEL_LIMITS = { tabs: 12, terminal: 6, browser: 4, threads: 200 } as const
-export const SINGLE_PANELS: ReadonlySet<PanelKind> = new Set(["review", "files", "tasks", "simulator", "android"])
+export const SINGLE_PANELS: ReadonlySet<PanelKind> = new Set(["review", "files", "buffers", "tasks", "simulator", "android"])
 export type ThreadStatus = "idle" | "running" | "waiting" | "completed" | "failed" | "stopped"
 /** Turns whose model a thread remembers for its rows; older turns show the thread's own. */
 export const MAX_THREAD_RUNS = 64

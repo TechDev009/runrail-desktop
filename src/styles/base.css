@@ -25,12 +25,16 @@ body {
   font-size: var(--fs-ui);
   line-height: var(--lh-ui);
   font-variant-numeric: tabular-nums;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  -webkit-font-smoothing: auto;
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
   cursor: default;
+}
+
+:root:not([data-theme="light"]) body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 /* Text people read or copy stays selectable. */

@@ -28,7 +28,7 @@ export function TestingBar({ threadId, workspace }: { readonly threadId: string;
           onClick={() => void runTestingMode(threadId, workspace, "unit")}
         >
           {status === "running" ? <Spinner size={11} /> : <FlaskConical size={12} />}
-          {status === "running" ? "Running…" : "Test affected"}
+          {status === "running" ? "Running…" : "Run unit tests"}
         </Button>
 
         <label className="testing-gate-toggle" title="Block completion until verification passes (max 3 retries)">

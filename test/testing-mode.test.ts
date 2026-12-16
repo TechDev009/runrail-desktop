@@ -9,6 +9,7 @@ import {
   invalidateTestingApproval,
   isTestingConfigApproved,
   resetVerificationRetries,
+  runTestingMode,
   setMaxVerificationRetries,
 } from "../src/app/testingMode"
 
@@ -59,6 +60,33 @@ describe("Testing Mode security and bounded retry gates (Phase 3)", () => {
     const third = evaluateVerificationGate("t-test", failRun)
     expect(third.action).toBe("halt")
     expect(getThreadTestingState("t-test").status).toBe("halted")
+  })
+
+  test("the approved verification suite stops at the first failure", async () => {
+    const { initHost, setHost } = await import("../src/host")
+    const host = await initHost()
+    const calls: string[] = []
+    approveTestingHash("/tmp/repo", "abc")
+    setHost({
+      ...host,
+      fcgAffected: async () => ({ direct: [] }),
+      testingReadConfig: async () => ({ exists: true, hash: "abc", config: { unit: "a", typecheck: "b", e2eSmoke: "c" } }),
+      testingRun: async ({ profile, approvedHash }) => {
+        calls.push(profile + approvedHash)
+        return { ok: profile === "unit", exitCode: profile === "unit" ? 0 : 1, timedOut: false, truncated: false, durationMs: 1, output: "" }
+      },
+    })
+    try {
+      expect((await runTestingMode("t-test", "/tmp/repo", "suite"))?.ok).toBe(false)
+      expect(calls).toEqual(["unitabc", "typecheckabc"])
+    } finally {
+      setHost(host)
+    }
+  })
+
+  test("fcg direct and transitive file_path results are merged once", () => {
+    const hit = { file_path: "a.test.ts" }
+    expect(extractAffectedTests({ direct: [hit], transitive: [hit, { file_path: "b.test.ts" }] })).toEqual(["a.test.ts", "b.test.ts"])
   })
 
   test("extractAffectedTests normalizes string and object hits without duplicates", () => {

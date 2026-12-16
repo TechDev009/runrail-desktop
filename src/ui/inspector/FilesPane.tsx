@@ -1,11 +1,11 @@
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { AtSign, ChevronDown, ChevronRight, File, FileText, Folder, FolderOpen, GitFork, ListTree, Pencil, Pin, RefreshCw, Search, SquareArrowOutUpRight, TriangleAlert, X } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react"
-import { confirmAction, EDITOR_LABELS, focusComposer, openInEditor, reveal, useEditors, workspaceOf } from "../../app/actions"
+import { confirmAction, EDITOR_LABELS, focusComposer, openInEditor, reveal, useEditors } from "../../app/actions"
 import { useFiles } from "../../app/catalog"
 import { fileMenuItems, openFileMenu } from "../../app/fileMenu"
 import { previewWorkspaceFile, usePreviewRequest, type PreviewRequest } from "../../app/filePreview"
-import { pinBuffer } from "../../app/contextBuffers"
+import { autoAttachFcgOutline, pinWorkspaceBuffer } from "../../app/contextBuffers"
 import { fcgGoToDefinition } from "../../app/fcg"
 import { FileFcgDrawer, type FcgDrawerTab } from "./FcgWidgets"
 import { folderRpc, refreshFolderGit, showFolder, useFolderGit, useShownFolder } from "../../app/folderGit"
@@ -21,7 +21,7 @@ import { hasCapability, parseOr, WorkspaceReadSchema, WorkspaceWriteSchema, type
 import { Button, CopyButton, cx, EmptyState, IconButton, Segmented, Spinner } from "../common"
 import { FileChanges } from "./FileChanges"
 import type { CodeEditor } from "./codeEditor"
-import { useDebounced, useGit, useThread } from "../hooks"
+import { useDebounced, useGit, useProject, useThread } from "../hooks"
 import { CodeBlock } from "../thread/Markdown"
 import { useListOffset } from "../virtual"
 import { FolderSwitch } from "./FolderSwitch"
@@ -139,7 +139,8 @@ function FolderFiles({ threadId, folder }: { readonly threadId: string; readonly
   const focusFiles = useApp((state) => shownKind(state.layout, threadId) === "files")
   const input = useRef<HTMLInputElement>(null)
   const request = usePreviewRequest((state) => state.request)
-  const workspace = folder ?? workspaceOf(threadId)
+  const project = useProject(thread?.projectId)
+  const workspace = project && project.remote === undefined ? folder ?? thread?.worktree?.cwd ?? project.path : undefined
   const fileMenu = (path: string, file: boolean): ContextItem[] =>
     workspace === undefined ? [] : fileMenuItems(workspace, path, { threadId, ...(folder === undefined ? {} : { folder }) }, file ? { extra: [{ id: "mention", label: "Mention in message", onSelect: () => mention(threadId, path, folder) }] } : { directory: true })
 
@@ -409,7 +410,9 @@ function FilePreview({ threadId, folder, path, preview, onBack }: { readonly thr
   const writable = useApp((app) => hasCapability(app.runtime[threadId]?.contract, "workspace.write"))
   const words = useWords()
   const { editor } = useEditors()
-  const workspace = folder ?? workspaceOf(threadId)
+  const thread = useThread(threadId)
+  const project = useProject(thread?.projectId)
+  const workspace = project && project.remote === undefined ? folder ?? thread?.worktree?.cwd ?? project.path : undefined
   useEffect(() => {
     let live = true
     setState({ loading: true })
@@ -423,6 +426,11 @@ function FilePreview({ threadId, folder, path, preview, onBack }: { readonly thr
   const line = preview?.line
   const body = useRef<HTMLDivElement>(null)
   const band = useLineBand(body, line, state.content, view === "file" && !editing)
+
+  useEffect(() => {
+    if (workspace === undefined || folder !== undefined) return
+    void autoAttachFcgOutline(threadId, workspace, path)
+  }, [threadId, workspace, folder, path])
 
   return (
     <div className="file-preview">
@@ -453,12 +461,12 @@ function FilePreview({ threadId, folder, path, preview, onBack }: { readonly thr
           </IconButton>
         )}
         <CopyButton text={path} label="Copy path" />
-        {state.content !== undefined && (
+        {workspace !== undefined && state.content !== undefined && (
           <IconButton
             label="Pin file to context group"
             size="sm"
-            onClick={() => {
-              const res = pinBuffer(threadId, { kind: "file_slice", label: basename(path), sourcePath: path, content: state.content ?? "" })
+            onClick={async () => {
+              const res = await pinWorkspaceBuffer(threadId, workspace, { kind: "file_slice", label: basename(path), sourcePath: path, content: state.content ?? "" })
               if (!res.ok) toast("error", res.message)
               else toast("info", `Pinned ${res.buffer.label} (~${String(res.buffer.tokens)} tok)${res.buffer.redactions > 0 ? ` · ${String(res.buffer.redactions)} secret(s) redacted` : ""}.`)
             }}

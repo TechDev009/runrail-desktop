@@ -1,11 +1,10 @@
-import { Activity, Blocks, CalendarDays, Server, Bot, Brain, Building2, Code2, FlaskConical, GitPullRequest, LayoutDashboard, MessagesSquare, Search, Settings, SquarePen, Terminal, Workflow } from "lucide-react"
-import type { ReactNode } from "react"
+import { Building2, CalendarDays, MessagesSquare, Search, Settings, SquarePen, Workflow } from "lucide-react"
+import type { ReactNode, RefObject } from "react"
 import { startNewThread } from "../../app/actions"
 import { unreadCount, useInbox } from "../../app/inbox"
 import { showList, showOffice } from "../../app/office"
-import { ariaKeys, railAction, railItems, type RailPlace } from "../../app/rail"
+import { ariaKeys, railAction, railItems, railSections, type RailPlace } from "../../app/rail"
 import { get, set, setLayout, useApp } from "../../app/store"
-import type { CustomScreenIcon } from "../../app/persist"
 import { useReviews } from "../../app/reviews"
 import { useEvals } from "../../app/evals"
 import { useSetups } from "../../app/setups"
@@ -16,30 +15,15 @@ import { RailUsage } from "../thread/PlanUsage"
 import { Mark, useMenuItems } from "./Account"
 
 /**
- * The window's left edge, Codex style: icons only, each naming itself in a pill on hover and on
- * keyboard focus. The threads list beside it is the old sidebar.
+ * The window's left edge: 4 labeled primary hubs (Work, Triage, Build, Office) plus
+ * bottom utility controls (Search, Settings, Account).
  */
 
 const ICONS: Readonly<Record<RailPlace, ReactNode>> = {
   threads: <MessagesSquare size={16} />,
-  today: <CalendarDays size={16} />,
-  machines: <Server size={16} />,
-  reviews: <GitPullRequest size={16} />,
-  agents: <Bot size={16} />,
-  workflows: <Workflow size={16} />,
-  evals: <FlaskConical size={16} />,
-  memory: <Brain size={16} />,
-  usage: <Activity size={16} />,
-  integrations: <Blocks size={16} />,
+  triage: <CalendarDays size={16} />,
+  build: <Workflow size={16} />,
   office: <Building2 size={16} />,
-  custom: <Code2 size={16} />,
-}
-
-const CUSTOM_ICONS: Readonly<Record<CustomScreenIcon, ReactNode>> = {
-  code: <Code2 size={16} />,
-  workflow: <Workflow size={16} />,
-  terminal: <Terminal size={16} />,
-  layout: <LayoutDashboard size={16} />,
 }
 
 export function goTo(place: RailPlace): void {
@@ -53,26 +37,18 @@ export function goTo(place: RailPlace): void {
   }
   switch (place) {
     case "threads":
-      // Leaving the floor for the list is remembered, so the next start opens the list.
       if (office) showList()
       else set({ view: { kind: "thread" } })
       return
-    case "today":
-    case "machines":
-    case "reviews":
-    case "agents":
-    case "workflows":
-    case "evals":
-    case "integrations":
-    case "memory":
-    case "usage":
-      set({ view: { kind: place } })
+    case "triage":
+      set({ view: { kind: "today" } })
+      return
+    case "build":
+      set({ view: { kind: "workflows" } })
       return
     case "office":
-      showOffice()
-      return
-    case "custom":
-      set({ view: { kind: "custom-screen" } })
+      if (office) showOffice()
+      else set({ view: { kind: "usage" } })
       return
   }
 }
@@ -82,13 +58,11 @@ export function Rail() {
   const office = useApp((state) => state.prefs.officeMode !== "off")
   const listOpen = useApp((state) => state.layout.sidebarOpen)
   const projects = useApp((state) => state.projects.length)
-  const customLabel = useApp((state) => state.customScreen.name)
-  const customIcon = useApp((state) => state.customScreen.icon)
   const waiting = useWaiting().length
   const reviewsWaiting = useReviews((state) => state.waiting)
   const agentsWaiting = useSetups((state) => Object.values(state.runs).filter((entry) => entry.run.waiting?.kind === "approve").length)
   const evalsRunning = useEvals((state) => Object.values(state.runs).filter((entry) => entry.run.state === "running").length)
-  const items = railItems({ view, office, waiting, reviewsWaiting, agentsWaiting, evalsRunning, customLabel })
+  const items = railItems({ view, office, waiting, reviewsWaiting, agentsWaiting, evalsRunning })
   return (
     <nav className="rail" aria-label="Primary">
       <div className="rail-top" data-tauri-drag-region />
@@ -96,17 +70,43 @@ export function Rail() {
         <SquarePen size={16} />
       </RailButton>
       <div className="rail-divider" />
-      {items.map((item) => (
+      {items.map((item) => item.place === "threads" ? (
         <RailButton
           key={item.place}
-          label={item.place === "threads" && item.active ? (listOpen ? "Hide threads" : "Show threads") : item.label}
+          label={item.active ? (listOpen ? "Hide threads" : "Show threads") : item.label}
+          shortLabel={item.label}
           keys={item.keys}
           active={item.active}
-          {...(item.badge === undefined ? {} : { badge: item.badge })}
-          onClick={() => goTo(item.place)}
+          onClick={() => goTo("threads")}
         >
-          {item.place === "custom" ? CUSTOM_ICONS[customIcon] : ICONS[item.place]}
+          {ICONS.threads}
         </RailButton>
+      ) : (
+        <Menu
+          key={item.place}
+          width={218}
+          items={railSections(item.place, office).map((section) => ({
+            id: section.view.kind,
+            label: section.label,
+            checked: section.view.kind === view.kind,
+            hint: <Kbd keys={section.keys} />,
+            onSelect: () => section.view.kind === "office" ? showOffice() : set({ view: section.view }),
+          }))}
+          trigger={({ ref, open, toggle }) => (
+            <RailButton
+              menuRef={ref}
+              expanded={open}
+              label={item.label}
+              shortLabel={item.label}
+              keys={item.keys}
+              active={item.active}
+              {...(item.badge === undefined ? {} : { badge: item.badge })}
+              onClick={toggle}
+            >
+              {ICONS[item.place]}
+            </RailButton>
+          )}
+        />
       ))}
       <div className="rail-spacer" />
       <RailUsage />
@@ -122,7 +122,10 @@ export function Rail() {
 }
 
 function RailButton({
+  menuRef,
+  expanded,
   label,
+  shortLabel,
   keys,
   active,
   badge,
@@ -130,7 +133,10 @@ function RailButton({
   onClick,
   children,
 }: {
+  readonly menuRef?: RefObject<HTMLButtonElement | null>
+  readonly expanded?: boolean
   readonly label: string
+  readonly shortLabel?: string
   readonly keys: string
   readonly active?: boolean
   readonly badge?: number
@@ -143,7 +149,10 @@ function RailButton({
   return (
     <button
       type="button"
-      className={cx("rail-item", active === true && "is-active")}
+      ref={menuRef}
+      aria-haspopup={menuRef ? "menu" : undefined}
+      aria-expanded={expanded}
+      className={cx("rail-item", shortLabel !== undefined && "is-labeled", active === true && "is-active")}
       aria-label={note === undefined ? spoken : `${spoken}. ${note}`}
       aria-current={active === true ? "page" : undefined}
       aria-keyshortcuts={note === undefined ? ariaKeys(keys, isMac) : undefined}
@@ -151,6 +160,7 @@ function RailButton({
       onClick={onClick}
     >
       {children}
+      {shortLabel !== undefined && <span className="rail-label">{shortLabel}</span>}
       {badge !== undefined && (
         <span className="rail-badge" aria-hidden="true">
           {badge > 99 ? "99+" : badge}

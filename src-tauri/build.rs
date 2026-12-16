@@ -153,6 +153,7 @@ const COMMANDS: &[&str] = &[
     "fcg_impact",
     "fcg_slice",
     "fcg_affected",
+    "context_path_ignored",
     "testing_read_config",
     "testing_run",
 ];

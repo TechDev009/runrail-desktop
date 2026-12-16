@@ -141,6 +141,7 @@ function makeProject(): void {
   git(project, "config", "user.name", "e2e")
   for (let index = 1; index <= FILES; index += 1) writeFileSync(join(project, "src", `file${String(index)}.ts`), `export const v${String(index)} = ${String(index)}\n`)
   writeFileSync(join(project, "README.md"), "# e2e\n")
+  writeFileSync(join(project, ".gitignore"), "private.txt\n")
   git(project, "add", "-A")
   git(project, "commit", "-qm", "init")
   for (let index = 1; index <= FILES; index += 1) writeFileSync(join(project, "src", `file${String(index)}.ts`), `export const v${String(index)} = ${String(index * 2)}\nexport const w${String(index)} = "changed"\n`)
@@ -452,17 +453,15 @@ async function main(): Promise<number> {
       return seen.join(" > ")
     })
 
-    await check("the custom screen opens from the rail, edits, and uses its isolated Runrail API", async () => {
+    await check("the hidden custom screen edits, and uses its isolated Runrail API", async () => {
       const apiScript = "runrail.catalog().then((catalog) => { const ready = catalog.version === 1 && catalog.features.includes('integrations') && catalog.methods.includes('threads.send'); return runrail.app.open(ready ? 'integrations' : 'memory') }).catch(() => runrail.app.open('memory'))"
       const result = await page<{ readonly label: string; readonly tabs: readonly string[]; readonly guide: boolean; readonly view: string; readonly closed: boolean; readonly aiFirst: boolean; readonly aiApplied: boolean }>(`
         const { set, setCustomScreen, useApp } = await import("/src/app/store.ts")
         const { createThread, patchRuntime } = await import("/src/app/store.ts")
         const { applyFrames, emptyTimeline } = await import("/src/thread/reducer.ts")
         const { railItems } = await import("/src/app/rail.ts")
-        const custom = await until(() => button("Custom screen"), 5000, "the custom screen rail item")
-        const order = railItems({ view: useApp.getState().view, office: true, waiting: 0, customLabel: "Custom screen" }).map((item) => item.place)
-        if (!custom || order.indexOf("office") < 0 || order.indexOf("custom") <= order.indexOf("office")) throw new Error("the custom screen rail item is missing or not below Office")
-        custom.click()
+        if (button("Custom screen") || railItems({ view: useApp.getState().view, office: true, waiting: 0 }).some((item) => item.place === "custom")) throw new Error("the unreleased screen must stay off the rail")
+        set({ view: { kind: "custom-screen" }, settings: false })
         await until(() => document.querySelector(".custom-screen-view"), 15000, "the custom screen")
         const designer = await until(() => document.querySelector(".custom-screen-designer"), 10000, "the AI harness builder")
         const aiFirst = designer.querySelector("#screen-description") !== null
@@ -492,7 +491,7 @@ async function main(): Promise<number> {
           name: "E2E harness",
           icon: "workflow",
         })
-        const label = await until(() => button("E2E harness")?.getAttribute("aria-label"), 5000, "the updated rail label")
+        const label = await until(() => useApp.getState().customScreen.name === "E2E harness" && useApp.getState().customScreen.name, 5000, "the updated screen name")
         button("Run", editor.closest(".custom-screen-view")).click()
         await until(() => useApp.getState().view.kind === "integrations" || useApp.getState().view.kind === "memory", 20000, "the custom screen API response")
         const view = useApp.getState().view.kind
@@ -522,12 +521,12 @@ async function main(): Promise<number> {
         }, 10000, "the custom screen to close")
         return { label: label ?? "", tabs, guide, view, closed, aiFirst, aiApplied: true }
       `)
-      expect(result.label === "E2E harness", `the rail label is ${result.label}`)
+      expect(result.label === "E2E harness", `the screen name is ${result.label}`)
       expect(result.tabs.join(",") === "HTML,CSS,JavaScript,Runrail API", `the editor tabs are ${result.tabs.join(", ")}`)
       expect(result.aiFirst, "the AI description builder is not the primary screen workflow")
       expect(result.aiApplied, "the completed assistant response did not update the screen")
       expect(result.guide && result.view === "integrations" && result.closed, `the API guide rendered ${String(result.guide)}, the API opened ${result.view}, and close was ${String(result.closed)}`)
-      return `rail order places the screen below Office; AI description builder is primary; simulated assistant response updates the saved screen; advanced code editors save changes; API guide rendered; isolated screen queries the API catalog and opens Integrations; child webview closes on navigation`
+      return `the unreleased screen stays off the rail; AI description builder is primary; simulated assistant response updates the saved screen; advanced code editors save changes; API guide rendered; isolated screen queries the API catalog and opens Integrations; child webview closes on navigation`
     })
 
     if (customScreenOnly) {
@@ -543,6 +542,10 @@ async function main(): Promise<number> {
       const refused = await page<Record<string, string>>(`
         const codes = {}
         for (const [name, path] of Object.entries(${JSON.stringify({ project, sibling, etc: "/etc", home: realHome })})) codes[name] = (await invoke("workspace_inspect", { path })).code
+        const root = ${JSON.stringify(sibling)}
+        codes.config = (await invoke("testing_read_config", { root })).code
+        codes.run = (await invoke("testing_run", { root, profile: "unit", approvedHash: "invalid" })).code
+        codes.ignore = (await invoke("context_path_ignored", { root, path: "a.ts" })).code
         codes.engine = (await invoke("engine_start", { input: { engineId: "e2e-probe", sessionId: "e2e-probe", workspace: ${JSON.stringify(sibling)}, backend: "native" } })).code
         codes.system = (await invoke("workspace_inspect", { path: ${JSON.stringify(join(appData, "system", "workspace"))} })).ok?.path ? "allowed" : "refused"
         return codes`)
@@ -561,6 +564,13 @@ async function main(): Promise<number> {
     })
 
     if (created) {
+      await check("pinned files respect Git ignore rules", async () => {
+        const checked = await page<boolean[]>(`
+          const root = ${JSON.stringify(project)}
+          return Promise.all(["private.txt", "README.md"].map(async path => (await invoke("context_path_ignored", { root, path })).ok))`)
+        expect(checked[0] === true && checked[1] === false, "expected only private.txt to be ignored")
+        return "ignored and tracked files distinguished"
+      })
       await check("folders inside a project are allowed, look-alikes are not", async () => {
         const codes = await page<Record<string, string>>(`
           const inside = await invoke("workspace_inspect", { path: ${JSON.stringify(join(project, "src"))} })
@@ -761,7 +771,7 @@ async function main(): Promise<number> {
       expect(shown.cards.length === 4 && ["Nifra", "Vite + React", "Next.js", "Empty"].every((label, index) => shown.cards[index]?.includes(label) === true), `the starters are ${JSON.stringify(shown.cards)}`)
       expect(shown.chosen.includes("Nifra") && shown.chosen.includes("Recommended") && shown.chosen.includes("By the authors of Runrail"), `the default is ${shown.chosen}`)
       expect(shown.slug === "e2e-shop", `the folder name shown is ${shown.slug}`)
-      expect(shown.note.includes("create-nifra@5.11.0 from npm"), `the dialog says ${shown.note}`)
+      expect(shown.note.includes("create-nifra@5.19.0 from npm"), `the dialog says ${shown.note}`)
       const started = Date.now()
       for (;;) {
         const state = await page<{ readonly added: boolean; readonly failure?: string }>(`
@@ -778,11 +788,11 @@ async function main(): Promise<number> {
       expect(nifra.length > 0, "the app names no Nifra package")
       expect(existsSync(join(newApp, "node_modules")), "the packages were not installed")
       const history = git(newApp, "log", "--format=%s").trim().split("\n")
-      expect(history.length === 1 && history[0] === "Start from create-nifra@5.11.0", `the history is ${JSON.stringify(history)}`)
+      expect(history.length === 1 && history[0] === "Start from create-nifra@5.19.0", `the history is ${JSON.stringify(history)}`)
       expect(git(newApp, "status", "--porcelain").trim() === "", "the new app has files left out of its first commit")
       const approved = JSON.parse(readFileSync(join(appData, "approved-folders.json"), "utf8")) as { readonly folders: readonly string[] }
       expect(approved.folders.includes(newApp) && !approved.folders.includes(appsParent), "only the folder the starter made may be approved")
-      return `${shown.slug} made in ${String(seconds)}s: create-nifra@5.11.0, packages installed, one commit, nothing left over; ${nifra.join(", ")}; only the app's folder approved`
+      return `${shown.slug} made in ${String(seconds)}s: create-nifra@5.19.0, packages installed, one commit, nothing left over; ${nifra.join(", ")}; only the app's folder approved`
     })
 
     if (made)
@@ -1084,6 +1094,8 @@ async function previewChecks(client: Automation, page: PageRunner, url: string):
     expect(/e\d+ button "Go"/.test(seen.snapshot ?? ""), `the snapshot lists no Go button: ${(seen.snapshot ?? "").slice(0, 300)}`)
     expect((seen.clicked ?? "").startsWith("Clicked") && (seen.after ?? "").includes("Title: went"), `the click did not land: ${String(seen.clicked)}`)
     expect((seen.typed ?? "").startsWith("Typed") && (seen.after ?? "").includes('value="hello e2e"'), `typing did not land: ${String(seen.typed)}`)
+    const report = await page<{ ok: boolean; networkErrorCount: number }>(`return JSON.parse(${run({ action: "verifyReport" })}.ok.text)`)
+    expect(!report.ok && report.networkErrorCount > 0, "verification missed the failed network request")
     expect(/GET 200 http:\/\/127\.0\.0\.1:\d+\/api\/ping/.test(seen.network ?? "") && /GET 404 http:\/\/127\.0\.0\.1:\d+\/missing/.test(seen.network ?? ""), `the network log is ${String(seen.network)}`)
     expect((seen.console ?? "").includes("e2e console line"), `the console log is ${String(seen.console)}`)
     expect(seen.pickStart === "picking" && (seen.pickRead ?? "").includes('"picking"') && seen.pickStop === "stopped", `picking an element went ${String(seen.pickStart)} / ${String(seen.pickRead)} / ${String(seen.pickStop)}`)

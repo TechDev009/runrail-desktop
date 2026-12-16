@@ -1,4 +1,5 @@
-import { ArrowLeft, ArrowRight, Globe, MessageSquarePlus, MonitorSmartphone, MousePointerClick, RotateCw, Smartphone, SquareArrowOutUpRight, X } from "lucide-react"
+import { verifyBrowserPreview } from "../../app/testingMode"
+import { ShieldCheck, ArrowLeft, ArrowRight, Globe, MessageSquarePlus, MonitorSmartphone, MousePointerClick, RotateCw, Smartphone, SquareArrowOutUpRight, X } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { openInBrowser } from "../../app/actions"
 import { artboardOf, setArtboards, useArtboards } from "../../app/artboards"
@@ -261,6 +262,16 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
             }}
           />
         </div>
+        {native && live && !boards && (
+          <IconButton label="Verify local preview and pin report" size="sm" onClick={() => {
+            void verifyBrowserPreview(threadId, tab.id).then((report) => {
+              if (!report) toast("error", "Could not verify this local preview.")
+              else toast(report.ok ? "success" : "error", report.ok ? "Preview checks passed." : "Preview checks failed.")
+            })
+          }}>
+            <ShieldCheck size={14} />
+          </IconButton>
+        )}
         <AgentSwitch threadId={threadId} busy={agentBusy} />
         <IconButton
           label={picking ? "Stop picking" : "Comment on an element"}

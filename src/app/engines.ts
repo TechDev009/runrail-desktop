@@ -1,3 +1,5 @@
+import { forgetSentContext, markBuffersStaleForPaths, markContextGroupSent, prepareContextGroup, type ContextBuffer } from "./contextBuffers"
+import { evaluateVerificationGate, getThreadTestingState, resetVerificationRetries, runTestingMode } from "./testingMode"
 import { getHost, HostError, toHostError, type Unsubscribe } from "../host"
 import { forgetActivity, noteActivity } from "./activity"
 import { threadBlock } from "../thread/threadContext"
@@ -283,6 +285,7 @@ async function startEngine(threadId: string): Promise<string> {
   if (thread === undefined) throw new HostError("THREAD_NOT_FOUND", "thread no longer exists")
   const project = projectById(thread.projectId)
   if (project === undefined) throw new HostError("PROJECT_NOT_FOUND", "project no longer exists")
+  forgetSentContext(threadId)
   const launchRun = runForThread(thread)
   patchRuntime(threadId, { engine: "starting", engineError: undefined, lastError: undefined, sessionRules: undefined })
   const clock = stepClock()
@@ -735,6 +738,29 @@ function statusOf(end: NonNullable<Timeline["lastTurnEnd"]>): ThreadStatus {
 async function onTurnEnd(threadId: string, end: NonNullable<Timeline["lastTurnEnd"]>): Promise<void> {
   const thread = threadById(threadId)
   if (thread === undefined) return
+  const project = projectById(thread.projectId)
+  if (end.status === "completed" && getThreadTestingState(threadId).verifyBeforeDone &&
+      project !== undefined && project.remote === undefined && thread.setup === undefined && !quiet(threadId)) {
+    const root = thread.worktree?.cwd ?? project.path
+    const run = await runTestingMode(threadId, root, "suite")
+    const current = threadById(threadId)
+    const runtime = runtimeOf(threadId)
+    if (!current || runtime.timeline.lastTurnEnd?.turnId !== end.turnId || shouldQueue(runtime)) return
+    if (getThreadTestingState(threadId).verifyBeforeDone) {
+      const decision = run && evaluateVerificationGate(threadId, run)
+      if (decision?.action === "retry" && runtime.engine === "ready" &&
+          (current.worktree?.cwd ?? projectById(current.projectId)?.path) === root) {
+        void refreshGit(threadId)
+        void computeTurnChanges(threadId, end.turnId)
+        dispatch(threadId, { id: newId("q"), text: decision.failurePrompt, attachments: [] }, undefined, true)
+        return
+      }
+      if (decision?.action !== "pass") {
+        toast("error", decision?.action === "halt" ? decision.reason : "Verification could not complete. Review the test settings.")
+        end = { ...end, status: "failed" }
+      }
+    }
+  }
   noteTurnEnd(threadId, end)
   const active = threadOnScreen() === threadId
   patchThread(threadId, { updatedAt: end.at, lastStatus: statusOf(end), ...(active ? {} : { unread: true }) })
@@ -786,6 +812,7 @@ async function computeTurnChanges(threadId: string, turnId: string): Promise<voi
     for (const path of item.presentation.paths ?? []) paths.add(path)
   }
   if (paths.size === 0) return
+  markBuffersStaleForPaths(threadId, paths)
   try {
     const diff = parseOr(
       GitDiffSchema,
@@ -874,6 +901,7 @@ export async function refreshRemotes(threadId: string): Promise<void> {
 // Sending
 
 export interface SendInput {
+  readonly context?: readonly ContextBuffer[]
   readonly text: string
   readonly attachments?: readonly Attachment[]
   /** Skill ids to run with the message. */
@@ -919,10 +947,10 @@ export function send(threadId: string, input: SendInput): void {
 
   if (thread.mode === "goal" && runtimeOf(threadId).goal?.status !== "running") {
     patchRuntime(threadId, { goal: { objective: text, iteration: 1, max: GOAL_ITERATIONS, status: "running" } })
-    dispatch(threadId, { id: newId("q"), text: goalPrompt(text), attachments, ...(skills.length === 0 ? {} : { skills }), ...(trackUsage ? { trackUsage: true as const } : {}) }, text)
+    dispatch(threadId, { id: newId("q"), text: goalPrompt(text), attachments, ...(input.context ? { context: input.context } : {}), ...(skills.length === 0 ? {} : { skills }), ...(trackUsage ? { trackUsage: true as const } : {}) }, text)
     return
   }
-  const prompt: QueuedPrompt = { id: requestId, text, attachments, ...(skills.length === 0 ? {} : { skills }), ...(input.anyway === true ? { anyway: true as const } : {}), ...(trackUsage ? { trackUsage: true as const } : {}) }
+  const prompt: QueuedPrompt = { id: requestId, text, attachments, ...(input.context ? { context: input.context } : {}), ...(skills.length === 0 ? {} : { skills }), ...(input.anyway === true ? { anyway: true as const } : {}), ...(trackUsage ? { trackUsage: true as const } : {}) }
   if (shouldQueue(runtimeOf(threadId)) || waitingForCodexAccount(threadId)) {
     patchRuntime(threadId, (current) => ({ queue: [...current.queue, prompt] }))
     return
@@ -975,12 +1003,23 @@ export function quiet(threadId: string): boolean {
   return quietTests.some((test) => test(threadId))
 }
 
-function dispatch(threadId: string, prompt: QueuedPrompt, display?: string): void {
+function withContext(threadId: string, text: string, buffers?: readonly ContextBuffer[]) {
+  if (!buffers?.length) return { text, accepted: () => {} }
+  const { block, hashes } = prepareContextGroup(threadId, buffers, undefined, runtimeOf(threadId).engine === "ready")
+  return {
+    text: block ? `${block}\n\n${text}` : text,
+    accepted: () => { if (block) markContextGroupSent(threadId, hashes) },
+  }
+}
+
+function dispatch(threadId: string, prompt: QueuedPrompt, display?: string, verificationRetry = false): void {
+  if (!verificationRetry && getThreadTestingState(threadId).retriesUsed > 0) resetVerificationRetries(threadId)
+  const outgoing = withContext(threadId, prompt.text, prompt.context)
   const images = prompt.attachments.flatMap((attachment) => (attachment.previewUrl === undefined ? [] : [attachment.previewUrl]))
   const sent = prompt.attachments.map(({ path, kind, name, mediaType }) => ({ path, kind, name, ...(mediaType === undefined ? {} : { mediaType }) }))
   let key = ""
   patchRuntime(threadId, (current) => {
-    const added = addPendingUser(current.timeline, { text: display ?? prompt.text, attachments: prompt.attachments.length, images, sent, requestId: prompt.id, ...(prompt.trackUsage === true ? { trackUsage: true as const } : {}) })
+    const added = addPendingUser(current.timeline, { text: display ?? outgoing.text, attachments: prompt.attachments.length, images, sent, requestId: prompt.id, ...(prompt.trackUsage === true ? { trackUsage: true as const } : {}) })
     key = added.key
     return { timeline: added.timeline, lastError: undefined }
   })
@@ -1006,7 +1045,7 @@ function dispatch(threadId: string, prompt: QueuedPrompt, display?: string): voi
       }
       // A goal loop's own prompts go as they are; the person's message is what recall looks up.
       const recall = display === undefined && !quiet(threadId) && recalls(threadId)
-      let text = prompt.text
+      let text = outgoing.text
       if (thread?.backend === "codex" && threadById(threadId)?.codexRecapPending) {
         const engineId = await ensureEngine(threadId)
         if (engineRuns.get(engineId)?.connectionId !== thread.connectionId || threadById(threadId)?.connectionId !== thread.connectionId) throw new HostError("CONNECTION_NOT_READY", "Codex is switching accounts. Send again when it finishes.")
@@ -1023,6 +1062,7 @@ function dispatch(threadId: string, prompt: QueuedPrompt, display?: string): voi
       if (codex !== undefined && current !== undefined) engineRuns.set(engineIdFor(threadId), runForThread(current))
       // A resend after a lost answer goes under the same key, so the engine runs it once.
       await threadRpc(threadId, "turn.enqueue", { message: messageFor(text, prompt.attachments, prompt.skills), idempotencyKey: prompt.id, ...(codex === undefined ? {} : { codex }), ...(recall ? { recall: true } : {}) })
+      outgoing.accepted()
       if (prompt.trackUsage === true) recordAcceptedMessage(threadId, prompt.id)
       // An engine that never announced the turn still took the message.
       patchRuntime(threadId, (current) => ({ timeline: markUser(current.timeline, key, "sent") }))
@@ -1114,21 +1154,23 @@ export async function steer(threadId: string, input: SendInput, liveRequired = f
   const requestId = input.requestId ?? newId("s")
   const trackUsage = input.trackUsage === true
   noteRescue(threadId)
+  const outgoing = withContext(threadId, text, input.context)
   const liveOnly = runtimeOf(threadId).contract?.capabilities["turn.steer.live"] !== undefined
   let key = ""
   patchRuntime(threadId, (current) => {
-    const added = addPendingUser(current.timeline, { text, attachments: attachments.length, steer: true, requestId, ...(trackUsage ? { trackUsage: true as const } : {}) })
+    const added = addPendingUser(current.timeline, { text: outgoing.text, attachments: attachments.length, steer: true, requestId, ...(trackUsage ? { trackUsage: true as const } : {}) })
     key = added.key
     return { timeline: added.timeline }
   })
   try {
-    const answer = await threadRpc(threadId, "turn.steer", { message: messageFor(text, attachments, skills), idempotencyKey: requestId, ...(liveOnly ? { liveOnly: true } : {}) })
+    const answer = await threadRpc(threadId, "turn.steer", { message: messageFor(outgoing.text, attachments, skills), idempotencyKey: requestId, ...(liveOnly ? { liveOnly: true } : {}) })
     if (!liveOnly || (answer as { readonly steered?: unknown } | null)?.steered !== false) {
+      outgoing.accepted()
       if (trackUsage) recordAcceptedMessage(threadId, requestId)
       return
     }
     if (liveRequired) throw new Error("The turn is no longer accepting live guidance.")
-    const prompt: QueuedPrompt = { id: requestId, text, attachments, ...(skills.length === 0 ? {} : { skills }), ...(trackUsage ? { trackUsage: true as const } : {}) }
+    const prompt: QueuedPrompt = { id: requestId, text, attachments, ...(input.context ? { context: input.context } : {}), ...(skills.length === 0 ? {} : { skills }), ...(trackUsage ? { trackUsage: true as const } : {}) }
     patchRuntime(threadId, (current) => ({ timeline: removeItem(current.timeline, key), queue: [prompt, ...current.queue] }))
     const runtime = runtimeOf(threadId)
     if (!runtime.queuePaused && !shouldQueue(runtime)) dispatchNext(threadId)
@@ -1442,6 +1484,7 @@ export async function compactThread(threadId: string): Promise<void> {
   patchRuntime(threadId, { compacting: true })
   try {
     const result = await threadRpc(threadId, "session.compact", { reason: "manual" })
+    forgetSentContext(threadId)
     const removed = (result as { readonly removed?: unknown } | null)?.removed
     if (typeof removed === "number") toast(removed > 0 ? "success" : "info", removed > 0 ? "Context compacted" : "Nothing to compact yet")
   } catch (error) {

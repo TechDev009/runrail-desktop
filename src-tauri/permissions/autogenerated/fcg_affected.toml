@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fcg-affected"
+description = "Enables the fcg_affected command without any pre-configured scope."
+commands.allow = ["fcg_affected"]
+
+[[permission]]
+identifier = "deny-fcg-affected"
+description = "Denies the fcg_affected command without any pre-configured scope."
+commands.deny = ["fcg_affected"]

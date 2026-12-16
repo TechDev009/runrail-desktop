@@ -211,6 +211,7 @@ export function createTauriHost(): Host {
       call<FcgSliceResult>("fcg_slice", { root, spans, ...(contextLines === undefined ? {} : { contextLines }), ...(maxTokens === undefined ? {} : { maxTokens }) }),
     fcgAffected: ({ root, targets, maxHops, maxTokens }) =>
       call<FcgAffectedResult>("fcg_affected", { root, ...(targets === undefined ? {} : { targets }), ...(maxHops === undefined ? {} : { maxHops }), ...(maxTokens === undefined ? {} : { maxTokens }) }),
+    contextPathIgnored: (root, path) => call<boolean>("context_path_ignored", { root, path }),
     testingReadConfig: (root) => call<TestingConfigResponse>("testing_read_config", { root }),
     testingRun: ({ root, profile, approvedHash, timeoutSecs }) =>
       call<TestingRunResponse>("testing_run", { root, profile, approvedHash, ...(timeoutSecs === undefined ? {} : { timeoutSecs }) }),

@@ -14,21 +14,21 @@
 
   /* Surfaces, darkest to lightest: chrome, inset, content, then two raised steps. */
   --bg: #000000;
-  --inset: #0d0d0d;
-  --surface: #181818;
-  --surface-2: #212121;
-  --surface-3: #282828;
+  --inset: #0e0e0e;
+  --surface: #161616;
+  --surface-2: #1e1e1e;
+  --surface-3: #262626;
   /* A control's groove, and the chip that sits raised in it. */
-  --track: #1f1f1f;
-  --raised: #343434;
-  --surface-hover: rgba(255, 255, 255, 0.06);
-  --surface-active: rgba(255, 255, 255, 0.1);
-  --overlay-scrim: rgba(0, 0, 0, 0.6);
+  --track: #1b1b1b;
+  --raised: #303030;
+  --surface-hover: rgba(255, 255, 255, 0.07);
+  --surface-active: rgba(255, 255, 255, 0.12);
+  --overlay-scrim: rgba(0, 0, 0, 0.62);
 
   /* Lines */
-  --border: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --border-subtle: rgba(255, 255, 255, 0.05);
+  --border: rgba(255, 255, 255, 0.11);
+  --border-strong: rgba(255, 255, 255, 0.19);
+  --border-subtle: rgba(255, 255, 255, 0.06);
 
   /* Text: primary, secondary, tertiary, and faint (placeholders and disabled only). */
   --text: #f5f5f5;
@@ -330,7 +330,7 @@
   /* A page's column (Extensions, Settings). */
   --page-w: 880px;
   /* The hidden sidebar's icon rail. */
-  --rail-w: 52px;
+  --rail-w: 58px;
   --column: 780px;
   --gap: 8px;
 
@@ -383,25 +383,25 @@
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --bg: #f3f3f3;
-  --inset: #f6f6f6;
+  --bg: #ebebeb;
+  --inset: #f0f0f0;
   --surface: #ffffff;
-  --surface-2: #f9f9f9;
+  --surface-2: #f8f8f8;
   --surface-3: #efefef;
-  --track: #ebebeb;
+  --track: #e6e6e6;
   --raised: #ffffff;
-  --surface-hover: rgba(0, 0, 0, 0.045);
-  --surface-active: rgba(0, 0, 0, 0.08);
-  --overlay-scrim: rgba(0, 0, 0, 0.28);
+  --surface-hover: rgba(0, 0, 0, 0.055);
+  --surface-active: rgba(0, 0, 0, 0.095);
+  --overlay-scrim: rgba(0, 0, 0, 0.30);
 
-  --border: rgba(0, 0, 0, 0.09);
-  --border-strong: rgba(0, 0, 0, 0.16);
-  --border-subtle: rgba(0, 0, 0, 0.055);
+  --border: rgba(0, 0, 0, 0.13);
+  --border-strong: rgba(0, 0, 0, 0.22);
+  --border-subtle: rgba(0, 0, 0, 0.07);
 
-  --text: #1a1a1a;
-  --text-2: rgba(0, 0, 0, 0.77);
-  --text-3: rgba(0, 0, 0, 0.64);
-  --text-4: rgba(0, 0, 0, 0.36);
+  --text: #111111;
+  --text-2: #333333;
+  --text-3: #4f4f4f;
+  --text-4: #949494;
 
   --accent: #1a1a1a;
   --accent-hover: #333333;
@@ -473,7 +473,7 @@
   --syn-token-keyword: #cf222e;
   --syn-token-string: #0a3069;
   --syn-token-string-expression: #116329;
-  --syn-token-function: #8250df;
+  --syn-token-function: #6e3fd0;
   --syn-token-constant: #0550ae;
   --syn-token-parameter: #953800;
   --syn-token-comment: #6b6b6b;
@@ -505,7 +505,7 @@
   --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.1), 0 0 0 1px rgba(0, 0, 0, 0.06);
   --shadow-3: 0 20px 56px rgba(0, 0, 0, 0.16), 0 0 0 1px rgba(0, 0, 0, 0.07);
   --edge-light: inset 0 1px 0 rgba(255, 255, 255, 0.7);
-  --shadow-composer: 0 4px 16px rgba(0, 0, 0, 0.06);
+  --shadow-composer: 0 2px 8px rgba(0, 0, 0, 0.06), 0 0 0 1px var(--border-strong);
   --segment-track: rgba(0, 0, 0, 0.05);
   --segment-thumb: #ffffff;
   --segment-shadow: 0 1px 2px rgba(0, 0, 0, 0.1), 0 0 0 0.5px rgba(0, 0, 0, 0.04);

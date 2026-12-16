@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fcg-status"
+description = "Enables the fcg_status command without any pre-configured scope."
+commands.allow = ["fcg_status"]
+
+[[permission]]
+identifier = "deny-fcg-status"
+description = "Denies the fcg_status command without any pre-configured scope."
+commands.deny = ["fcg_status"]
