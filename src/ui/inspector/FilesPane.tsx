@@ -1,10 +1,11 @@
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { AtSign, ChevronDown, ChevronRight, File, FileText, Folder, FolderOpen, GitFork, ListTree, Pencil, RefreshCw, Search, SquareArrowOutUpRight, TriangleAlert, X } from "lucide-react"
+import { AtSign, ChevronDown, ChevronRight, File, FileText, Folder, FolderOpen, GitFork, ListTree, Pencil, Pin, RefreshCw, Search, SquareArrowOutUpRight, TriangleAlert, X } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react"
 import { confirmAction, EDITOR_LABELS, focusComposer, openInEditor, reveal, useEditors, workspaceOf } from "../../app/actions"
 import { useFiles } from "../../app/catalog"
 import { fileMenuItems, openFileMenu } from "../../app/fileMenu"
 import { previewWorkspaceFile, usePreviewRequest, type PreviewRequest } from "../../app/filePreview"
+import { pinBuffer } from "../../app/contextBuffers"
 import { fcgGoToDefinition } from "../../app/fcg"
 import { FileFcgDrawer, type FcgDrawerTab } from "./FcgWidgets"
 import { folderRpc, refreshFolderGit, showFolder, useFolderGit, useShownFolder } from "../../app/folderGit"
@@ -452,6 +453,19 @@ function FilePreview({ threadId, folder, path, preview, onBack }: { readonly thr
           </IconButton>
         )}
         <CopyButton text={path} label="Copy path" />
+        {state.content !== undefined && (
+          <IconButton
+            label="Pin file to context group"
+            size="sm"
+            onClick={() => {
+              const res = pinBuffer(threadId, { kind: "file_slice", label: basename(path), sourcePath: path, content: state.content ?? "" })
+              if (!res.ok) toast("error", res.message)
+              else toast("info", `Pinned ${res.buffer.label} (~${String(res.buffer.tokens)} tok)${res.buffer.redactions > 0 ? ` · ${String(res.buffer.redactions)} secret(s) redacted` : ""}.`)
+            }}
+          >
+            <Pin size={12} />
+          </IconButton>
+        )}
         <IconButton label="Mention in message" size="sm" onClick={() => mention(threadId, path, folder)}>
           <AtSign size={12} />
         </IconButton>

@@ -5,6 +5,8 @@ import { confirmAction, connectModel, openDialog, startNewThread, workspaceOf } 
 import { archiveWithUndo } from "../../app/archive"
 import { computerPlace, useComputerActivity } from "../../app/computerAgent"
 import { clearPageComments, elementLabel, pageCommentsBlock, removePageComment, usePageComments, type PageComment } from "../../app/pageComments"
+import { formatContextGroupForPrompt } from "../../app/contextBuffers"
+import { ContextGroupBar } from "./ContextGroupBar"
 import { useCatalog, useFiles } from "../../app/catalog"
 import { commandName, runSetupOn, runWorkflowNow, useRunnables } from "../../app/composerRuns"
 import { threadContext } from "../../app/threadMention"
@@ -862,8 +864,10 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
     setTokens([])
     clearPageComments(threadId)
     bytes.current.clear()
-    if (intent === "steer" && running && canSteer) await steer(threadId, { text: message, attachments: outgoing, skills, trackUsage: true })
-    else send(threadId, { text: message, attachments: outgoing, skills, trackUsage: true })
+    const contextBlock = formatContextGroupForPrompt(threadId)
+    const outgoingMessage = contextBlock.length > 0 ? `${contextBlock}\n\n${message}` : message
+    if (intent === "steer" && running && canSteer) await steer(threadId, { text: outgoingMessage, attachments: outgoing, skills, trackUsage: true })
+    else send(threadId, { text: outgoingMessage, attachments: outgoing, skills, trackUsage: true })
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
@@ -1035,6 +1039,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
               ))}
             </div>
           )}
+          {threadId !== undefined && <ContextGroupBar threadId={threadId} />}
           {(pastes.length > 0 || attachments.length > 0 || uploading > 0 || chipTokens.length > 0 || pageComments.length > 0) && (
             <div className="composer-attachments">
               {chipTokens.map((token) => (

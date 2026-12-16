@@ -5758,3 +5758,83 @@ button.welcome-card:hover > svg {
   background: color-mix(in srgb, var(--red) 16%, transparent);
   color: var(--red);
 }
+
+/* Unified Context Group bar above the composer (Phase 2) */
+.context-group-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  padding: var(--sp-4) var(--sp-8);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: var(--fs-xs);
+}
+
+.context-group-head {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  flex-shrink: 0;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+}
+
+.context-group-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4);
+  flex: 1;
+  min-width: 0;
+}
+
+.context-buffer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  max-width: 220px;
+  padding: var(--sp-2) var(--sp-6);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+}
+
+.context-buffer-chip.is-stale {
+  border-color: var(--amber);
+  background: var(--amber-soft);
+}
+
+.context-buffer-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-buffer-tok {
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+
+.context-buffer-warn {
+  color: var(--amber);
+  flex-shrink: 0;
+}
+
+.context-buffer-remove,
+.context-group-clear {
+  border: none;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--fs-xs);
+}
+
+.context-buffer-remove:hover,
+.context-group-clear:hover {
+  color: var(--text);
+}

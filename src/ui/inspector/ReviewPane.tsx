@@ -13,6 +13,7 @@ import {
   Lock,
   MessageSquare,
   Minus,
+  Pin,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -25,6 +26,7 @@ import { mergeDiff, PARTIAL_LIMIT } from "../../app/diffRefresh"
 import { refreshGit, send, steer, threadRpc } from "../../app/engines"
 import { openFileMenu } from "../../app/fileMenu"
 import { previewWorkspaceFile } from "../../app/filePreview"
+import { pinBuffer } from "../../app/contextBuffers"
 import { ReviewImpactBadge } from "./FcgWidgets"
 import { folderKey, folderRpc, NOT_A_REPOSITORY, patchFolderGit, refreshFolderGit, showFolder, useFolderGit, useShownFolder, type FolderGitView } from "../../app/folderGit"
 import { useReviewScopeRequest } from "../../app/panels"
@@ -416,6 +418,19 @@ function ReviewChanges({ threadId, folder }: { readonly threadId: string; readon
                 deleted={change.letter === "D"}
                 onJump={(targetPath, targetLine) => previewWorkspaceFile(workspace, targetPath, { ...at, line: targetLine })}
               />
+            )}
+            {file.sensitive !== true && file.patch !== undefined && file.patch.length > 0 && (
+              <IconButton
+                label="Pin diff to context group"
+                size="sm"
+                onClick={() => {
+                  const res = pinBuffer(threadId, { kind: "git_diff", label: `diff:${basename(file.path)}`, sourcePath: file.path, content: file.patch ?? "" })
+                  if (!res.ok) toast("error", res.message)
+                  else toast("info", `Pinned ${res.buffer.label} (~${String(res.buffer.tokens)} tok).`)
+                }}
+              >
+                <Pin size={12} />
+              </IconButton>
             )}
             {workspace !== undefined && change.letter !== "D" && (
               <IconButton label="Open file" size="sm" onClick={() => previewWorkspaceFile(workspace, file.path, at)}>
