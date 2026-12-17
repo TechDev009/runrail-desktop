@@ -64,7 +64,7 @@ whisper-rs = "0.16.0"
 # The desktop's portals on Wayland: quick chat's shortcut (GlobalShortcuts), and computer use's
 # remote desktop and screen cast, whose window picture comes over PipeWire, loaded at run time. On
 # async-io like the zbus already in the tree; ashpd's default would switch zbus to tokio.
-ashpd = { version = "0.13.13", default-features = false, features = ["async-io", "global_shortcuts", "remote_desktop", "screencast"] }
+ashpd = { version = "0.14.3", default-features = false, features = ["async-io", "global_shortcuts", "remote_desktop", "screencast"] }
 futures-util = "0.3"
 futures-lite = "2"
 # Browser previews: the GTK layer they sit in and WebKitGTK's snapshot of a page. Tauri's own.
@@ -77,11 +77,11 @@ keepawake = "0.6.1"
 # System notifications with a click that opens the thread; tauri-plugin-notification reports no
 # click on desktop.
 # 4.19 pulls in zbus 6 alongside the existing zbus 5 stack.
-notify-rust = "~4.18.2"
+notify-rust = "~4.19.0"
 # A second launch reopens the window, for desktops without a tray.
 tauri-plugin-single-instance = "2.5.2"
 # Asks the session bus whether a Secret Service runs. Already in the dependency tree.
-zbus = "5"
+zbus = "6"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
