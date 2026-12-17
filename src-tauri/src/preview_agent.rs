@@ -110,6 +110,7 @@ pub enum Script {
     },
     Console,
     Network,
+    VerifyReport,
     /// The person picks an element to comment on: the page shows a highlight
     /// until a click or Escape, and the click does not reach the page.
     PickStart,
@@ -199,6 +200,35 @@ const line = (entry) => clip(entry.method, 10) + " " + (entry.failed ? "failed (
 return done(entries.length === 0 ? "No network requests recorded since the page loaded." : String(bad) + " of the last " + String(entries.length) + " requests failed or returned an error status.\n" + entries.map(line).join("\n"));
 "#;
 
+const VERIFY_REPORT: &str = r#"
+const consoleEntries = Array.isArray(window.__runrailConsole) ? window.__runrailConsole : [];
+const consoleErrors = consoleEntries
+  .filter((e) => e && e.level !== "warn")
+  .slice(-20)
+  .map((e) => "[" + clip(e.level, 30) + "] " + clip(e.text, 400));
+const consoleWarnCount = consoleEntries.filter((e) => e && e.level === "warn").length;
+const networkEntries = Array.isArray(window.__runrailNetwork) ? window.__runrailNetwork : [];
+const networkErrors = networkEntries
+  .filter((e) => e && (e.failed || Number(e.status) >= 400))
+  .slice(-20)
+  .map((e) => clip(e.method, 10) + " " + (e.failed ? "failed (" + clip(e.failed, 120) + ")" : String(Number(e.status))) + " " + clip(e.url, 240));
+const bodyText = document.body ? String(document.body.innerText || "").trim() : "";
+const ok = consoleErrors.length === 0 && networkErrors.length === 0 && document.readyState === "complete" && bodyText.length > 0;
+return done(JSON.stringify({
+  ok,
+  url: location.origin + location.pathname,
+  title: clip(document.title, 200),
+  readyState: document.readyState,
+  hasBodyText: bodyText.length > 0,
+  consoleErrorCount: consoleErrors.length,
+  consoleWarnCount,
+  consoleErrors,
+  networkTotal: networkEntries.length,
+  networkErrorCount: networkErrors.length,
+  networkErrors
+}));
+"#;
+
 const PICK_START: &str = r##"
 if (window.__runrailPicking === true) return done("picking");
 const box = document.createElement("div");
@@ -274,6 +304,7 @@ pub fn script_source(script: &Script) -> BridgeResult<String> {
         Script::Snapshot => SNAPSHOT.to_string(),
         Script::Console => CONSOLE.to_string(),
         Script::Network => NETWORK.to_string(),
+        Script::VerifyReport => VERIFY_REPORT.to_string(),
         Script::PickStart => PICK_START.to_string(),
         Script::PickRead => PICK_READ.to_string(),
         Script::PickStop => PICK_STOP.to_string(),
@@ -510,6 +541,15 @@ mod tests {
         assert!(source.contains("__runrailNetwork"));
         // Queries can carry tokens, so the recorder keeps none.
         assert!(NETWORK_RECORDER.contains(r#"url.search ? "?..." : """#));
+    }
+
+    #[test]
+    fn verify_report_is_a_fixed_script() {
+        assert_eq!(serde_json::from_value::<Script>(serde_json::json!({ "action": "verifyReport" })).unwrap(), Script::VerifyReport);
+        let source = script_source(&Script::VerifyReport).unwrap();
+        assert!(source.contains("__runrailConsole"));
+        assert!(source.contains("__runrailNetwork"));
+        assert!(source.contains("location.origin + location.pathname"));
     }
 
     #[test]

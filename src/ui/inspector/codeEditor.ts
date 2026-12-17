@@ -5,6 +5,7 @@ import { highlightSelectionMatches, searchKeymap } from "@codemirror/search"
 import { Compartment, EditorState, type Extension } from "@codemirror/state"
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers } from "@codemirror/view"
 import { tags as t } from "@lezer/highlight"
+import { symbolAtPosition } from "../../app/fcg"
 
 /**
  * The Files pane's editor (CodeMirror 6). Loaded only when a file is edited, with
@@ -17,6 +18,8 @@ export interface CodeEditor {
   text(): string
   /** Replaces the text, as after reloading the file; the undo history starts over. */
   reset(text: string): void
+  /** Scrolls to a 1-based line number and places the cursor at its start. */
+  scrollToLine(line: number): void
   focus(): void
   destroy(): void
 }
@@ -27,6 +30,8 @@ export interface CodeEditorOptions {
   readonly path: string
   readonly onChange: (text: string) => void
   readonly onSave: () => void
+  /** Invoked on Cmd-click (macOS) or Ctrl-click over an identifier for Go-to-Definition. */
+  readonly onNavigateSymbol?: (symbol: string) => void
 }
 
 const highlight = HighlightStyle.define([
@@ -138,6 +143,20 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
         EditorView.updateListener.of((update) => {
           if (update.docChanged) options.onChange(update.state.sliceDoc())
         }),
+        EditorView.domEventHandlers({
+          mousedown: (event, view) => {
+            if (options.onNavigateSymbol === undefined) return false
+            if (!(event.metaKey || event.ctrlKey) || event.button !== 0) return false
+            const pos = view.posAtCoords({ x: event.clientX, y: event.clientY })
+            if (pos === null) return false
+            const line = view.state.doc.lineAt(pos)
+            const symbol = symbolAtPosition(line.text, pos - line.from)
+            if (symbol === null) return false
+            event.preventDefault()
+            options.onNavigateSymbol(symbol)
+            return true
+          },
+        }),
       ],
     })
   const view = new EditorView({ state: state(options.text), parent: options.parent })
@@ -147,6 +166,14 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
     reset: (text) => {
       view.setState(state(text))
       void languageFor(options.path).then((extension) => view.dispatch({ effects: language.reconfigure(extension) }))
+    },
+    scrollToLine: (line) => {
+      const clamped = Math.max(1, Math.min(line, view.state.doc.lines))
+      const info = view.state.doc.line(clamped)
+      view.dispatch({
+        selection: { anchor: info.from },
+        effects: EditorView.scrollIntoView(info.from, { y: "center" }),
+      })
     },
     focus: () => view.focus(),
     destroy: () => view.destroy(),

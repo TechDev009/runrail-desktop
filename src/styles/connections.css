@@ -413,25 +413,7 @@
 }
 
 .conn-back {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-6);
   align-self: flex-start;
-  height: var(--control-h-sm);
-  margin: calc(var(--sp-4) * -1) 0 calc(var(--sp-4) * -1) calc(var(--sp-6) * -1);
-  padding: 0 var(--sp-6);
-  border-radius: var(--radius-sm);
-  color: var(--text-3);
-  font-size: var(--fs-sm);
-}
-
-.conn-back:hover:not(:disabled) {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-
-.conn-back:disabled {
-  opacity: 0.5;
 }
 
 .conn-key-row {

@@ -23,13 +23,15 @@ jobs:
   test:
     name: Relay tests and dry run
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.2"
+          no-cache: true
       - run: bun test services/github-relay/test/relay.test.ts
       - run: bunx --bun wrangler@4.65.0 deploy --dry-run --config services/github-relay/wrangler.toml
 
@@ -38,22 +40,24 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: test
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     environment: github-relay
-    env:
-      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      GITHUB_APP_ID: ${{ secrets.GITHUB_APP_ID }}
-      GITHUB_APP_SLUG: ${{ secrets.GITHUB_APP_SLUG }}
-      GITHUB_APP_PRIVATE_KEY: ${{ secrets.GITHUB_APP_PRIVATE_KEY }}
-      WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.2"
+          no-cache: true
       - name: Validate deployment credentials
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GITHUB_APP_ID: ${{ secrets.GITHUB_APP_ID }}
+          GITHUB_APP_SLUG: ${{ secrets.GITHUB_APP_SLUG }}
+          GITHUB_APP_PRIVATE_KEY: ${{ secrets.GITHUB_APP_PRIVATE_KEY }}
+          WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
         run: |
           for name in CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN GITHUB_APP_ID GITHUB_APP_SLUG GITHUB_APP_PRIVATE_KEY WEBHOOK_SECRET; do
             if [ -z "${!name}" ]; then
@@ -62,6 +66,13 @@ jobs:
             fi
           done
       - name: Provision Worker secrets without logging values
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GITHUB_APP_ID: ${{ secrets.GITHUB_APP_ID }}
+          GITHUB_APP_SLUG: ${{ secrets.GITHUB_APP_SLUG }}
+          GITHUB_APP_PRIVATE_KEY: ${{ secrets.GITHUB_APP_PRIVATE_KEY }}
+          WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
         working-directory: services/github-relay
         run: |
           set -euo pipefail
@@ -71,5 +82,8 @@ jobs:
           node -e 'process.stdout.write(JSON.stringify({GITHUB_APP_ID:process.env.GITHUB_APP_ID,GITHUB_APP_SLUG:process.env.GITHUB_APP_SLUG,GITHUB_APP_PRIVATE_KEY:process.env.GITHUB_APP_PRIVATE_KEY,WEBHOOK_SECRET:process.env.WEBHOOK_SECRET}))' > "$secret_file"
           bunx --bun wrangler@4.65.0 secret bulk "$secret_file" --config wrangler.toml
       - name: Deploy Worker and Durable Object migration
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         working-directory: services/github-relay
         run: bunx --bun wrangler@4.65.0 deploy --config wrangler.toml

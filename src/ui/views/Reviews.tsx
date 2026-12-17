@@ -94,7 +94,7 @@ function ReviewList() {
       <div className="reviews-list-top" data-tauri-drag-region>
         <span className="reviews-title">Reviews</span>
         <IconButton label="Read again" size="sm" disabled={busy || connection.state !== "ready"} onClick={refresh}>
-          {busy ? <Spinner size={13} /> : <RefreshCw size={13} />}
+          {busy ? <Spinner size={14} /> : <RefreshCw size={14} />}
         </IconButton>
       </div>
       <form
@@ -104,7 +104,7 @@ function ReviewList() {
           submit()
         }}
       >
-        <Search size={13} aria-hidden="true" />
+        <Search size={14} aria-hidden="true" />
         <input
           value={query}
           maxLength={200}
@@ -147,7 +147,7 @@ function Group({ id, label, empty }: { readonly id: ReviewGroup; readonly label:
           {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           <span>{label}</span>
           {group.state === "ready" && <span className="reviews-count">{group.total}</span>}
-          {group.state === "loading" && <Spinner size={11} />}
+          {group.state === "loading" && <Spinner size={12} />}
         </button>
         {id === "team" && <TeamFilter />}
       </div>
@@ -198,8 +198,8 @@ function TeamFilter() {
       : teams === undefined
         ? [{ heading: "Reading your teams…", id: "loading" }]
         : [
-            { id: "all", label: "All my teams", ...(team === undefined ? { hint: <Check size={13} /> } : {}), onSelect: () => setReviewTeam(undefined) },
-            ...teams.map((item) => ({ id: `${item.org}/${item.slug}`, label: `${item.org}/${item.slug}`, ...(team?.org === item.org && team.slug === item.slug ? { hint: <Check size={13} /> } : {}), onSelect: () => setReviewTeam(item) })),
+            { id: "all", label: "All my teams", ...(team === undefined ? { hint: <Check size={14} /> } : {}), onSelect: () => setReviewTeam(undefined) },
+            ...teams.map((item) => ({ id: `${item.org}/${item.slug}`, label: `${item.org}/${item.slug}`, ...(team?.org === item.org && team.slug === item.slug ? { hint: <Check size={14} /> } : {}), onSelect: () => setReviewTeam(item) })),
           ]
   return (
     <Menu
@@ -269,7 +269,7 @@ function Connect() {
           {steps.map((step, index) => (
             <li key={step.title} className={cx("reviews-step", step.done && "is-done", index === next && "is-next")}>
               <span className="reviews-step-icon" aria-hidden="true">
-                {step.done ? <Check size={13} /> : index + 1}
+                {step.done ? <Check size={14} /> : index + 1}
               </span>
               <span className="reviews-step-text">
                 <span className="reviews-step-title">
@@ -290,7 +290,7 @@ function Connect() {
               Connect github.com
             </Button>
           ) : (
-            <Button icon={<RefreshCw size={13} />} loading={connection.state === "checking"} onClick={() => void loadReviews()}>
+            <Button icon={<RefreshCw size={14} />} loading={connection.state === "checking"} onClick={() => void loadReviews()}>
               Check again
             </Button>
           )}
@@ -345,17 +345,17 @@ function Detail() {
         <span className="reviews-bar-spacer" />
         {state?.state === "error" && <span className="reviews-note is-error">Could not read it again: {state.message}</span>}
         {detail.url !== undefined && (
-          <Button size="sm" variant="ghost" icon={<ExternalLink size={13} />} onClick={() => detail.url !== undefined && void openUrl(detail.url)}>
+          <Button size="sm" icon={<ExternalLink size={14} />} onClick={() => detail.url !== undefined && void openUrl(detail.url)}>
             GitHub
           </Button>
         )}
         {detail.state === "open" && mayMerge(detail) && (
-          <Button size="sm" icon={<GitMerge size={13} />} disabled={detail.draft} title={detail.draft ? "A draft cannot be merged" : undefined} onClick={() => setDialog("merge")}>
+          <Button size="sm" icon={<GitMerge size={14} />} disabled={detail.draft} title={detail.draft ? "A draft cannot be merged" : undefined} onClick={() => setDialog("merge")}>
             Merge…
           </Button>
         )}
         {detail.state === "open" && (
-          <Button size="sm" variant="primary" icon={<ScanSearch size={13} />} onClick={() => setDialog("review")}>
+          <Button size="sm" variant="primary" icon={<ScanSearch size={14} />} onClick={() => setDialog("review")}>
             Review with…
           </Button>
         )}
@@ -466,7 +466,7 @@ function Summary({ detail, refOf, onOpenFile }: { readonly detail: ReviewDetail;
           ) : (
             [...(thread === undefined ? [] : [thread]), ...reviews].map((item) => (
               <button key={item.id} type="button" className="reviews-thread" onClick={() => openThread(item.id)}>
-                <MessagesSquare size={13} aria-hidden="true" />
+                <MessagesSquare size={14} aria-hidden="true" />
                 <span>{item.title}</span>
               </button>
             ))
@@ -658,8 +658,8 @@ function FileChanges({
     <section id={fileAnchor(file.path)} className="reviews-diff" aria-label={file.path}>
       <header className="reviews-diff-head">
         <button type="button" className="reviews-diff-toggle" aria-expanded={open} onClick={onToggle}>
-          {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-          <FileDiff size={13} aria-hidden="true" />
+          {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          <FileDiff size={14} aria-hidden="true" />
           <span className="reviews-diff-path">{file.path}</span>
           <span className="reviews-add">+{file.additions}</span>
           <span className="reviews-del">−{file.deletions}</span>

@@ -78,7 +78,7 @@ export function UsageView() {
                 <option value="all">All retained history</option>
               </Select>
             </label>
-            <Button variant="ghost" size="sm" onClick={() => confirmAction({
+            <Button size="sm" onClick={() => confirmAction({
                 title: "Clear usage history?",
                 body: "This removes the local activity summaries saved on this computer.",
                 confirm: "Clear history",

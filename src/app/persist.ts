@@ -1,6 +1,7 @@
 import { z } from "zod"
-import { CONNECTION_ID, EDITOR_IDS, toHostError, type BackendId, type EditorId, type Thinking } from "../host/types"
+import { CONNECTION_ID, EDITOR_IDS, toHostError, type BackendId, type EditorId, type PermissionRule, type Thinking } from "../host/types"
 import { DEFAULT_TONE_VOLUME } from "../lib/tones"
+import { mergePermissionRules, sanitizePermissionRules } from "./approvalRules"
 import type { ConnectedTo } from "./gitHosts"
 import { MAX_PANES } from "./split"
 import { EXTERNAL_SOURCES } from "../protocol/schemas"
@@ -42,7 +43,7 @@ export function paletteChange(prefs: Pick<Prefs, "accent">, palette: Palette): P
 export function glassAvailable(platform: string | undefined): boolean {
   return platform === "macos"
 }
-export const PANEL_KINDS = ["review", "files", "tasks", "terminal", "browser", "simulator", "android"] as const
+export const PANEL_KINDS = ["review", "files", "buffers", "tasks", "terminal", "browser", "simulator", "android"] as const
 export type PanelKind = (typeof PANEL_KINDS)[number]
 
 /** One tab in a thread's side panel. A browser tab keeps the page's origin and path only. */
@@ -59,7 +60,7 @@ export interface PanelState {
 
 /** How many of each a thread's panel holds, and how many threads' panels are kept. */
 export const PANEL_LIMITS = { tabs: 12, terminal: 6, browser: 4, threads: 200 } as const
-export const SINGLE_PANELS: ReadonlySet<PanelKind> = new Set(["review", "files", "tasks", "simulator", "android"])
+export const SINGLE_PANELS: ReadonlySet<PanelKind> = new Set(["review", "files", "buffers", "tasks", "simulator", "android"])
 export type ThreadStatus = "idle" | "running" | "waiting" | "completed" | "failed" | "stopped"
 /** Turns whose model a thread remembers for its rows; older turns show the thread's own. */
 export const MAX_THREAD_RUNS = 64
@@ -93,6 +94,11 @@ export interface Project {
    * sealed, by the host, and handed to the next preview. Off unless the person turns it on.
    */
   readonly browserSignIns?: true
+  /**
+   * Scoped permission rules for this project: guardrails (ask/deny) and allow shortcuts layered on
+   * top of the thread's permission preset.
+   */
+  readonly permissionRules?: readonly PermissionRule[]
   /**
    * The machine the project lives on, by its id in the host's list, with its
    * host for display; `path` is then a path on that machine.
@@ -142,6 +148,7 @@ export interface ThreadMeta {
   /** Selection used by each completed or started turn, kept so old rows survive a model switch. */
   readonly runHistory?: readonly ThreadRun[]
   readonly thinking?: Thinking
+  readonly codexRecapPending?: boolean
   readonly fastMode?: boolean
   readonly mode: ThreadMode
   readonly permission: PermissionPreset
@@ -221,7 +228,7 @@ export interface Prefs {
   readonly theme: Theme
   readonly palette: Palette
   readonly accent: Accent
-  /** macOS: the sidebar shows the system's translucent material. */
+  /** Translucent panels and menus, with native sidebar material where available. */
   readonly sidebarGlass: boolean
   /** Commits and pushes from the Review pane run the repository's own git hooks, as `git` does. */
   readonly gitHooks: boolean
@@ -235,6 +242,8 @@ export interface Prefs {
   readonly followUp: "queue" | "steer"
   readonly defaultBackend: BackendId
   readonly defaultPermission: PermissionPreset
+  /** Global scoped permission rules applied across all projects. */
+  readonly permissionRules?: readonly PermissionRule[]
   readonly defaultModel?: string
   /** Connection `defaultModel` is reached through. */
   readonly defaultConnectionId?: string
@@ -303,7 +312,7 @@ export interface Prefs {
   readonly codeFont: CodeFont
   /** Where a file named in an answer opens: Runrail's Files pane, or the person's editor. */
   readonly fileLinks: "app" | "editor"
-  /** A paste longer than this many characters becomes one line in the composer; 0 never folds. */
+  /** A paste longer than this many characters appears as a text attachment. Zero keeps all pastes inline. */
   readonly pasteThreshold: PasteThreshold
   /** The login shell new terminals run; unset means the person's own shell. */
   readonly terminalShell?: string
@@ -572,7 +581,7 @@ export const DEFAULT_PREFS: Prefs = {
   systemNotifications: "background",
   notifyOn: DEFAULT_NOTIFY_ON,
   quietMinutes: 5,
-  officeMode: "off",
+  officeMode: "list",
   motion: "system",
   voice: DEFAULT_VOICE,
   uiFont: "system",
@@ -663,6 +672,7 @@ const ProjectSchema = z.object({
     .optional()
     .catch(undefined),
   browserSignIns: z.literal(true).optional().catch(undefined),
+  permissionRules: z.array(z.unknown()).transform(sanitizePermissionRules).optional().catch(undefined),
   remote: z
     .object({ id: z.string().regex(/^rm-[A-Za-z0-9]{1,37}$/), host: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._@-]{0,252}$/) })
     .optional()
@@ -703,6 +713,7 @@ const ThreadSchema = z.object({
     .optional()
     .catch(undefined),
   thinking: ThinkingSchema.optional(),
+  codexRecapPending: z.boolean().optional(),
   fastMode: z.boolean().default(false),
   mode: z.enum(["agent", "plan", "goal"]).catch("agent"),
   permission: Permission.catch("ask"),
@@ -791,6 +802,7 @@ const PrefsSchema = z.object({
   followUp: z.enum(["queue", "steer"]).catch("queue"),
   defaultBackend: Backend.catch("native"),
   defaultPermission: Permission.default("auto").catch("ask"),
+  permissionRules: z.array(z.unknown()).transform(sanitizePermissionRules).optional().catch(undefined),
   defaultModel: z.string().max(256).optional(),
   defaultConnectionId: ConnectionId.optional().catch(undefined),
   defaultToolModel: z.string().regex(TOOL_MODEL_ID).optional().catch(undefined),
@@ -830,7 +842,7 @@ const PrefsSchema = z.object({
   memory: z.object({ recall: z.boolean().catch(true), suggest: z.boolean().catch(true) }).catch(DEFAULT_MEMORY_PREFS),
   integrationGrants: z.partialRecord(z.enum(["threads", "planner", "executor", "reviewer"]), z.record(z.string().regex(/^(mcp:)?[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/), z.enum(["off", "read", "ask", "write"]))).catch({}),
   quietMinutes: z.union([z.literal(0), z.literal(2), z.literal(5), z.literal(10), z.literal(15), z.literal(30)]).catch(5),
-  officeMode: z.enum(["off", "office", "list"]).catch("off"),
+  officeMode: z.enum(["off", "office", "list"]).catch("list"),
   learn: z.enum(LEARN_LEVELS).optional().catch(undefined),
   game: z.boolean().optional().catch(undefined),
   nifra: z.boolean().optional().catch(undefined),
@@ -1162,6 +1174,15 @@ export function withInstructions(spec: BehaviorSpec, instructions: string | unde
 /** The terminal shell the person chose, if any; the host refuses one the system does not list. */
 export function withShell(spec: BehaviorSpec, shell: string | undefined): BehaviorSpec {
   return shell === undefined ? spec : { ...spec, shell }
+}
+
+export function withPermissionRules(
+  spec: BehaviorSpec,
+  globalRules: readonly PermissionRule[] | undefined,
+  projectRules: readonly PermissionRule[] | undefined,
+): BehaviorSpec {
+  const rules = mergePermissionRules(globalRules, projectRules, spec.rules)
+  return rules.length === spec.rules.length && rules.every((rule, index) => rule === spec.rules[index]) ? spec : { ...spec, rules }
 }
 
 /** Maps the UI's permission preset and mode onto engine behavior configuration. */

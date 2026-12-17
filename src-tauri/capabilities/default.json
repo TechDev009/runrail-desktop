@@ -150,6 +150,15 @@
     "allow-preview-script",
     "allow-preview-eval",
     "allow-preview-screenshot",
-    "allow-preview-zoom"
+    "allow-preview-zoom",
+    "allow-fcg-status",
+    "allow-fcg-find",
+    "allow-fcg-outline",
+    "allow-fcg-impact",
+    "allow-fcg-slice",
+    "allow-fcg-affected",
+    "allow-context-path-ignored",
+    "allow-testing-read-config",
+    "allow-testing-run"
   ]
 }

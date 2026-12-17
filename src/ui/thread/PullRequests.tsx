@@ -188,7 +188,7 @@ export function PullRequestDetails({ threadId, pull, loading = false, card = fal
                 <button type="button" className="pr-check" disabled={check.url === undefined} onClick={() => check.url !== undefined && void openUrl(check.url)} title={check.url === undefined ? check.name : `Open ${check.name}`}>
                   <Icon size={12} className={`tone-${tone}`} />
                   <span className="pr-check-name">{check.name}</span>
-                  {check.url !== undefined && <ExternalLink size={11} className="muted" />}
+                  {check.url !== undefined && <ExternalLink size={12} className="muted" />}
                 </button>
               </li>
             )
@@ -204,12 +204,12 @@ export function PullRequestDetails({ threadId, pull, loading = false, card = fal
           </Button>
         )}
         {pull.url !== undefined && (
-          <Button size="sm" variant="ghost" icon={<Copy size={12} />} onClick={() => pull.url !== undefined && void navigator.clipboard.writeText(pull.url).then(() => toast("success", "Link copied"))}>
+          <Button size="sm" icon={<Copy size={12} />} onClick={() => pull.url !== undefined && void navigator.clipboard.writeText(pull.url).then(() => toast("success", "Link copied"))}>
             Copy link
           </Button>
         )}
         {!card && (
-          <Button size="sm" variant="ghost" icon={loading ? <Spinner size={11} /> : <RefreshCw size={12} />} onClick={() => void refreshPullRequests(threadId, "click")}>
+          <Button size="sm" icon={loading ? <Spinner size={12} /> : <RefreshCw size={12} />} onClick={() => void refreshPullRequests(threadId, "click")}>
             Refresh
           </Button>
         )}
@@ -234,7 +234,7 @@ function ThreadReviewFeedback({ pull, onDialog }: { readonly pull: PullRequestSt
     <section className="pr-review-feedback" aria-label="Review feedback">
       <div className="pr-review-feedback-title">Review feedback</div>
       {state?.state === "error" && result === undefined && <p className="muted">{state.message ?? "Could not read review feedback."}</p>}
-      {(state === undefined || (state.state === "loading" && result === undefined)) && <p className="muted"><Spinner size={11} /> Reading inline comments…</p>}
+      {(state === undefined || (state.state === "loading" && result === undefined)) && <p className="muted"><Spinner size={12} /> Reading inline comments…</p>}
       {result !== undefined && comments.length === 0 && <p className="muted">No inline review comments</p>}
       {result !== undefined && comments.map(({ reviewThread, comment }) => {
         const line = reviewThread.line ?? reviewThread.originalLine
@@ -324,7 +324,6 @@ function CiActions({ threadId, pull, onDialog }: { readonly threadId: string; re
       {merges && pull.draft !== true && !green && (
         <Button
           size="sm"
-          variant="ghost"
           icon={<GitMerge size={12} />}
           onClick={() => {
             // The confirmation opens over the window, so the popover makes way for it.
@@ -386,7 +385,7 @@ function ConnectGitHub({ threadId }: { readonly threadId: string }) {
           </p>
           {status === "checking" || status === undefined ? (
             <p className="muted">
-              <Spinner size={11} /> Checking the GitHub CLI…
+              <Spinner size={12} /> Checking the GitHub CLI…
             </p>
           ) : status === "failed" ? (
             <p className="muted">The GitHub CLI could not be asked. Try again from this project's settings.</p>
@@ -402,9 +401,9 @@ function ConnectGitHub({ threadId }: { readonly threadId: string }) {
             <p className="muted">Install the GitHub CLI (gh), sign in with gh auth login, then open this again.</p>
           )}
           {projectId !== undefined && (
-            <button type="button" className="link-button" onClick={() => openProjectSettings(projectId)}>
+            <Button size="sm" onClick={() => openProjectSettings(projectId)}>
               Project settings
-            </button>
+            </Button>
           )}
         </div>
       )}

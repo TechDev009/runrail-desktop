@@ -100,7 +100,7 @@ fn runrail_api() -> &'static str {
         if (subscriptions.size >= 1) throw new Error("Runrail app already has a subscription");
         let stopped = false, busy = false, previous;
         const tick = async () => {
-          if (stopped || busy) return;
+          if (stopped || busy || document.hidden) return;
           busy = true;
           try {
             const next = await api.app.snapshot();
@@ -109,9 +109,11 @@ fn runrail_api() -> &'static str {
           } catch (error) { console.error(error); }
           finally { busy = false; }
         };
+        const onVisible = () => { if (!document.hidden) void tick(); };
+        document.addEventListener("visibilitychange", onVisible);
         void tick();
         const timer = window.setInterval(() => void tick(), Math.max(1000, Math.min(30000, Number(interval) || 1000)));
-        const stop = () => { if (stopped) return; stopped = true; window.clearInterval(timer); subscriptions.delete(stop); };
+        const stop = () => { if (stopped) return; stopped = true; window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); subscriptions.delete(stop); };
         subscriptions.add(stop);
         return stop;
       },

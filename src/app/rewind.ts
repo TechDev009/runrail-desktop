@@ -5,7 +5,7 @@ import { beginEpoch, isBusy, loadHistory, type SentAttachment, type TimelineItem
 import { systemRpc } from "./connections"
 import { deleteThread, threadRpc } from "./engines"
 import { newId, type ThreadMeta } from "./persist"
-import { createThread, get, openThread, patchRuntime, patchThread, runtimeOf, set, threadById, toast } from "./store"
+import { createThread, draftFromPrompt, get, openThread, patchRuntime, patchThread, runtimeOf, set, threadById, toast } from "./store"
 
 /**
  * Rewind and Edit: a thread goes back to before one of its messages,
@@ -154,7 +154,7 @@ export async function runRewind(plan: RewindPlan, files: readonly string[]): Pro
     if (plan.edit) {
       const attachments = plan.attachments.map((attachment) => ({ id: newId("a"), ...attachment }))
       set((state) => ({
-        drafts: { ...state.drafts, [thread.id]: plan.text },
+        ...draftFromPrompt(state, thread.id, plan.text),
         ...(attachments.length === 0 ? {} : { editAttachments: { ...state.editAttachments, [thread.id]: attachments } }),
         focusComposer: state.focusComposer + 1,
       }))

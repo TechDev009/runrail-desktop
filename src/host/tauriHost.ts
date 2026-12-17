@@ -1,7 +1,15 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { openUrl } from "@tauri-apps/plugin-opener"
-import type { AgentDefinition, AndroidApp, AndroidDevice, AndroidStatus, ComputerAccess, ComputerApp, CustomScreenRequest, CustomScreenSource, EditorId, EngineInfo, EngineStartInput, GithubRelayEvent, GithubRelayStatus, Host, HostInfo, ImportedSkill, ListenInput, LoginItemStatus, McpServer, ModelProgress, NotifyStatus, OtherTools, PreviewState, ProjectInstructions, RunningComputerApp, SimulatorApp, SimulatorDevice, SimulatorScreen, SimulatorStatus, StartupTiming, StreamFrame, StreamState, Unsubscribe, VoiceDevice, VoiceEvent, VoiceModel, PhoneCall, PhonePushTarget, NewPhoneHook, PhoneShare, PhoneStatus, QuickMessage, QuickStatus, RemoteCheck, TailscaleStatus, RemoteMachine, WakeServiceStatus, WorkspaceInfo, SignInsSupport } from "./types"
+import type {
+  FcgAffectedResult,
+  FcgFindResult,
+  FcgImpactResult,
+  FcgOutlineResult,
+  FcgSliceResult,
+  FcgStatus,
+  TestingConfigResponse,
+  TestingRunResponse, AgentDefinition, AndroidApp, AndroidDevice, AndroidStatus, ComputerAccess, ComputerApp, CustomScreenRequest, CustomScreenSource, EditorId, EngineInfo, EngineStartInput, GithubRelayEvent, GithubRelayStatus, Host, HostInfo, ImportedSkill, ListenInput, LoginItemStatus, McpServer, ModelProgress, NotifyStatus, OtherTools, PreviewState, ProjectInstructions, RunningComputerApp, SimulatorApp, SimulatorDevice, SimulatorScreen, SimulatorStatus, StartupTiming, StreamFrame, StreamState, Unsubscribe, VoiceDevice, VoiceEvent, VoiceModel, PhoneCall, PhonePushTarget, NewPhoneHook, PhoneShare, PhoneStatus, QuickMessage, QuickStatus, RemoteCheck, TailscaleStatus, RemoteMachine, WakeServiceStatus, WorkspaceInfo, SignInsSupport } from "./types"
 import { HostError, toHostError } from "./types"
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -192,6 +200,21 @@ export function createTauriHost(): Host {
     previewScript: (tab, script, anySite) => call<{ text: string }>("preview_script", { tab, script, anySite }),
     previewEval: (tab, expression, anySite) => call<{ text: string }>("preview_eval", { tab, expression, anySite }),
     previewScreenshot: (tab, anySite, width) => call<{ mediaType: "image/jpeg" | "image/png"; dataBase64: string }>("preview_screenshot", { tab, anySite, ...(width === undefined ? {} : { width }) }),
+    fcgStatus: (root) => call<FcgStatus>("fcg_status", { root }),
+    fcgFind: ({ root, query, kind, pathPrefix, maxTokens }) =>
+      call<FcgFindResult>("fcg_find", { root, query, ...(kind === undefined ? {} : { kind }), ...(pathPrefix === undefined ? {} : { pathPrefix }), ...(maxTokens === undefined ? {} : { maxTokens }) }),
+    fcgOutline: ({ root, paths, depth, maxTokens }) =>
+      call<FcgOutlineResult>("fcg_outline", { root, paths, ...(depth === undefined ? {} : { depth }), ...(maxTokens === undefined ? {} : { maxTokens }) }),
+    fcgImpact: ({ root, target, direction, hops, includeTests, maxTokens }) =>
+      call<FcgImpactResult>("fcg_impact", { root, target, ...(direction === undefined ? {} : { direction }), ...(hops === undefined ? {} : { hops }), ...(includeTests === undefined ? {} : { includeTests }), ...(maxTokens === undefined ? {} : { maxTokens }) }),
+    fcgSlice: ({ root, spans, contextLines, maxTokens }) =>
+      call<FcgSliceResult>("fcg_slice", { root, spans, ...(contextLines === undefined ? {} : { contextLines }), ...(maxTokens === undefined ? {} : { maxTokens }) }),
+    fcgAffected: ({ root, targets, maxHops, maxTokens }) =>
+      call<FcgAffectedResult>("fcg_affected", { root, ...(targets === undefined ? {} : { targets }), ...(maxHops === undefined ? {} : { maxHops }), ...(maxTokens === undefined ? {} : { maxTokens }) }),
+    contextPathIgnored: (root, path) => call<boolean>("context_path_ignored", { root, path }),
+    testingReadConfig: (root) => call<TestingConfigResponse>("testing_read_config", { root }),
+    testingRun: ({ root, profile, approvedHash, timeoutSecs }) =>
+      call<TestingRunResponse>("testing_run", { root, profile, approvedHash, ...(timeoutSecs === undefined ? {} : { timeoutSecs }) }),
     updateCheck: () => call<unknown>("update_check"),
     updateInstall: () => call<void>("update_install"),
     openUrl: async (url) => {

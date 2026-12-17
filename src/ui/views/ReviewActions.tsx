@@ -71,7 +71,7 @@ export function ReviewDialog({ detail, refOf, onClose }: { readonly detail: Revi
         width={480}
         footer={
           <>
-            <Button variant="ghost" onClick={onClose}>
+            <Button onClick={onClose}>
               Cancel
             </Button>
             <Button
@@ -121,7 +121,7 @@ export function ReviewDialog({ detail, refOf, onClose }: { readonly detail: Revi
       width={520}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button onClick={onClose}>
             Cancel
           </Button>
           <Button variant="primary" loading={busy} disabled={problem !== undefined} onClick={() => void start()}>
@@ -159,7 +159,7 @@ export function ReviewDialog({ detail, refOf, onClose }: { readonly detail: Revi
         </div>
         {problem !== undefined && (
           <p className="form-warning" role="status">
-            <TriangleAlert size={13} />{" "}
+            <TriangleAlert size={14} />{" "}
             {runProblemText(
               problem,
               anyConnected(catalog),
@@ -176,7 +176,7 @@ export function ReviewDialog({ detail, refOf, onClose }: { readonly detail: Revi
         </p>
         {error !== undefined && (
           <p className="form-warning" role="alert">
-            <CircleAlert size={13} /> {error}
+            <CircleAlert size={14} /> {error}
           </p>
         )}
       </div>
@@ -227,17 +227,17 @@ function ReviewResult({
         <h2>Review by {tool}</h2>
         <span className="muted">{earlier > 0 ? `${String(earlier)} earlier` : ""}</span>
         <span className="reviews-bar-spacer" />
-        <Button size="sm" variant="ghost" icon={<MessagesSquare size={13} />} onClick={() => openThread(thread.id)}>
+        <Button size="sm" icon={<MessagesSquare size={14} />} onClick={() => openThread(thread.id)}>
           Open thread
         </Button>
       </header>
       {status === "waiting" ? (
         <p className="review-result-note">
-          <CircleAlert size={13} /> {tool} is waiting for your answer in the thread.
+          <CircleAlert size={14} /> {tool} is waiting for your answer in the thread.
         </p>
       ) : busy ? (
         <p className="review-result-note" role="status">
-          <LoaderCircle size={13} className="spin" /> Reviewing…
+          <LoaderCircle size={14} className="spin" /> Reviewing…
         </p>
       ) : result === undefined ? (
         <p className="review-result-note muted">{status === "failed" || status === "stopped" ? "The review stopped before it answered." : "No answer yet."}</p>
@@ -260,7 +260,7 @@ function ReviewResult({
           {result.summary !== undefined && <p className="review-result-summary">{result.summary}</p>}
           {moved && (
             <p className="form-warning">
-              <TriangleAlert size={13} /> The pull request changed since this review. Review it again to post findings on the new head.
+              <TriangleAlert size={14} /> The pull request changed since this review. Review it again to post findings on the new head.
             </p>
           )}
           {findings.length === 0 ? (
@@ -289,7 +289,7 @@ function ReviewResult({
               <span className="muted">
                 {included.length} of {findings.length} included
               </span>
-              <Button size="sm" variant="primary" icon={<Send size={13} />} disabled={included.length === 0 || moved || thread.review?.headCommit === undefined} onClick={() => setPosting(true)}>
+              <Button size="sm" variant="primary" icon={<Send size={14} />} disabled={included.length === 0 || moved || thread.review?.headCommit === undefined} onClick={() => setPosting(true)}>
                 Post to GitHub…
               </Button>
             </footer>
@@ -344,11 +344,11 @@ function FindingCard({
         )}
         <span className="reviews-bar-spacer" />
         {!dismissed && (
-          <Button size="sm" variant="ghost" icon={<Wrench size={13} />} onClick={onFix}>
+          <Button size="sm" icon={<Wrench size={14} />} onClick={onFix}>
             Fix in a new thread
           </Button>
         )}
-        <Button size="sm" variant="ghost" icon={dismissed ? undefined : <X size={13} />} onClick={() => onMark(dismissed ? undefined : "dismissed")}>
+        <Button size="sm" icon={dismissed ? undefined : <X size={14} />} onClick={() => onMark(dismissed ? undefined : "dismissed")}>
           {dismissed ? "Restore" : "Dismiss"}
         </Button>
       </div>
@@ -403,10 +403,10 @@ function PostDialog({ refOf, commit, findings, tool, onClose }: { readonly refOf
       width={620}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" icon={<Send size={13} />} loading={busy} disabled={post === undefined} onClick={() => void confirm()}>
+          <Button variant="primary" icon={<Send size={14} />} loading={busy} disabled={post === undefined} onClick={() => void confirm()}>
             Continue…
           </Button>
         </>
@@ -447,7 +447,7 @@ function PostDialog({ refOf, commit, findings, tool, onClose }: { readonly refOf
         )}
         {error !== undefined && (
           <p className="form-warning" role="alert">
-            <CircleAlert size={13} /> {error}
+            <CircleAlert size={14} /> {error}
           </p>
         )}
       </div>
@@ -503,10 +503,10 @@ export function MergeDialog({ detail, refOf, onClose }: { readonly detail: Revie
       width={520}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" icon={<GitMerge size={13} />} loading={busy} disabled={method === undefined || headCommit === undefined} onClick={() => void confirm()}>
+          <Button variant="primary" icon={<GitMerge size={14} />} loading={busy} disabled={method === undefined || headCommit === undefined} onClick={() => void confirm()}>
             Continue…
           </Button>
         </>
@@ -515,13 +515,13 @@ export function MergeDialog({ detail, refOf, onClose }: { readonly detail: Revie
       <div className="form">
         {(detail.checksState === "failed" || detail.checksState === "pending") && (
           <p className="form-warning" role="status">
-            <TriangleAlert size={13} /> {detail.checksState === "failed" ? "Some checks failed on the head commit." : "Checks are still running on the head commit."}
+            <TriangleAlert size={14} /> {detail.checksState === "failed" ? "Some checks failed on the head commit." : "Checks are still running on the head commit."}
           </p>
         )}
         {merge.tone !== "green" && <p className={cx("reviews-line", `tone-${merge.tone}`)}>{merge.text}</p>}
         {methods.length === 0 ? (
           <p className="form-warning">
-            <CircleAlert size={13} /> This repository allows no merge method this sign-in can use.
+            <CircleAlert size={14} /> This repository allows no merge method this sign-in can use.
           </p>
         ) : (
           <label className="field">
@@ -559,7 +559,7 @@ export function MergeDialog({ detail, refOf, onClose }: { readonly detail: Revie
         </p>
         {error !== undefined && (
           <p className="form-warning" role="alert">
-            <CircleAlert size={13} /> {error}
+            <CircleAlert size={14} /> {error}
           </p>
         )}
       </div>

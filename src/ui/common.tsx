@@ -11,7 +11,7 @@ export function cx(...parts: readonly (string | false | null | undefined)[]): st
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   readonly ref?: Ref<HTMLButtonElement>
-  readonly variant?: "primary" | "secondary" | "ghost" | "danger" | "subtle"
+  readonly variant?: "primary" | "secondary" | "danger"
   readonly size?: "sm" | "md"
   readonly loading?: boolean
   readonly icon?: ReactNode
@@ -454,8 +454,9 @@ export function Popover({
   width = 280,
   room,
   className,
+  takeFocus = true,
 }: {
-  readonly trigger: (props: { readonly open: boolean; readonly toggle: () => void; readonly ref: RefObject<HTMLButtonElement | null> }) => ReactNode
+  readonly trigger: (props: { readonly open: boolean; readonly toggle: () => void; readonly close: () => void; readonly ref: RefObject<HTMLButtonElement | null> }) => ReactNode
   readonly children: (close: () => void) => ReactNode
   /** `center` sits the panel over the middle of its trigger. */
   readonly align?: "start" | "end" | "center"
@@ -464,6 +465,8 @@ export function Popover({
   /** The height the content wants. With less than this on its side, the panel opens on the side with more. */
   readonly room?: number
   readonly className?: string
+  /** Off for a panel opened by hovering, which must not move the keyboard out of where it is. */
+  readonly takeFocus?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const anchor = useRef<HTMLButtonElement | null>(null)
@@ -507,13 +510,13 @@ export function Popover({
   const placed = position !== undefined
   // Focus moves into the panel once it is on screen, so it can be used without a pointer.
   useEffect(() => {
-    if (!open || !placed) return
+    if (!open || !placed || !takeFocus) return
     const node = panel.current
     ;(node?.querySelector<HTMLElement>("[data-autofocus]") ?? node)?.focus()
-  }, [open, placed])
+  }, [open, placed, takeFocus])
   return (
     <>
-      {trigger({ open, toggle: () => setOpen((value) => !value), ref: anchor })}
+      {trigger({ open, toggle: () => setOpen((value) => !value), close, ref: anchor })}
       {open &&
         position !== undefined &&
         createPortal(
@@ -785,7 +788,7 @@ export function Select({
             </span>
           ))}
         </span>
-        {!plain && <ChevronDown size={13} className="select-chevron" aria-hidden />}
+        {!plain && <ChevronDown size={14} className="select-chevron" aria-hidden />}
       </button>
       {open &&
         position !== undefined &&
@@ -910,7 +913,7 @@ export function Modal({
           <div className="modal-title">{title}</div>
           {dismissible && (
             <IconButton label="Close" size="sm" className="modal-close" onClick={onClose}>
-              <X size={15} />
+              <X size={16} />
             </IconButton>
           )}
         </div>
@@ -999,7 +1002,7 @@ export function CopyButton({ text, label = "Copy" }: { readonly text: string; re
         })
       }}
     >
-      {copied ? <Check size={13} /> : <CopyIcon />}
+      {copied ? <Check size={14} /> : <CopyIcon />}
     </IconButton>
   )
 }

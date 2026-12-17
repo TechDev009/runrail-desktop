@@ -20,6 +20,7 @@ import { useProject, useRuntime, useThread } from "../hooks"
 import { FlowerMark } from "../seasonal"
 import { isBusy, latestPlan } from "../../thread/reducer"
 import { Composer } from "./Composer"
+import { HarnessTelemetry } from "./HarnessTelemetry"
 import { LivePlan } from "./rows"
 import { DrawerButtons, ThreadHeader, type DrawerControls, type PaneControls } from "./ThreadHeader"
 import { Timeline } from "./Timeline"
@@ -76,7 +77,7 @@ function NewTurns({ threadId }: { readonly threadId: string }) {
   }
   return (
     <div className="new-turns" role="status">
-      <Download size={13} aria-hidden />
+      <Download size={14} aria-hidden />
       <span className="new-turns-text">{EXTERNAL_LABELS[source]} added {count} to this session since you imported it.</span>
       <Button size="sm" loading={bringing} disabled={busy} onClick={bring}>
         Bring in {count}
@@ -129,10 +130,11 @@ function OpenThread({ threadId, projectId, drawer, pane }: { readonly threadId: 
   return (
     <Root className="thread-view" aria-label="Thread">
       <ThreadHeader threadId={threadId} {...(drawer === undefined ? {} : { drawer })} {...(pane === undefined ? {} : { pane })} />
+      {!archived && <HarnessTelemetry threadId={threadId} />}
       {archived ? (
         <div className="archived-note">
           <History size={14} /> This thread is archived. Restore it to continue.
-          <Button size="sm" icon={<ArchiveRestore size={13} />} onClick={() => void archiveThread(threadId, false)}>
+          <Button size="sm" icon={<ArchiveRestore size={14} />} onClick={() => void archiveThread(threadId, false)}>
             Restore
           </Button>
         </div>
@@ -153,12 +155,12 @@ function OpenThread({ threadId, projectId, drawer, pane }: { readonly threadId: 
 export type Starter = { readonly icon: ReactNode; readonly label: string; readonly git?: true } & ({ readonly prompt: string } | { readonly dialog: "best-of-n" | "import" })
 
 export const STARTERS: readonly Starter[] = [
-  { icon: <FileSearch size={13} />, label: "Explain this codebase", prompt: "Give me a tour of this codebase: the main modules, how they fit together, and where to start reading." },
-  { icon: <Bug size={13} />, label: "Find and fix a bug", prompt: "Run the tests, find the first failure, and fix its root cause." },
-  { icon: <TestTube size={13} />, label: "Add missing tests", prompt: "Find an important module with weak test coverage and add focused tests for it." },
-  { icon: <Sparkles size={13} />, label: "Review my changes", prompt: "Review the uncommitted changes in this repository for bugs, risky edge cases, and missing tests.", git: true },
-  { icon: <Columns3 size={13} />, label: "Best of N", dialog: "best-of-n", git: true },
-  { icon: <History size={13} />, label: "Continue a session", dialog: "import" },
+  { icon: <FileSearch size={14} />, label: "Explain this codebase", prompt: "Give me a tour of this codebase: the main modules, how they fit together, and where to start reading." },
+  { icon: <Bug size={14} />, label: "Find and fix a bug", prompt: "Run the tests, find the first failure, and fix its root cause." },
+  { icon: <TestTube size={14} />, label: "Add missing tests", prompt: "Find an important module with weak test coverage and add focused tests for it." },
+  { icon: <Sparkles size={14} />, label: "Review my changes", prompt: "Review the uncommitted changes in this repository for bugs, risky edge cases, and missing tests.", git: true },
+  { icon: <Columns3 size={14} />, label: "Best of N", dialog: "best-of-n", git: true },
+  { icon: <History size={14} />, label: "Continue a session", dialog: "import" },
 ]
 
 export function startersFor(git: boolean): readonly Starter[] {
@@ -217,7 +219,7 @@ function NewThread({ projectId, drawer }: { readonly projectId: string; readonly
           <div className="new-thread-lead">
             <div className="conn-first" role="status">
               <span className="conn-first-icon" aria-hidden>
-                <Plug size={15} />
+                <Plug size={16} />
               </span>
               <div className="conn-first-text">
                 <div className="conn-first-title">Connect a model to start</div>

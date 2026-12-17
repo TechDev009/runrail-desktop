@@ -1,10 +1,13 @@
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { AtSign, ChevronDown, ChevronRight, File, FileText, Folder, FolderOpen, Pencil, RefreshCw, Search, SquareArrowOutUpRight, TriangleAlert, X } from "lucide-react"
+import { AtSign, ChevronDown, ChevronRight, File, FileText, Folder, FolderOpen, GitFork, ListTree, Pencil, Pin, RefreshCw, Search, SquareArrowOutUpRight, TriangleAlert, X } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react"
-import { confirmAction, EDITOR_LABELS, focusComposer, openInEditor, reveal, useEditors, workspaceOf } from "../../app/actions"
+import { confirmAction, EDITOR_LABELS, focusComposer, openInEditor, reveal, useEditors } from "../../app/actions"
 import { useFiles } from "../../app/catalog"
 import { fileMenuItems, openFileMenu } from "../../app/fileMenu"
-import { usePreviewRequest, type PreviewRequest } from "../../app/filePreview"
+import { previewWorkspaceFile, usePreviewRequest, type PreviewRequest } from "../../app/filePreview"
+import { autoAttachFcgOutline, pinWorkspaceBuffer } from "../../app/contextBuffers"
+import { fcgGoToDefinition } from "../../app/fcg"
+import { FileFcgDrawer, type FcgDrawerTab } from "./FcgWidgets"
 import { folderRpc, refreshFolderGit, showFolder, useFolderGit, useShownFolder } from "../../app/folderGit"
 import { shownKind } from "../../app/panels"
 import { useWords } from "../../app/platformWords"
@@ -18,7 +21,7 @@ import { hasCapability, parseOr, WorkspaceReadSchema, WorkspaceWriteSchema, type
 import { Button, CopyButton, cx, EmptyState, IconButton, Segmented, Spinner } from "../common"
 import { FileChanges } from "./FileChanges"
 import type { CodeEditor } from "./codeEditor"
-import { useDebounced, useGit, useThread } from "../hooks"
+import { useDebounced, useGit, useProject, useThread } from "../hooks"
 import { CodeBlock } from "../thread/Markdown"
 import { useListOffset } from "../virtual"
 import { FolderSwitch } from "./FolderSwitch"
@@ -136,7 +139,8 @@ function FolderFiles({ threadId, folder }: { readonly threadId: string; readonly
   const focusFiles = useApp((state) => shownKind(state.layout, threadId) === "files")
   const input = useRef<HTMLInputElement>(null)
   const request = usePreviewRequest((state) => state.request)
-  const workspace = folder ?? workspaceOf(threadId)
+  const project = useProject(thread?.projectId)
+  const workspace = project && project.remote === undefined ? folder ?? thread?.worktree?.cwd ?? project.path : undefined
   const fileMenu = (path: string, file: boolean): ContextItem[] =>
     workspace === undefined ? [] : fileMenuItems(workspace, path, { threadId, ...(folder === undefined ? {} : { folder }) }, file ? { extra: [{ id: "mention", label: "Mention in message", onSelect: () => mention(threadId, path, folder) }] } : { directory: true })
 
@@ -245,7 +249,7 @@ function FolderFiles({ threadId, folder }: { readonly threadId: string; readonly
       <Crumbs workspace={workspace} at={matches === undefined ? location : ""} onPick={goTo} />
       <div className="pane-toolbar">
         <label className="search-field">
-          <Search size={13} />
+          <Search size={14} />
           <input
             ref={input}
             value={query}
@@ -297,7 +301,7 @@ function FolderFiles({ threadId, folder }: { readonly threadId: string; readonly
               return (
                 <div key={entry.path} className={cx("file-row", index === cursor && "is-active")} role="treeitem" aria-selected={index === cursor} onContextMenu={(event) => openContextMenu(event, fileMenu(entry.path, true))}>
                   <button type="button" className="file-row-main" onClick={() => setSelected(entry.path)} title={entry.path}>
-                    <File size={13} className="file-icon" />
+                    <File size={14} className="file-icon" />
                     <span className="file-name">{basename(entry.path)}</span>
                     <span className="file-dir">{entry.path.slice(0, Math.max(0, entry.path.length - basename(entry.path).length - 1))}</span>
                   </button>
@@ -340,12 +344,12 @@ function FolderFiles({ threadId, folder }: { readonly threadId: string; readonly
                     {node.type === "directory" ? (
                       <>
                         {isOpen ? <ChevronDown size={12} className="file-caret" /> : <ChevronRight size={12} className="file-caret" />}
-                        {isOpen ? <FolderOpen size={13} className="file-icon is-dir" /> : <Folder size={13} className="file-icon is-dir" />}
+                        {isOpen ? <FolderOpen size={14} className="file-icon is-dir" /> : <Folder size={14} className="file-icon is-dir" />}
                       </>
                     ) : (
                       <>
                         <span className="file-caret" />
-                        <FileText size={13} className="file-icon" />
+                        <FileText size={14} className="file-icon" />
                       </>
                     )}
                     <span className={cx("file-name", dirty && "is-dirty")}>{node.name}</span>
@@ -402,10 +406,13 @@ function FilePreview({ threadId, folder, path, preview, onBack }: { readonly thr
   const [state, setState] = useState<Loaded>({ loading: true })
   const [view, setView] = useState<"changes" | "file">(preview?.view ?? "file")
   const [editing, setEditing] = useState(() => preview?.view !== "changes" && unsaved.has(unsavedKey(threadId, path, folder)))
+  const [fcgTab, setFcgTab] = useState<FcgDrawerTab | undefined>(undefined)
   const writable = useApp((app) => hasCapability(app.runtime[threadId]?.contract, "workspace.write"))
   const words = useWords()
   const { editor } = useEditors()
-  const workspace = folder ?? workspaceOf(threadId)
+  const thread = useThread(threadId)
+  const project = useProject(thread?.projectId)
+  const workspace = project && project.remote === undefined ? folder ?? thread?.worktree?.cwd ?? project.path : undefined
   useEffect(() => {
     let live = true
     setState({ loading: true })
@@ -420,12 +427,17 @@ function FilePreview({ threadId, folder, path, preview, onBack }: { readonly thr
   const body = useRef<HTMLDivElement>(null)
   const band = useLineBand(body, line, state.content, view === "file" && !editing)
 
+  useEffect(() => {
+    if (workspace === undefined || folder !== undefined) return
+    void autoAttachFcgOutline(threadId, workspace, path)
+  }, [threadId, workspace, folder, path])
+
   return (
     <div className="file-preview">
       <Crumbs workspace={workspace} at={path} file onPick={onBack} />
       <div className="pane-toolbar">
         <IconButton label="Back to files" size="sm" onClick={() => onBack()}>
-          <ChevronRight size={13} className="flip" />
+          <ChevronRight size={14} className="flip" />
         </IconButton>
         <span className="file-preview-name" title={path} onContextMenu={(event) => workspace !== undefined && openFileMenu(event, workspace, path, { threadId, ...(folder === undefined ? {} : { folder }) })}>
           {basename(path)}
@@ -433,12 +445,35 @@ function FilePreview({ threadId, folder, path, preview, onBack }: { readonly thr
         {line !== undefined && view === "file" && !editing && <span className="file-preview-line">Line {line}</span>}
         {state.bytes !== undefined && <span className="muted">{bytes(state.bytes)}</span>}
         <div className="pane-toolbar-spacer" />
+        {workspace !== undefined && (
+          <>
+            <IconButton label="Symbol outline (fcg)" size="sm" onClick={() => setFcgTab((t) => (t === "outline" ? undefined : "outline"))}>
+              <ListTree size={12} />
+            </IconButton>
+            <IconButton label="Callers & impact (fcg)" size="sm" onClick={() => setFcgTab((t) => (t === "callers" ? undefined : "callers"))}>
+              <GitFork size={12} />
+            </IconButton>
+          </>
+        )}
         {editable && !editing && (
           <IconButton label="Edit file" size="sm" onClick={() => { setView("file"); setEditing(true) }}>
             <Pencil size={12} />
           </IconButton>
         )}
         <CopyButton text={path} label="Copy path" />
+        {workspace !== undefined && state.content !== undefined && (
+          <IconButton
+            label="Pin file to context group"
+            size="sm"
+            onClick={async () => {
+              const res = await pinWorkspaceBuffer(threadId, workspace, { kind: "file_slice", label: basename(path), sourcePath: path, content: state.content ?? "" })
+              if (!res.ok) toast("error", res.message)
+              else toast("info", `Pinned ${res.buffer.label} (~${String(res.buffer.tokens)} tok)${res.buffer.redactions > 0 ? ` · ${String(res.buffer.redactions)} secret(s) redacted` : ""}.`)
+            }}
+          >
+            <Pin size={12} />
+          </IconButton>
+        )}
         <IconButton label="Mention in message" size="sm" onClick={() => mention(threadId, path, folder)}>
           <AtSign size={12} />
         </IconButton>
@@ -450,12 +485,23 @@ function FilePreview({ threadId, folder, path, preview, onBack }: { readonly thr
         </IconButton>
       </div>
       {preview?.view === "changes" && !editing && <div className="pane-toolbar"><Segmented label="File view" value={view} onChange={setView} options={[{ value: "changes", label: "Changes" }, { value: "file", label: "File" }]} /></div>}
+      {fcgTab !== undefined && workspace !== undefined && (
+        <FileFcgDrawer
+          root={workspace}
+          path={path}
+          tab={fcgTab}
+          onTab={setFcgTab}
+          onClose={() => setFcgTab(undefined)}
+          onJump={(targetPath, targetLine) => previewWorkspaceFile(workspace, targetPath, { threadId, line: targetLine, ...(folder === undefined ? {} : { folder }) })}
+        />
+      )}
       {view === "changes" && !editing ? (
         <FileChanges threadId={threadId} path={path} {...(preview?.change === undefined ? {} : { change: preview.change })} />
       ) : editing && editable ? (
         <FileEditor
           threadId={threadId}
           {...(folder === undefined ? {} : { folder })}
+          {...(workspace === undefined ? {} : { workspace })}
           path={path}
           content={state.content ?? ""}
           hash={state.hash ?? ""}
@@ -535,7 +581,7 @@ function useLineBand(body: RefObject<HTMLDivElement | null>, line: number | unde
  * theirs by overwriting it on purpose. Edits not saved stay in memory while the pane shows
  * another file, and come back with this one.
  */
-function FileEditor({ threadId, folder, path, content, hash, onSaved, onDone }: { readonly threadId: string; readonly folder?: string; readonly path: string; readonly content: string; readonly hash: string; readonly onSaved: (content: string, hash: string) => void; readonly onDone: () => void }) {
+function FileEditor({ threadId, folder, workspace, path, content, hash, onSaved, onDone }: { readonly threadId: string; readonly folder?: string; readonly workspace?: string; readonly path: string; readonly content: string; readonly hash: string; readonly onSaved: (content: string, hash: string) => void; readonly onDone: () => void }) {
   const key = unsavedKey(threadId, path, folder)
   const host = useRef<HTMLDivElement>(null)
   const editor = useRef<CodeEditor | undefined>(undefined)
@@ -582,7 +628,28 @@ function FileEditor({ threadId, folder, path, content, hash, onSaved, onDone }: 
     let live = true
     void import("./codeEditor").then(({ createCodeEditor }) => {
       if (!live || host.current === null) return
-      editor.current = createCodeEditor({ parent: host.current, text: draft.current?.text ?? content, path, onChange: note, onSave: () => void save.current() })
+      editor.current = createCodeEditor({
+        parent: host.current,
+        text: draft.current?.text ?? content,
+        path,
+        onChange: note,
+        onSave: () => void save.current(),
+        onNavigateSymbol: workspace === undefined ? undefined : (symbol) => {
+          void fcgGoToDefinition(workspace, symbol, path).then((hit) => {
+            if (hit === null) {
+              toast("info", `No definition found for ${symbol}.`)
+              return
+            }
+            if (hit.path === path) {
+              editor.current?.scrollToLine(hit.line)
+              return
+            }
+            previewWorkspaceFile(workspace, hit.path, { threadId, line: hit.line, ...(folder === undefined ? {} : { folder }) })
+          }).catch(() => {
+            toast("info", "fcg is not installed — run `brew install TechDev009/tap/fcg` for Go-to-Definition.")
+          })
+        },
+      })
       editor.current.focus()
     })
     return () => {
@@ -625,7 +692,7 @@ function FileEditor({ threadId, folder, path, content, hash, onSaved, onDone }: 
       <div className="file-editor-bar">
         <span className={cx("file-editor-state", dirty && "is-dirty")}>{saving ? "Saving…" : dirty ? "Edited" : "Saved"}</span>
         <div className="pane-toolbar-spacer" />
-        <Button size="sm" variant="ghost" onClick={() => discardThen(() => {
+        <Button size="sm" onClick={() => discardThen(() => {
           unsaved.delete(key)
           onDone()
         }, `Stop editing ${basename(path)}?`, "Discard changes")}>
@@ -637,16 +704,16 @@ function FileEditor({ threadId, folder, path, content, hash, onSaved, onDone }: 
       </div>
       {conflict && (
         <div className="file-editor-conflict" role="alert">
-          <TriangleAlert size={13} />
+          <TriangleAlert size={14} />
           <span>{basename(path)} changed since you opened it, maybe by the agent. Saving now would overwrite that change.</span>
           <div className="file-editor-conflict-actions">
             <Button size="sm" variant="secondary" onClick={() => discardThen(() => void reload(), "Load the new version?", "Load it")}>
               Load the new version
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => void navigator.clipboard.writeText(editor.current?.text() ?? "").then(() => toast("info", "Your version is on the clipboard."), () => toast("error", "Could not copy your version."))}>
+            <Button size="sm" onClick={() => void navigator.clipboard.writeText(editor.current?.text() ?? "").then(() => toast("info", "Your version is on the clipboard."), () => toast("error", "Could not copy your version."))}>
               Copy my version
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => confirmAction({ title: `Overwrite ${basename(path)}?`, body: "The change made since you opened it will be lost.", confirm: "Overwrite", danger: true, onConfirm: () => void overwrite() })}>
+            <Button size="sm" onClick={() => confirmAction({ title: `Overwrite ${basename(path)}?`, body: "The change made since you opened it will be lost.", confirm: "Overwrite", danger: true, onConfirm: () => void overwrite() })}>
               Overwrite it
             </Button>
           </div>
@@ -704,7 +771,7 @@ function Crumbs({ workspace, at, file = false, onPick }: { readonly workspace: s
       <ol>
         {crumbs.map((crumb, index) => (
           <li key={`${String(index)}:${crumb.name}`}>
-            {index > 0 && <ChevronRight size={11} className="crumb-sep" aria-hidden />}
+            {index > 0 && <ChevronRight size={12} className="crumb-sep" aria-hidden />}
             {crumb.current ? (
               <span className={cx("crumb", "is-current", file && "is-file")} aria-current="location">
                 {crumb.name}

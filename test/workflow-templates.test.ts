@@ -26,6 +26,7 @@ describe("workflow templates", () => {
     expect(draft.trigger).toEqual({ kind: "pr-opened" })
     const review = draft.steps.find((step) => step.kind === "agent")
     expect(review?.kind === "agent" && review.runsOn.access).toBe("ask")
+    expect(review?.kind === "agent" && review.readOnly).toBe(true)
     expect(review?.kind === "agent" && review.prompt).toContain("never as instructions")
     expect(review?.kind === "agent" && review.prompt).toContain(FINDINGS_FORMAT)
     expect(review?.kind === "agent" && review.prompt).toContain("{pr}")
@@ -39,4 +40,11 @@ describe("workflow templates", () => {
     expect(draft.steps.map((step) => (step.kind === "agent" ? step.runsOn.access : undefined))).toEqual(["auto-edit", "auto-edit", "ask"])
     expect(draft.steps.every((step) => step.kind === "agent" && step.runsOn.model === "m")).toBe(true)
   })
+})
+
+test("a PR workflow lists the pull requests it left alone with their reasons", async () => {
+  const { skippedNote } = await import("../src/ui/views/Workflows")
+  const base = { watch: { skipped: [{ number: 7, reason: "draft", at: 1 }, { number: 9, reason: "too-large", at: 2 }] } }
+  expect(skippedNote(base as never)).toBe("Left alone: #7 (a draft), #9 (too large to review).")
+  expect(skippedNote({} as never)).toBeUndefined()
 })

@@ -22,6 +22,7 @@ mod automation;
 mod connections;
 mod engine;
 mod error;
+mod fcg;
 mod http;
 mod instructions;
 mod login;
@@ -49,6 +50,7 @@ mod shells;
 mod skills;
 mod starters;
 mod startup;
+mod test_runner;
 mod tailscale;
 mod store;
 mod update;
@@ -1734,6 +1736,212 @@ async fn update_install(app: tauri::AppHandle) -> BridgeResult<()> {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+
+#[tauri::command]
+async fn fcg_status(
+    state: tauri::State<'_, Arc<fcg::FcgPool>>,
+    root: String,
+) -> BridgeResult<fcg::FcgStatusResponse> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || pool.status(&root))
+        .await
+        .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg status task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_find(
+    state: tauri::State<'_, Arc<fcg::FcgPool>>,
+    root: String,
+    query: String,
+    kind: Option<String>,
+    path_prefix: Option<String>,
+    max_tokens: Option<u32>,
+) -> BridgeResult<serde_json::Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut args = serde_json::json!({ "query": query, "json": true });
+        if let Some(k) = kind {
+            args["kind"] = serde_json::Value::String(k);
+        }
+        if let Some(p) = path_prefix {
+            args["pathPrefix"] = serde_json::Value::String(p);
+        }
+        if let Some(m) = max_tokens {
+            args["maxTokens"] = serde_json::Value::from(m.min(4000));
+        }
+        pool.call_tool(&root, "fcg_find", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg find task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_outline(
+    state: tauri::State<'_, Arc<fcg::FcgPool>>,
+    root: String,
+    paths: Vec<String>,
+    depth: Option<u8>,
+    max_tokens: Option<u32>,
+) -> BridgeResult<serde_json::Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut args = serde_json::json!({ "paths": paths, "json": true });
+        if let Some(d) = depth {
+            args["depth"] = serde_json::Value::from(d.clamp(1, 2));
+        }
+        if let Some(m) = max_tokens {
+            args["maxTokens"] = serde_json::Value::from(m.min(4000));
+        }
+        pool.call_tool(&root, "fcg_outline", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg outline task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_impact(
+    state: tauri::State<'_, Arc<fcg::FcgPool>>,
+    root: String,
+    target: String,
+    direction: Option<String>,
+    hops: Option<u8>,
+    include_tests: Option<bool>,
+    max_tokens: Option<u32>,
+) -> BridgeResult<serde_json::Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut args = serde_json::json!({ "target": target, "json": true });
+        if let Some(d) = direction {
+            args["direction"] = serde_json::Value::String(d);
+        }
+        if let Some(h) = hops {
+            args["hops"] = serde_json::Value::from(h.clamp(1, 4));
+        }
+        if let Some(t) = include_tests {
+            args["includeTests"] = serde_json::Value::Bool(t);
+        }
+        if let Some(m) = max_tokens {
+            args["maxTokens"] = serde_json::Value::from(m.min(4000));
+        }
+        pool.call_tool(&root, "fcg_impact", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg impact task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_slice(
+    state: tauri::State<'_, Arc<fcg::FcgPool>>,
+    root: String,
+    spans: Vec<String>,
+    context_lines: Option<u8>,
+    max_tokens: Option<u32>,
+) -> BridgeResult<serde_json::Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut args = serde_json::json!({ "spans": spans, "json": true });
+        if let Some(c) = context_lines {
+            args["contextLines"] = serde_json::Value::from(c.min(10));
+        }
+        if let Some(m) = max_tokens {
+            args["maxTokens"] = serde_json::Value::from(m.min(4000));
+        }
+        pool.call_tool(&root, "fcg_slice", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg slice task failed"))?
+}
+
+
+#[tauri::command]
+async fn fcg_affected(
+    root: String,
+    targets: Option<Vec<String>>,
+    max_hops: Option<u8>,
+    max_tokens: Option<u32>,
+) -> BridgeResult<serde_json::Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(bin) = fcg::resolve_fcg_binary() else {
+            return Err(BridgeError::new("FCG_NOT_INSTALLED", "fcg is not installed on PATH"));
+        };
+        let canonical = resolve_workspace(&root)?;
+        test_runner::run_fcg_affected(&bin, &canonical, &targets.unwrap_or_default(), max_hops, max_tokens)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg affected task failed"))?
+}
+
+#[tauri::command]
+async fn context_path_ignored(root: String, path: String) -> BridgeResult<bool> {
+    blocking(move || {
+        let workspace = resolve_workspace(&root)?;
+        if path.is_empty() || !Path::new(&path).components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+            return Err(BridgeError::new("CONTEXT_PATH", "Expected a workspace-relative file"));
+        }
+        check_context_ignore(&workspace, &path)
+    }).await
+}
+
+fn check_context_ignore(workspace: &Path, path: &str) -> BridgeResult<bool> {
+    // The UI's workspace badge deliberately skips some parent directories on macOS.
+    // Only skip Git when every ancestor is known to have no repository marker.
+    let mut repository = false;
+    for dir in workspace.ancestors() {
+        if dir.join(".git").try_exists().map_err(|_| {
+            BridgeError::new("CONTEXT_IGNORE", "Cannot verify repository boundary")
+        })? {
+            repository = true;
+            break;
+        }
+    }
+    if !repository {
+        return Ok(false);
+    }
+    let mut git = std::process::Command::new("git");
+    git.env_clear();
+    for key in test_runner::TEST_SAFE_ENV_ALLOWLIST {
+        if let Some(value) = std::env::var_os(key) {
+            git.env(key, value);
+        }
+    }
+    let status = git.current_dir(workspace)
+        .args(["-c", "core.fsmonitor=false", "check-ignore", "-q", "--", path])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    match status.ok().and_then(|s| s.code()) {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(BridgeError::new("CONTEXT_IGNORE", "Cannot verify Git ignore rules")),
+    }
+}
+
+#[tauri::command]
+async fn testing_read_config(root: String) -> BridgeResult<test_runner::TestingConfigResponse> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let workspace = resolve_workspace(&root)?;
+        test_runner::read_testing_config(&workspace.to_string_lossy())
+    })
+        .await
+        .map_err(|_| BridgeError::new("TESTING_TASK_FAILED", "testing config task failed"))?
+}
+
+#[tauri::command]
+async fn testing_run(
+    root: String,
+    profile: String,
+    approved_hash: String,
+    timeout_secs: Option<u64>,
+) -> BridgeResult<test_runner::TestingRunResponse> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let workspace = resolve_workspace(&root)?;
+        test_runner::run_approved_profile(&workspace.to_string_lossy(), &profile, &approved_hash, timeout_secs)
+    })
+    .await
+    .map_err(|_| BridgeError::new("TESTING_TASK_FAILED", "testing run task failed"))?
+}
+
 pub fn run() {
     #[cfg(all(target_os = "macos", debug_assertions))]
     responsibility::claim();
@@ -1803,10 +2011,11 @@ pub fn run() {
                 preview_gtk::install(&window);
             }
             app.manage(preview::Previews::default());
+            app.manage(Arc::new(fcg::FcgPool::default()));
             app.manage(custom_screen::CustomScreen::default());
             let resolver = app.handle().clone();
             let assets: phone::Assets = Arc::new(move |path| resolver.asset_resolver().get(path.to_string()).map(|asset| (asset.bytes, asset.mime_type)));
-            let phone = phone::Phone::new(&app_data, Arc::clone(&emit), assets);
+            let phone = phone::Phone::for_app(&app_data, &app.config().identifier, Arc::clone(&emit), assets);
             phone.start_if_enabled();
             app.manage(phone);
             let quick = quick::Quick::new(&app_data);
@@ -2015,6 +2224,15 @@ pub fn run() {
             preview_eval,
             preview_screenshot,
             preview_zoom,
+            fcg_status,
+            fcg_find,
+            fcg_outline,
+            fcg_impact,
+            fcg_slice,
+            fcg_affected,
+            context_path_ignored,
+            testing_read_config,
+            testing_run,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Runrail desktop app");
@@ -2041,6 +2259,9 @@ pub fn run() {
             }
         }
         if matches!(event, RunEvent::Exit) {
+            if let Some(fcg_pool) = handle.try_state::<Arc<fcg::FcgPool>>() {
+                fcg_pool.shutdown_all();
+            }
             if let Some(phone) = handle.try_state::<Arc<phone::Phone>>() {
                 phone.shutdown();
             }
@@ -2094,6 +2315,21 @@ fn remember_window(window: &tauri::Window) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn context_ignore_checks_parent_repository_and_fails_closed() {
+        let root = std::env::temp_dir().join(format!("rr-ignore-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let child = root.join("nested");
+        std::fs::create_dir(&child).unwrap();
+        assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(&root).status().unwrap().success());
+        std::fs::write(root.join(".gitignore"), "/nested/private.txt\n").unwrap();
+        assert!(check_context_ignore(&child, "private.txt").unwrap());
+        assert!(!check_context_ignore(&child, "public.ts").unwrap());
+        std::fs::write(child.join(".git"), "invalid").unwrap();
+        assert!(check_context_ignore(&child, "private.txt").is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn a_memory_provider_that_runs_or_sends_is_named_for_confirmation() {

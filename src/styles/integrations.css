@@ -253,3 +253,13 @@
   flex-direction: column;
   gap: var(--sp-12);
 }
+
+.integrations .agents-note[data-setting="connectors-signin"] {
+  display: block;
+  padding-inline: 0;
+  line-height: 1.5;
+}
+
+.integrations .agents-note .link-button {
+  white-space: nowrap;
+}

@@ -1,5 +1,6 @@
 import { Shrink } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
+import { analyzeContextBudget, type ContextBudget } from "../../app/contextBudget"
 import { rememberWindow, useContextWindows, windowKey } from "../../app/contextWindows"
 import { compactThread, refreshThreadUsage, threadRpc } from "../../app/engines"
 import { usageLevel } from "../../app/limits"
@@ -19,6 +20,7 @@ import { Meter } from "./PlanUsage"
 
 const RADIUS = 6
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS
+const NO_ITEMS: readonly never[] = []
 
 export interface ContextReading {
   readonly used: number
@@ -113,7 +115,68 @@ function useMetrics(threadId: string): Metrics | undefined {
   return metrics
 }
 
-function ContextCard({
+function useContextResourceCount(threadId: string): number {
+  const engine = useApp((state) => state.runtime[threadId]?.engine)
+  const [count, setCount] = useState(0)
+  useEffect(() => {
+    if (engine !== "ready") return
+    let live = true
+    threadRpc(threadId, "session.context", {})
+      .then((value) => {
+        if (live && Array.isArray(value)) setCount(value.length)
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [threadId, engine])
+  return count
+}
+
+function BudgetBreakdown({ budget }: { readonly budget: ContextBudget }) {
+  return (
+    <div className="usage-budget">
+      <div className="usage-budget-bar" aria-label="Token allocation by category">
+        {budget.segments.map((segment) => {
+          const width = Math.max(0, Math.min(100, segment.shareOfWindow * 100))
+          if (width <= 0.1) return null
+          return (
+            <span
+              key={segment.id}
+              className={cx("usage-budget-seg", `is-${segment.id}`)}
+              style={{ width: `${width.toFixed(2)}%` }}
+              title={`${segment.label}: ~${compact(segment.tokens)} tokens (${String(Math.round(segment.shareOfUsed * 100))}% of used)`}
+            />
+          )
+        })}
+      </div>
+      <div className="usage-budget-list">
+        {budget.segments.map((segment) => (
+          <div key={segment.id} className="usage-budget-row">
+            <span className={cx("usage-budget-dot", `is-${segment.id}`)} aria-hidden="true" />
+            <span className="usage-budget-label">{segment.label}</span>
+            <span className="usage-budget-val">{compact(segment.tokens)}</span>
+            <span className="usage-budget-pct">{Math.round(segment.shareOfUsed * 100)}%</span>
+          </div>
+        ))}
+      </div>
+      {budget.heaviest.length > 0 && (
+        <div className="usage-heavy">
+          <div className="usage-heading">Largest in context</div>
+          {budget.heaviest.map((entry) => (
+            <div key={entry.key} className="usage-heavy-row" title={`${entry.label} (~${compact(entry.tokens)} tokens)`}>
+              <span className={cx("usage-budget-dot", `is-${entry.category}`)} aria-hidden="true" />
+              <span className="usage-heavy-label">{entry.label}</span>
+              <span className="usage-budget-val">~{compact(entry.tokens)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function ContextCard({
   threadId,
   backend,
   reading,
@@ -131,16 +194,22 @@ function ContextCard({
   readonly close: () => void
 }) {
   const metrics = useMetrics(threadId)
+  const resourceCount = useContextResourceCount(threadId)
+  const items = useApp((state) => state.runtime[threadId]?.timeline.items ?? NO_ITEMS)
   // Reads the context share now; a plan reading it brings goes to the sidebar footer.
   useEffect(() => refreshThreadUsage(threadId), [threadId])
   const ran = (metrics?.runs ?? 0) > 0
   const share = reading?.share ?? 0
   const shown = reading === undefined ? undefined : shownPercent(reading)
   const mark = reading?.autoCompact
+  const budget = useMemo(
+    () => (reading === undefined || used <= 0 ? undefined : analyzeContextBudget(items, used, reading.window, resourceCount)),
+    [items, reading, used, resourceCount],
+  )
   return (
     <div className="usage-card" tabIndex={-1} data-autofocus="">
       <div className="usage-row">
-        <span className="usage-title">Context</span>
+        <span className="usage-title">Context budget</span>
         {shown === undefined ? (
           <span className="usage-percent">
             {compact(used)}
@@ -169,6 +238,12 @@ function ContextCard({
             {reading.estimated ? ", estimated" : ""}
           </span>
         </div>
+      )}
+      {budget !== undefined && (
+        <>
+          <div className="usage-sep" />
+          <BudgetBreakdown budget={budget} />
+        </>
       )}
       {metrics !== undefined && ran && (
         <>
@@ -239,8 +314,8 @@ export function ContextRing({
     <Popover
       side="top"
       align="center"
-      width={300}
-      room={220}
+      width={308}
+      room={260}
       className="usage-popover"
       trigger={({ toggle, ref, open }) => (
         <button

@@ -9,7 +9,7 @@ export function ProjectPicker({ projects, value, onChange, title }: { readonly p
   const Icon = current.git ? FolderGit2 : Folder
   return (
     <label className="agents-project-row" title={title}>
-      <Icon size={13} aria-hidden />
+      <Icon size={14} aria-hidden />
       {projects.length > 1 ? (
         <>
           <Select plain className="agents-project-select" label="Project" value={value} onChange={onChange}>

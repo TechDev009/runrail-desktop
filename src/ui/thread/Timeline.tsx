@@ -1,6 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { ArrowDown, ChevronDown, ChevronRight, History, MessageSquare } from "lucide-react"
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { create } from "zustand"
 import { pinsFor, useLessonPins } from "../../app/learning"
 import { learnLevel, placeLessons, type Lesson } from "../../app/lessons"
@@ -10,18 +10,19 @@ import { API_RETRY, isBusy, type ApprovalItem, type PlanItem, type TimelineItem,
 import { duration, plural } from "../../lib/format"
 import { cx, EmptyState, Spinner, useTicker } from "../common"
 import { FlowerMark } from "../seasonal"
+import { useTimelineScroll } from "./useTimelineScroll"
 import { FindBar } from "./FindBar"
 import { clearFind, paintFind, revealRange } from "./findPaint"
 import { LessonCard } from "./Lesson"
 import { QuestionCard } from "./QuestionCard"
-import { AgentRow, ApprovalCard, AssistantRow, gateLabel, needsAttention, NoticeRow, PlanCard, proposedPlan, ReasoningRow, ReviewRow, StepsGroup, toolTitle, ToolRow, TurnEndRow, UserRow } from "./rows"
+import { AgentRow, ApprovalCard, AssistantRow, gateLabel, KIND_ICON, needsAttention, NoticeRow, PlanCard, proposedPlan, ReasoningRow, ReviewRow, StepsGroup, stepsSummary, toolTitle, ToolRow, TurnEndRow, UserRow, type StepsSummary } from "./rows"
 import { placeCards } from "../../app/prStatus"
 import type { ThreadPullRequest } from "../../app/persist"
 import { PullRequestCard } from "./PullRequests"
 import { RememberCard } from "./Remember"
 import { offersSuggestions, useMemory } from "../../app/memory"
 import { openPanel } from "../../app/panels"
-import { useTaskRows, type TaskRow } from "../../app/tasks"
+import { isAgentItem, useTaskRows, type TaskRow } from "../../app/tasks"
 import type { AgentChildItem } from "./rows"
 import { runLabel } from "../../app/modelText"
 
@@ -56,8 +57,6 @@ function joinsRun(item: ToolItem): boolean {
   const { kind, intent } = item.presentation
   return kind !== "agent" && kind !== "plan" && item.agent === undefined && !BROWSER_TOOL.test(item.name) && intent !== "push" && intent !== "pr" && !needsAttention(item)
 }
-
-const STICK_THRESHOLD = 40
 
 /**
  * A passed check next to its turn's end reads as part of that line, not as a row of its own. A
@@ -230,7 +229,7 @@ function staysOut(item: TimelineItem): boolean {
  * The timeline as rows. A finished turn folds its work (thinking, commentary, tool calls) into one
  * "Worked for" line above its answer; important notices stay visible when work folds.
  */
-export function buildRows(items: readonly TimelineItem[], showReasoning: boolean, truncated: boolean, footer: boolean, activeTurnId?: string, lessons: ReadonlyMap<string, Lesson> = NO_LESSONS): Row[] {
+export function buildRows(items: readonly TimelineItem[], showReasoning: boolean, truncated: boolean, footer: boolean, activeTurnId?: string, lessons: ReadonlyMap<string, Lesson> = NO_LESSONS, readingTurn?: string): Row[] {
   const context = rowContext(items, showReasoning, activeTurnId, lessons)
   const rows: Row[] = []
   if (truncated) rows.push({ type: "history", key: "history" })
@@ -243,6 +242,11 @@ export function buildRows(items: readonly TimelineItem[], showReasoning: boolean
     }
     if (item.kind !== "turn-end") {
       segment.push(item)
+      continue
+    }
+    if (readingTurn !== undefined && item.turnId === readingTurn) {
+      rows.push(...emitRows(segment, context), { type: "item", key: item.key, item })
+      segment = []
       continue
     }
     let answer = -1
@@ -319,23 +323,102 @@ function rowKind(row: Row): string {
   return row.type === "steps" ? "tool" : row.type
 }
 
+const MAX_OPEN_FOLDS = 256
+
 /** Open folds are remembered per turn, so scrolling a folded turn out of view and back keeps it open. */
 const useOpenWork = create<Readonly<Record<string, boolean>>>()(() => ({}))
 /** Open runs of calls, by row key, kept the same way. */
 const useOpenSteps = create<Readonly<Record<string, boolean>>>()(() => ({}))
 
+function setBoundedFlag(store: typeof useOpenWork, key: string, value: boolean): void {
+  store.setState((prev) => {
+    if (value) {
+      const entries = Object.entries(prev).filter(([k, v]) => v && k !== key)
+      if (entries.length >= MAX_OPEN_FOLDS) entries.splice(0, entries.length - MAX_OPEN_FOLDS + 1)
+      entries.push([key, true])
+      return Object.fromEntries(entries)
+    }
+    if (prev[key] === undefined) return prev
+    const next = { ...prev }
+    delete next[key]
+    return next
+  }, true)
+}
+
 function StepsRow({ row, workspace }: { readonly row: Row & { readonly type: "steps" }; readonly workspace?: string }) {
   const open = useOpenSteps((state) => state[row.key] === true)
-  return <StepsGroup items={row.items} approved={row.approved} open={open} onToggle={() => useOpenSteps.setState({ [row.key]: !open })} {...(workspace === undefined ? {} : { workspace })} />
+  return <StepsGroup items={row.items} approved={row.approved} open={open} onToggle={() => setBoundedFlag(useOpenSteps, row.key, !open)} {...(workspace === undefined ? {} : { workspace })} />
+}
+
+export interface WorkSummary {
+  readonly summary: StepsSummary
+  readonly agents: number
+  readonly thoughts: number
+  readonly detail?: string
+}
+
+/** Summarizes a folded turn's tool activity, edits, check outcomes, and subagents for at-a-glance scanning. */
+export function summarizeWork(rows: readonly Row[]): WorkSummary {
+  const tools: ToolItem[] = []
+  let agents = 0
+  let failedAgents = 0
+  let thoughts = 0
+  for (const inner of rows) {
+    if (inner.type === "tool") {
+      if (isAgentItem(inner.item)) {
+        agents += 1
+        if ((inner.item.agentStatus ?? inner.item.status) === "failed") failedAgents += 1
+      } else tools.push(inner.item)
+    } else if (inner.type === "steps") {
+      for (const item of inner.items) tools.push(item)
+    } else if (inner.type === "item" && inner.item.kind === "reasoning") {
+      thoughts += 1
+    }
+  }
+  const steps = stepsSummary(tools)
+  const summary = { ...steps, failed: steps.failed + failedAgents }
+  const parts: string[] = []
+  if (summary.text.length > 0) parts.push(summary.text.charAt(0).toLowerCase() + summary.text.slice(1))
+  if (agents > 0) parts.push(`delegated ${plural(agents, "agent")}`)
+  if (parts.length === 0 && thoughts > 0) parts.push("thought")
+  return { summary, agents, thoughts, ...(parts.length > 0 ? { detail: parts.join(", ") } : {}) }
 }
 
 function WorkRow({ row, render }: { readonly row: Row & { readonly type: "work" }; readonly render: (row: Row) => ReactNode }) {
   const open = useOpenWork((state) => state[row.turnId] === true)
+  const work = useMemo(() => summarizeWork(row.rows), [row.rows])
+  const kinds = work.agents > 0 && !work.summary.kinds.includes("agent") ? [...work.summary.kinds, "agent" as const] : work.summary.kinds
   return (
     <div className={cx("row-work", open && "is-open")}>
-      <button type="button" className="disclosure work-head" onClick={() => useOpenWork.setState({ [row.turnId]: !open })} aria-expanded={open}>
-        <span>{row.took < 1_000 ? "Worked" : `Worked for ${duration(row.took)}`}</span>
-        {row.steps > 0 && <span className="work-steps">{plural(row.steps, "step")}</span>}
+      <button type="button" className="disclosure work-head" onClick={() => setBoundedFlag(useOpenWork, row.turnId, !open)} aria-expanded={open}>
+        {kinds.length > 0 && (
+          <span className="steps-icons" aria-hidden="true">
+            {kinds.slice(0, 3).map((kind) => (
+              <span key={kind} className={cx("tool-icon", `kind-${kind}`)}>
+                {KIND_ICON[kind](11)}
+              </span>
+            ))}
+          </span>
+        )}
+        <span className="work-label">{row.took < 1_000 ? "Worked" : `Worked for ${duration(row.took)}`}</span>
+        {work.detail !== undefined ? (
+          <span className="work-steps work-detail" title={row.steps > 0 ? plural(row.steps, "step") : undefined}>
+            {work.detail}
+          </span>
+        ) : row.steps > 0 ? (
+          <span className="work-steps">{plural(row.steps, "step")}</span>
+        ) : null}
+        {(work.summary.additions > 0 || work.summary.deletions > 0) && (
+          <span className="tool-counts">
+            <span className="add">+{work.summary.additions}</span> <span className="del">-{work.summary.deletions}</span>
+          </span>
+        )}
+        {work.summary.outcomes.map((outcome) => (
+          <span key={outcome.label} className={cx("steps-outcome", outcome.ok ? "is-ok" : "is-failed")}>
+            {outcome.label}
+          </span>
+        ))}
+        {work.summary.failed > 0 && <span className="steps-outcome is-failed">{String(work.summary.failed)} failed</span>}
         {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
       </button>
       {row.answerMissing === true && <div className="muted">The agent finished without a final reply.</div>}
@@ -386,7 +469,7 @@ export function WorkingFooter({ threadId, runtime }: { readonly threadId: string
     return (
       <div className="row-working">
         <span className="shimmer">Starting agent…</span>
-        <Spinner size={13} />
+        <Spinner size={14} />
       </div>
     )
   const since = timeline.turnStartedAt
@@ -394,7 +477,7 @@ export function WorkingFooter({ threadId, runtime }: { readonly threadId: string
   return (
     <div className="row-working">
       <span className="shimmer">Working</span>
-      <Spinner size={13} />
+      <Spinner size={14} />
       {since !== undefined && <span className="muted">· {duration(now - since)}</span>}
       {run !== undefined && <span className="muted working-model">· {runLabel(run)}</span>}
       <span className="muted working-hint">Esc to stop</span>
@@ -405,9 +488,13 @@ export function WorkingFooter({ threadId, runtime }: { readonly threadId: string
 export function Timeline({ threadId, runtime, workspace }: { readonly threadId: string; readonly runtime: ThreadRuntime; readonly workspace?: string }) {
   const tasks = useTaskRows(threadId)
   const agentTurn = runtime.timeline.activeTurnId ?? runtime.timeline.lastTurnEnd?.turnId
-  const agentItems = runtime.timeline.items.filter((item): item is ToolItem => item.kind === "tool" && (item.agent !== undefined || item.presentation.kind === "agent") && item.turnId === agentTurn)
-  const agents: TaskRow[] = agentItems.map((item) => ({ id: item.callId, kind: "agent", status: (item.agentStatus ?? item.status) === "running" ? "running" : (item.agentStatus ?? item.status) === "failed" ? "failed" : "completed", label: item.agent?.title ?? item.presentation.title }))
-  for (const task of tasks.running) if (task.kind === "agent" && !agentItems.some((item) => item.callId === task.callId)) agents.push(task)
+  const agents = useMemo<TaskRow[]>(() => {
+    const agentItems = runtime.timeline.items.filter((item): item is ToolItem => item.kind === "tool" && (item.agent !== undefined || item.presentation.kind === "agent") && item.turnId === agentTurn)
+    const result: TaskRow[] = agentItems.map((item) => ({ id: item.callId, kind: "agent", status: (item.agentStatus ?? item.status) === "running" ? "running" : (item.agentStatus ?? item.status) === "failed" ? "failed" : "completed", label: item.agent?.title ?? item.presentation.title }))
+    const seenIds = new Set(agentItems.map((item) => item.callId))
+    for (const task of tasks.running) if (task.kind === "agent" && (task.callId === undefined || !seenIds.has(task.callId))) result.push(task)
+    return result
+  }, [runtime.timeline.items, agentTurn, tasks.running])
   const showReasoning = useApp((state) => state.prefs.reasoning !== "hidden")
   const compact = useApp((state) => state.prefs.density === "compact")
   const palette = useApp((state) => state.prefs.palette)
@@ -423,42 +510,32 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
   const cards = useApp((state) => (SHOW_PR_CARDS ? state.threads.find((thread) => thread.id === threadId)?.pullRequests : undefined))
   const suggestions = useMemory((state) => state.suggestions[threadId])
   const remember = suggestions !== "dismissed" && (suggestions !== undefined || (!isBusy(timeline) && offersSuggestions(threadId, timeline.items)))
+  const lastUser = useMemo(() => {
+    for (let index = timeline.items.length - 1; index >= 0; index -= 1) {
+      const item = timeline.items[index]
+      if (item?.kind === "user") return item.key
+    }
+    return undefined
+  }, [timeline.items])
+  const { scrollRef, detached, readingTurn, pause, jump } = useTimelineScroll(threadId, runtime.historyLoaded, lastUser, activeTurnId, timeline.items.length > 0 || footer)
   const rows = useMemo(() => {
-    const built = withPullRequestCards(buildRows(timeline.items, showReasoning, timeline.historyTruncated, footer, activeTurnId, lessons), cards)
+    const built = withPullRequestCards(buildRows(timeline.items, showReasoning, timeline.historyTruncated, footer, activeTurnId, lessons, readingTurn), cards)
     return remember ? [...built, { type: "memory" as const, key: "memory" }] : built
-  }, [timeline.items, showReasoning, timeline.historyTruncated, footer, activeTurnId, lessons, cards, remember])
+  }, [timeline.items, showReasoning, timeline.historyTruncated, footer, activeTurnId, lessons, cards, remember, readingTurn])
 
-  const scrollRef = useRef<HTMLDivElement>(null)
-  const stick = useRef(true)
-  const [detached, setDetached] = useState(false)
+  const getItemKey = useCallback((index: number) => rows[index]?.key ?? index, [rows])
   const virtualizer = useVirtualizer({
+    useAnimationFrameWithResizeObserver: true,
     count: rows.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: (index) => estimate(rows[index]),
-    getItemKey: (index) => rows[index]?.key ?? index,
+    getItemKey,
     overscan: 8,
     paddingStart: 20,
     paddingEnd: 24,
   })
 
-  const toBottom = useCallback(() => {
-    const element = scrollRef.current
-    if (element === null) return
-    element.scrollTop = element.scrollHeight
-  }, [])
-
-  // New thread: reset stickiness and jump to the end once history is in.
-  useLayoutEffect(() => {
-    stick.current = true
-    setDetached(false)
-    if (rows.length > 0) virtualizer.scrollToIndex(rows.length - 1, { align: "end" })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [threadId, runtime.historyLoaded])
-
   const total = virtualizer.getTotalSize()
-  useLayoutEffect(() => {
-    if (stick.current) toBottom()
-  }, [total, rows.length, toBottom])
 
   // The latest reply of a thread at rest keeps its actions in view.
   const lastAnswer = useMemo(() => {
@@ -470,21 +547,6 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
     }
     return undefined
   }, [timeline])
-
-  // A new user message always snaps back to the bottom.
-  const lastUser = useMemo(() => {
-    for (let index = timeline.items.length - 1; index >= 0; index -= 1) {
-      const item = timeline.items[index]
-      if (item?.kind === "user") return item.key
-    }
-    return undefined
-  }, [timeline.items])
-  useEffect(() => {
-    if (lastUser === undefined) return
-    stick.current = true
-    setDetached(false)
-    toBottom()
-  }, [lastUser, toBottom])
 
   // Find in thread: the shortcut opens the bar on the thread on screen.
   const findSignal = useApp((state) => state.findSignal)
@@ -508,16 +570,15 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
 
   useEffect(() => {
     if (found === undefined) return
-    if (found.turnId !== undefined) useOpenWork.setState({ [found.turnId]: true })
-    if (found.group !== undefined) useOpenSteps.setState({ [found.group]: true })
+    if (found.turnId !== undefined) setBoundedFlag(useOpenWork, found.turnId, true)
+    if (found.group !== undefined) setBoundedFlag(useOpenSteps, found.group, true)
+    pause()
     virtualizer.scrollToIndex(found.index, { align: "center" })
-    requestAnimationFrame(() => {
-      const element = scrollRef.current
-      if (element === null) return
-      const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < STICK_THRESHOLD
-      stick.current = atBottom
-      setDetached(!atBottom)
+    const frame = requestAnimationFrame(() => {
+      const el = scrollRef.current
+      if (el && el.scrollHeight - el.scrollTop - el.clientHeight <= 1) jump()
     })
+    return () => cancelAnimationFrame(frame)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [match?.key, match?.nth, findQuery])
 
@@ -535,7 +596,7 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
       revealRange(element, range)
     })
     return () => cancelAnimationFrame(frame)
-  })
+  }, [find, found?.index, rank, matchId, rows, virtualizer.range?.startIndex, virtualizer.range?.endIndex])
   useEffect(() => {
     if (find === undefined) clearFind()
   }, [find === undefined])
@@ -549,14 +610,6 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
     setFind((open) => ({ query, current: Math.max(0, from < 0 ? next.length - 1 : from), focus: open?.focus ?? 0 }))
   }
 
-  const onScroll = (): void => {
-    const element = scrollRef.current
-    if (element === null) return
-    const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < STICK_THRESHOLD
-    stick.current = atBottom
-    if (detached === atBottom) setDetached(!atBottom)
-  }
-
   const renderRow = (row: Row): ReactNode => {
     switch (row.type) {
       case "work":
@@ -564,7 +617,7 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
       case "history":
         return (
           <div className="row-history">
-            <History size={13} /> Earlier messages are not shown. The agent still has the full context.
+            <History size={14} /> Earlier messages are not shown. The agent still has the full context.
           </div>
         )
       case "footer":
@@ -649,7 +702,7 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
           onClose={() => setFind(undefined)}
         />
       )}
-      <div ref={scrollRef} className="timeline-scroll" onScroll={onScroll} role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation">
+      <div ref={scrollRef} className="timeline-scroll" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation">
         <div className="timeline-canvas" style={{ height: total }}>
           {virtualizer.getVirtualItems().map((virtual) => {
             const row = rows[virtual.index]
@@ -666,14 +719,9 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
         <button
           type="button"
           className="jump-latest"
-          onClick={() => {
-            stick.current = true
-            setDetached(false)
-            virtualizer.scrollToIndex(rows.length - 1, { align: "end" })
-            requestAnimationFrame(toBottom)
-          }}
+          onClick={jump}
         >
-          <ArrowDown size={13} /> Jump to latest
+          <ArrowDown size={14} /> Jump to latest
         </button>
       )}
     </div>

@@ -147,6 +147,15 @@ const COMMANDS: &[&str] = &[
     "preview_eval",
     "preview_screenshot",
     "preview_zoom",
+    "fcg_status",
+    "fcg_find",
+    "fcg_outline",
+    "fcg_impact",
+    "fcg_slice",
+    "fcg_affected",
+    "context_path_ignored",
+    "testing_read_config",
+    "testing_run",
 ];
 
 fn main() {

@@ -16,11 +16,11 @@ export function RememberCard({ threadId }: { readonly threadId: string }) {
   return (
     <section className="remember-card" aria-label="Remember from this thread">
       <header className="remember-head">
-        <Brain size={13} aria-hidden="true" />
+        <Brain size={14} aria-hidden="true" />
         <span>{suggestions === undefined ? "Remember anything from this thread?" : "Remember from this thread"}</span>
         <span className="remember-spacer" />
         <IconButton size="sm" label="Not now" onClick={() => dismissSuggestions(threadId)}>
-          <X size={13} />
+          <X size={14} />
         </IconButton>
       </header>
       {suggestions === undefined && (
@@ -52,7 +52,7 @@ export function RememberCard({ threadId }: { readonly threadId: string }) {
                   <Button size="sm" variant="secondary" icon={<Check size={12} />} onClick={() => void keepSuggestion(threadId, index).catch((cause: unknown) => setError(toHostError(cause).message))}>
                     Keep
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setSuggestion(threadId, index, { state: "skipped" })}>
+                  <Button size="sm" onClick={() => setSuggestion(threadId, index, { state: "skipped" })}>
                     Skip
                   </Button>
                 </span>
@@ -64,9 +64,9 @@ export function RememberCard({ threadId }: { readonly threadId: string }) {
         </ul>
       )}
       {suggestions?.state === "ready" && suggestions.items.some((item) => item.state === "kept") && (
-        <button type="button" className="link-button remember-row" onClick={() => set({ view: { kind: "memory" } })}>
+        <Button size="sm" className="remember-row" onClick={() => set({ view: { kind: "memory" } })}>
           Open Memory
-        </button>
+        </Button>
       )}
       {error !== undefined && <p className="remember-row form-warning">{error}</p>}
     </section>

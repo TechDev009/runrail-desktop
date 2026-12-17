@@ -93,7 +93,7 @@ function TheButton({ button, working, onPull, onPush }: { readonly button: OneBu
       aria-label={button.disabled === undefined ? button.label : `${button.label}: ${button.disabled}`}
       onClick={() => (button.kind === "pull" ? onPull() : onPush())}
     >
-      {running ? <Spinner size={11} /> : icon}
+      {running ? <Spinner size={12} /> : icon}
       {button.label}
     </button>
   )

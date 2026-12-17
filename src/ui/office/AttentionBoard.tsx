@@ -1,6 +1,7 @@
 import { ExternalLink } from "lucide-react"
 import { openUrl } from "../../app/actions"
 import type { AttentionViewItem } from "../../app/attentionView"
+import { Button } from "../common"
 
 const LABELS: Readonly<Record<AttentionViewItem["kind"], string>> = {
   approval: "Thread approval",
@@ -36,10 +37,9 @@ export function AttentionBoard({ items, onOpen }: { readonly items: readonly Att
                   <span className="office-attention-next">{item.nextAction}</span>
                 </button>
                 {url !== undefined && (
-                  <button type="button" className="office-attention-pr" onClick={() => void openUrl(url)} aria-label="Open pull request">
-                    <ExternalLink size={13} />
+                  <Button size="sm" className="office-attention-pr" onClick={() => void openUrl(url)} aria-label="Open pull request" icon={<ExternalLink size={14} />}>
                     PR
-                  </button>
+                  </Button>
                 )}
               </li>
             )

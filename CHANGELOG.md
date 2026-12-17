@@ -4,6 +4,56 @@ All notable changes to Runrail Desktop will be documented here.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
+- One sidebar replaces the left rail: New thread, Office, Search, Inbox,
+  Automations and Customize sit above your threads, and Usage, Machines and
+  Settings are in the Runrail menu. Plan usage shows beside the menu, one ring
+  per connected account, and folds into one hover card when there is no room.
+  Choosing a thread from the list leaves the office for that thread. Office
+  mode is on for new installs.
+- Buttons share one look: the accent colour with white text. Segmented
+  controls, toggles, focused fields and highlighted menu rows follow the
+  accent too, and every dropdown, including the scoped approval rules, is the
+  same themed one.
+- Settings scrolls again when the sidebar is translucent. Projects are cards,
+  and Talk mode has a button to try it in the open thread. Flower palettes keep
+  their colour in the main pane; only the sidebar shows the window material.
+- Context Buffers: pin files and diffs, or let Runrail attach a compact fcg
+  skeleton of a file you open, and watch the budget in the Buffers pane.
+- Testing Mode runs the tests your changes affect and gates a turn on a
+  bounded verification step; browser previews can report what they checked.
+- Code Mode runs are audited, and its sandbox is isolated from the project.
+  The test runner and buffer prompts are hardened against injected text.
+- The Review pane shows how far a change reaches, and code views navigate
+  by symbol, through a bridge to the fcg code index.
+
+- Set global and project approval rules for Runrail's native engine. Allow
+  a command for the session and revoke temporary rules from the thread.
+- Open the context budget to see estimated token use by category and the
+  largest visible items. Long drafts show a character count.
+- Inspect running subagents from the composer and guide the parent turn
+  on engines with live steering.
+- On macOS and Linux, phone share links are encrypted on disk with a key
+  held by the system keychain. Existing links migrate on load.
+
+- Streaming replies scroll smoothly. Scroll up to pause following and keep
+  the current turn expanded until you return to the latest message.
+- Browse threads by day in Today and manage remote connections in Machines.
+- Large pastes appear as removable text attachments. Preview or copy them
+  after sending, or edit a queued message with its attachments intact.
+- Approval cards show the scope and risk of a request, with a change preview
+  when a patch is available.
+- See the active model, access mode, checks and context usage below the
+  thread header. Collapsed work summaries show commands and file changes.
+- Phone access changes now save in order so an older settings update cannot
+  undo a revocation after restart. Custom screens also ask for confirmation
+  when a new thread inherits elevated access.
+- The pull request review template reviews each new commit once, skips drafts
+  and very large pull requests, and the workflow's Runs tab lists what it left
+  alone and why. Review steps are read only: the tool can read the code but
+  cannot edit files or run commands, and a step has a Read only switch.
+
 ## [0.4.1] - 2026-11-05
 
 - The Custom screen is no longer in the left rail, the Go menu, or on Cmd+9. It

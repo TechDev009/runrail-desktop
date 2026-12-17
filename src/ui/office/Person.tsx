@@ -169,9 +169,9 @@ export function PersonCard({ threadId, project, quietSince, now, selected, filte
             </span>
           )}
           <span className="person-flags">
-            {tag.worktree && <GitBranch size={11} aria-label="Own worktree" />}
-            {tag.pinned && <Pin size={11} aria-label="Pinned" />}
-            {tag.background > 0 && <Activity size={11} aria-label={`${String(tag.background)} running in the background`} />}
+            {tag.worktree && <GitBranch size={12} aria-label="Own worktree" />}
+            {tag.pinned && <Pin size={12} aria-label="Pinned" />}
+            {tag.background > 0 && <Activity size={12} aria-label={`${String(tag.background)} running in the background`} />}
           </span>
         </span>
       </span>

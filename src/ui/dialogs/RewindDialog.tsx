@@ -36,7 +36,7 @@ export function RewindDialog({ plan }: { readonly plan: RewindPlan }) {
       width={520}
       footer={
         <>
-          <Button variant="ghost" onClick={closeDialog} data-autofocus="">
+          <Button onClick={closeDialog} data-autofocus="">
             Cancel
           </Button>
           <Button variant="primary" loading={busy} disabled={busy} onClick={() => void go()}>

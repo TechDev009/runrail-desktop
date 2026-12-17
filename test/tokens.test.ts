@@ -211,6 +211,7 @@ describe("contrast (WCAG AA)", () => {
           const values = scope(theme, accent, palette)
           return [
             ...failures(values, ["--text-on-accent"], ["--accent", "--accent-hover"], 4.5),
+            ...failures(values, ["--btn-text"], ["--btn-fill", "--btn-fill-hover", "--btn-danger", "--btn-danger-hover"], 4.5),
             ...failures(values, ["--accent", "--link"], ["--surface", "--surface-2"], 4.5),
             // A focus ring is a user-interface part: 3:1.
             ...failures(values, ["--focus"], SURFACES, 3),

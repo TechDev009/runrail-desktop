@@ -69,7 +69,7 @@ export const CUSTOM_SCREEN_API_CATALOG = {
   rpc: { thread: [...THREAD_RPC].sort(), project: [...PROJECT_RPC].sort(), system: [...SYSTEM_RPC].sort() },
   host: [...HOST_METHODS].sort(),
   limits: { requestBytes: MAX_REQUEST_BYTES, responseBytes: MAX_RESULT_BYTES, listPageSize: 100, threadHistoryItems: 200, requestsPerMinute: 120, pendingRequests: 16 },
-  confirmationRequired: ["threads.delete", "threads.setPermission(permission=full)", "threads.setAccess(access=full)", "workflows.delete", "panels.create(browser, external URL)", "rpc.project(memory.forget)", "rpc.project(memory.source.remove)", "rpc.project(setup.delete)", "rpc.project(workflow.delete)", "rpc.thread(git.pull)", "rpc.thread(session.external.import)", "rpc.system(account.remove)", "rpc.system(auth.logout)", "rpc.system(auth.mcp.client.clear)", "rpc.system(auth.mcp.signout)", "rpc.system(connection.vendorSignOut)", "rpc.system(connector.setup.remove)", "rpc.system(git.pr.merge)", "rpc.system(git.pr.review.post)", "rpc.project(memory.settings.set, remote provider)", "host.call(instructionsWrite)", "host.call(openUrl)", "host.call(simulatorOpenUrl)", "host.call(androidOpenUrl)", "host.call(mcpImport)"],
+  confirmationRequired: ["threads.create(permission=auto-edit|auto|full)", "threads.send", "threads.steer", "threads.delete", "threads.setPermission(permission=auto-edit|auto|full)", "threads.setAccess(access=auto-edit|auto|full)", "workflows.run", "workflows.delete", "panels.create(browser, external URL)", "rpc.project(check.run)", "rpc.project(eval.run)", "rpc.project(memory.forget)", "rpc.project(memory.settings.set)", "rpc.project(memory.source.remove)", "rpc.project(setup.delete)", "rpc.project(setup.save)", "rpc.project(skills.setEnabled)", "rpc.project(workflow.delete)", "rpc.project(workflow.run.start)", "rpc.project(workflow.save)", "rpc.thread(git.pr.merge)", "rpc.thread(git.pull)", "rpc.thread(session.external.import)", "rpc.system(account.create)", "rpc.system(account.remove)", "rpc.system(account.upsert)", "rpc.system(auth.logout)", "rpc.system(auth.mcp.client.clear)", "rpc.system(auth.mcp.signout)", "rpc.system(claude.sdk.install)", "rpc.system(codehost.connect)", "rpc.system(connection.addTool)", "rpc.system(connection.vendorSignOut)", "rpc.system(connector.setup.remove)", "rpc.system(connector.setup.save)", "rpc.system(git.pr.merge)", "rpc.system(git.pr.review.post)", "host.call(androidInput)", "host.call(androidOpenUrl)", "host.call(attachmentSave)", "host.call(instructionsWrite)", "host.call(mcpImport)", "host.call(openUrl)", "host.call(otherAgentImport)", "host.call(otherSkillImport)", "host.call(simulatorInput)", "host.call(simulatorOpenUrl)"],
   routesToRunrailUi: ["threads.openApproval", "workflows.openRun", "workflows.openForApproval"],
 } as const
 
@@ -253,6 +253,33 @@ async function hostCall(args: Record<string, unknown>): Promise<unknown> {
       run: () => (method as (...args: unknown[]) => Promise<unknown>).apply(host, values),
     })
   }
+  if (name === "simulatorInput" || name === "androidInput") {
+    const targetId = typeof values[0] === "string" ? confirmationLabel(values[0], 80) : "the device"
+    return requireConfirmation({
+      title: name === "simulatorInput" ? "Send input to the simulator?" : "Send input to the Android device?",
+      body: `This custom screen wants to send input events to ${targetId}.`,
+      confirm: "Send input",
+      danger: true,
+      run: () => (method as (...args: unknown[]) => Promise<unknown>).apply(host, values),
+    })
+  }
+  if (name === "otherSkillImport" || name === "otherAgentImport") {
+    return requireConfirmation({
+      title: name === "otherSkillImport" ? "Import this skill?" : "Import this agent?",
+      body: "This custom screen wants to import an external skill or agent configuration into Runrail.",
+      confirm: "Import",
+      danger: true,
+      run: () => (method as (...args: unknown[]) => Promise<unknown>).apply(host, values),
+    })
+  }
+  if (name === "attachmentSave") {
+    return requireConfirmation({
+      title: "Save an attachment?",
+      body: "This custom screen wants to write an attachment file to Runrail storage.",
+      confirm: "Save attachment",
+      run: () => (method as (...args: unknown[]) => Promise<unknown>).apply(host, values),
+    })
+  }
   return safeValue(await (method as (...args: unknown[]) => Promise<unknown>).apply(host, values))
 }
 
@@ -315,6 +342,13 @@ function rpcConfirmation(
       const workflow = useWorkflows.getState().byProject[context?.projectId ?? ""]?.workflows.find((entry) => entry.id === target)
       return { title: workflow === undefined ? "Delete this workflow?" : `Delete ${confirmationLabel(workflow.name, 80)}?`, body: "The workflow and its run history are removed. Threads its runs opened stay.", confirm: "Delete", danger: true }
     }
+    if (method === "check.run") return { title: "Run project checks?", body: "This custom screen wants to run project check commands in this workspace.", confirm: "Run checks", danger: true }
+    if (method === "setup.save") return { title: "Save project setup?", body: `This custom screen wants to save setup changes${target === undefined ? "" : ` (${target})`} in this project.`, confirm: "Save setup", danger: true }
+    if (method === "workflow.save") return { title: "Save workflow?", body: `This custom screen wants to create or modify a workflow${target === undefined ? "" : ` (${target})`} in this project.`, confirm: "Save workflow", danger: true }
+    if (method === "workflow.run.start") return { title: "Run this workflow?", body: `This custom screen wants to start a workflow run${target === undefined ? "" : ` (${target})`}.`, confirm: "Run workflow", danger: true }
+    if (method === "eval.run") return { title: "Run this evaluation?", body: `This custom screen wants to run an evaluation suite${target === undefined ? "" : ` (${target})`}.`, confirm: "Run eval", danger: true }
+    if (method === "skills.setEnabled") return { title: "Change enabled skills?", body: "This custom screen wants to enable or disable a skill for this project.", confirm: "Update skill", danger: false }
+    if (method === "memory.settings.set") return { title: "Update memory settings?", body: "This custom screen wants to change this project's memory provider or settings.", confirm: "Save settings", danger: true }
   }
   if (scope === "thread") {
     if (method === "session.external.import") return { title: "Import this session?", body: "This adds an external session's messages to the selected Runrail thread.", confirm: "Import", danger: false }
@@ -322,13 +356,21 @@ function rpcConfirmation(
       const thread = threadById(context?.threadId)
       return { title: "Pull into this workspace?", body: `Pulling can change files in ${thread?.titled ? confirmationLabel(thread.title) : "the selected thread's workspace"}.`, confirm: "Pull", danger: true }
     }
+    if (method === "git.pr.merge") return { title: "Merge this pull request?", body: "This custom screen wants to merge a pull request.", confirm: "Merge", danger: true }
   }
   if (scope === "system") {
+    if (method === "account.create" || method === "account.upsert") return { title: "Save account?", body: `This custom screen wants to add or update a saved account${target === undefined ? "" : ` (${target})`}.`, confirm: "Save account", danger: true }
     if (method === "account.remove") return { title: "Remove this account?", body: `Runrail will remove the saved account${target === undefined ? "" : ` ${target}`}.`, confirm: "Remove account", danger: true }
+    if (method === "connection.addTool") return { title: "Add coding tool?", body: `This custom screen wants to add a coding-tool connection${target === undefined ? "" : ` (${target})`}.`, confirm: "Add tool", danger: true }
     if (method === "connection.removeTool") return { title: "Remove this coding tool?", body: `Runrail will remove this saved tool connection${target === undefined ? "" : ` (${target})`}.`, confirm: "Remove", danger: true }
     if (method === "connection.vendorSignOut" || method === "auth.logout" || method === "auth.mcp.signout") return { title: "Sign out?", body: `Runrail will end this sign-in${target === undefined ? "" : ` (${target})`} on this computer.`, confirm: "Sign out", danger: true }
     if (method === "auth.mcp.client.clear") return { title: "Clear the saved sign-in?", body: `Runrail will remove the saved MCP client credentials${target === undefined ? "" : ` (${target})`}.`, confirm: "Clear", danger: true }
+    if (method === "connector.setup.save") return { title: "Save integration setup?", body: `This custom screen wants to configure an integration${target === undefined ? "" : ` (${target})`}.`, confirm: "Save integration", danger: true }
     if (method === "connector.setup.remove") return { title: "Disconnect this integration?", body: `Runrail will turn off this integration${target === undefined ? "" : ` (${target})`} and forget its saved key.`, confirm: "Disconnect", danger: true }
+    if (method === "claude.sdk.install") return { title: "Install Claude Agent SDK?", body: "This custom screen wants to download and install the Claude Agent SDK.", confirm: "Install", danger: true }
+    if (method === "codehost.connect") return { title: "Connect code host?", body: `This custom screen wants to connect a code host${target === undefined ? "" : ` (${target})`}.`, confirm: "Connect", danger: true }
+    if (method === "git.pr.merge") return { title: "Merge this pull request?", body: "This custom screen wants to merge a pull request.", confirm: "Merge", danger: true }
+    if (method === "git.pr.review.post") return { title: "Post pull request review?", body: "This custom screen wants to post a review comment on a pull request.", confirm: "Post review", danger: true }
   }
   return undefined
 }
@@ -377,6 +419,16 @@ export async function dispatchCustomScreenRequest(method: string, value: unknown
     case "v1.threads.create": {
       const input: NewThreadInput = NewThreadSchema.parse(args)
       if (projectById(input.projectId) === undefined) throw new Error("Project was not found")
+      const effectivePermission = input.permission ?? get().prefs.defaultPermission
+      if (effectivePermission === "auto-edit" || effectivePermission === "auto" || effectivePermission === "full") {
+        return requireConfirmation({
+          title: `Create thread with ${effectivePermission} access?`,
+          body: `This custom screen wants to create a thread with ${effectivePermission} permissions.`,
+          confirm: "Create thread",
+          danger: true,
+          run: async () => createThread({ ...input, permission: effectivePermission }),
+        })
+      }
       const thread = createThread(input)
       return safeValue(thread)
     }
@@ -389,16 +441,26 @@ export async function dispatchCustomScreenRequest(method: string, value: unknown
     case "v1.threads.send": {
       const id = z.string().min(1).max(128).parse(args.id)
       const input = z.object({ text: z.string().max(64 * 1024), skills: z.array(z.string().max(128)).max(32).optional() }).strict().parse(args.input)
-      if (threadById(id) === undefined) throw new Error("Thread was not found")
-      send(id, { ...input, trackUsage: true })
-      return { sent: true }
+      const thread = threadById(id)
+      if (thread === undefined) throw new Error("Thread was not found")
+      return requireConfirmation({
+        title: "Send message to thread?",
+        body: `This custom screen wants to send a prompt to ${thread.titled ? confirmationLabel(thread.title, 80) : "this thread"}: ${confirmationLabel(input.text, 240)}`,
+        confirm: "Send",
+        run: async () => send(id, { ...input, trackUsage: true }),
+      })
     }
     case "v1.threads.steer": {
       const id = z.string().min(1).max(128).parse(args.id)
       const input = z.object({ text: z.string().max(64 * 1024) }).strict().parse(args.input)
-      if (threadById(id) === undefined) throw new Error("Thread was not found")
-      await steer(id, { ...input, trackUsage: true })
-      return { sent: true }
+      const thread = threadById(id)
+      if (thread === undefined) throw new Error("Thread was not found")
+      return requireConfirmation({
+        title: "Steer running thread?",
+        body: `This custom screen wants to steer ${thread.titled ? confirmationLabel(thread.title, 80) : "this thread"}: ${confirmationLabel(input.text, 240)}`,
+        confirm: "Steer",
+        run: async () => steer(id, { ...input, trackUsage: true }),
+      })
     }
     case "v1.threads.cancel": {
       const id = z.string().min(1).max(128).parse(args.id)
@@ -410,7 +472,17 @@ export async function dispatchCustomScreenRequest(method: string, value: unknown
       const id = z.string().min(1).max(128).parse(args.id)
       const permission = z.enum(["ask", "auto-edit", "auto", "full"]).parse(args.permission)
       if (threadById(id) === undefined) throw new Error("Thread was not found")
-      if (permission === "full") return requireConfirmation({ title: "Use full access?", body: "With full access, the executor's commands and edits run with no approval. Use it only for projects you can throw away.", confirm: "Use full access", danger: true, run: async () => setPermission(id, permission) })
+      if (permission === "auto-edit" || permission === "auto" || permission === "full") {
+        return requireConfirmation({
+          title: permission === "full" ? "Use full access?" : `Raise thread permission to ${permission}?`,
+          body: permission === "full"
+            ? "With full access, the executor's commands and edits run with no approval. Use it only for projects you can throw away."
+            : `This custom screen wants to raise this thread's permission level to ${permission}.`,
+          confirm: permission === "full" ? "Use full access" : `Use ${permission}`,
+          danger: true,
+          run: async () => setPermission(id, permission),
+        })
+      }
       setPermission(id, permission)
       return { updated: true }
     }
@@ -425,7 +497,17 @@ export async function dispatchCustomScreenRequest(method: string, value: unknown
       const id = z.string().min(1).max(128).parse(args.id)
       const access = z.enum(["plan", "ask", "auto-edit", "auto", "full"]).parse(args.access)
       if (threadById(id) === undefined) throw new Error("Thread was not found")
-      if (access === "full") return requireConfirmation({ title: "Use full access?", body: "With full access, the executor's commands and edits run with no approval. Use it only for projects you can throw away.", confirm: "Use full access", danger: true, run: async () => setAccess(id, access) })
+      if (access === "auto-edit" || access === "auto" || access === "full") {
+        return requireConfirmation({
+          title: access === "full" ? "Use full access?" : `Raise thread access to ${access}?`,
+          body: access === "full"
+            ? "With full access, the executor's commands and edits run with no approval. Use it only for projects you can throw away."
+            : `This custom screen wants to raise this thread's access level to ${access}.`,
+          confirm: access === "full" ? "Use full access" : `Use ${access}`,
+          danger: true,
+          run: async () => setAccess(id, access),
+        })
+      }
       setAccess(id, access)
       return { updated: true }
     }
@@ -546,7 +628,13 @@ export async function dispatchCustomScreenRequest(method: string, value: unknown
       const id = z.string().min(1).max(128).parse(args.id)
       if (projectById(projectId) === undefined) throw new Error("Project was not found")
       const input = typeof args.input === "string" ? args.input.slice(0, 8_000) : undefined
-      return safeValue(await runWorkflow(projectId, id, "manual", undefined, input))
+      return requireConfirmation({
+        title: "Run this workflow?",
+        body: `This custom screen wants to run workflow ${confirmationLabel(id, 80)}.`,
+        confirm: "Run workflow",
+        danger: true,
+        run: () => runWorkflow(projectId, id, "manual", undefined, input),
+      })
     }
     case "v1.workflows.openRun": {
       const runId = z.string().min(1).max(128).parse(args.runId)

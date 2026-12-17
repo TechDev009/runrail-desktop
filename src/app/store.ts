@@ -1,6 +1,9 @@
-import type { PastedBlock } from "./paste"
+import type { ContextBuffer } from "./contextBuffers"
+import { splitPastes, type PastedBlock } from "./paste"
 import { create } from "zustand"
+import type { PermissionRule } from "../host/types"
 import type { Contract, GitRemote, GitStatus } from "../protocol/schemas"
+import { sanitizePermissionRules } from "./approvalRules"
 import type { ConnectedTo } from "./gitHosts"
 import type { PrView } from "./prStatus"
 import type { ChangeStats } from "./threadBar"
@@ -45,6 +48,7 @@ export interface Attachment {
 }
 
 export interface QueuedPrompt {
+  readonly context?: readonly ContextBuffer[]
   readonly id: string
   readonly text: string
   readonly attachments: readonly Attachment[]
@@ -88,6 +92,8 @@ export interface ThreadRuntime {
   readonly compacting?: boolean
   /** Turns the imported session gained in its tool, ready to bring in. */
   readonly newTurns?: number
+  /** Active session-scoped approval rules on this thread's native engine. */
+  readonly sessionRules?: readonly PermissionRule[]
   /** What Nifra adds to this thread's engine, shown in the thread header. */
   readonly nifra?: NifraUse
 }
@@ -116,6 +122,10 @@ export type View =
   | { readonly kind: "evals"; readonly runId?: string }
   | { readonly kind: "memory" }
   | { readonly kind: "usage" }
+  /** A day's threads; `day` is a local "YYYY-MM-DD", today when absent. */
+  | { readonly kind: "today"; readonly day?: string }
+  /** Where projects live and which coding tools are ready. */
+  | { readonly kind: "machines" }
   /** Workflows: a project's, one workflow, one of its runs. */
   | { readonly kind: "workflows"; readonly projectId?: string; readonly workflowId?: string; readonly runId?: string }
   /** Integrations: connectors, MCP servers, who may use what, plugins and skills. */
@@ -226,6 +236,14 @@ export const useApp = create<AppState>()(() => ({
 
 export const get = useApp.getState
 export const set = useApp.setState
+
+export function draftFromPrompt(state: AppState, key: string, prompt: string) {
+  const { text, pastes } = splitPastes(prompt)
+  return {
+    drafts: { ...state.drafts, [key]: text },
+    pastes: { ...state.pastes, [key]: pastes },
+  }
+}
 
 export function runtimeOf(threadId: string | undefined): ThreadRuntime {
   if (threadId === undefined) return emptyRuntime()
@@ -433,6 +451,24 @@ export function setProjectFolders(projectId: string, folders: readonly string[])
       return next.length === 0 ? rest : { ...rest, folders: next }
     }),
   }))
+}
+
+/** Scoped permission rules for one project; its engines restart to apply them. */
+export function setProjectPermissionRules(projectId: string, rules: readonly PermissionRule[]): void {
+  const clean = sanitizePermissionRules(rules)
+  set((state) => ({
+    projects: state.projects.map((project) => {
+      if (project.id !== projectId) return project
+      const { permissionRules: _previous, ...rest } = project
+      return clean.length === 0 ? rest : { ...rest, permissionRules: clean }
+    }),
+  }))
+}
+
+/** Global scoped permission rules applied across all projects. */
+export function setGlobalPermissionRules(rules: readonly PermissionRule[]): void {
+  const clean = sanitizePermissionRules(rules)
+  setPrefs({ permissionRules: clean.length === 0 ? undefined : clean })
 }
 
 export function renameProject(projectId: string, name: string): void {

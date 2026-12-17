@@ -369,6 +369,7 @@ struct Engine {
     contract: Value,
     stream_stop: Mutex<Option<Arc<StreamStop>>>,
     exited: AtomicBool,
+    ssh_control: Option<PathBuf>,
 }
 
 /// Ends one event stream. Shutting its socket wakes a read waiting on an idle engine, so an idle
@@ -440,10 +441,20 @@ impl Engine {
     fn terminate(&self) {
         self.exited.store(true, Ordering::Release);
         self.stop_stream();
-        let Ok(mut child) = self.child.lock() else {
-            return;
-        };
-        terminate_child(&mut child);
+        if let Ok(mut child) = self.child.lock() {
+            terminate_child(&mut child);
+        }
+        if let Some(control) = &self.ssh_control {
+            let _ = std::fs::remove_file(control);
+        }
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        if let Some(control) = &self.ssh_control {
+            let _ = std::fs::remove_file(control);
+        }
     }
 }
 
@@ -636,7 +647,7 @@ impl Supervisor {
             Some(remote) => self.spawn_remote(input, &remote, &String::from_utf8_lossy(&config))?,
             None => {
                 let mut command = self.launch_command(&input, &session_dir, &config_path)?;
-                spawn_engine(&mut command, input, None)?
+                spawn_engine(&mut command, input, None, None)?
             }
         };
         let engine = Arc::new(engine);
@@ -814,13 +825,19 @@ impl Supervisor {
         }
         let weak = Arc::downgrade(self);
         let _ = thread::Builder::new().name("runrail-monitor".into()).spawn(move || loop {
-            thread::sleep(MONITOR_INTERVAL);
             let Some(supervisor) = weak.upgrade() else {
                 break;
             };
-            let engines: Vec<(String, Arc<Engine>)> = match supervisor.engines.lock() {
-                Ok(engines) => engines.iter().map(|(id, engine)| (id.clone(), engine.clone())).collect(),
-                Err(_) => break,
+            let engines: Vec<(String, Arc<Engine>)> = {
+                let Ok(guard) = supervisor.engines.lock() else {
+                    break;
+                };
+                if guard.is_empty() {
+                    // Clear under the lock so the next insertion always starts a new monitor.
+                    supervisor.monitor_started.store(false, Ordering::Release);
+                    return;
+                }
+                guard.iter().map(|(id, engine)| (id.clone(), engine.clone())).collect()
             };
             for (id, engine) in engines {
                 if engine.exited.load(Ordering::Acquire) {
@@ -839,6 +856,9 @@ impl Supervisor {
                 };
                 engine.exited.store(true, Ordering::Release);
                 engine.stop_stream();
+                if let Some(control) = &engine.ssh_control {
+                    let _ = std::fs::remove_file(control);
+                }
                 if let Ok(mut engines) = supervisor.engines.lock() {
                     if engines.get(&id).is_some_and(|current| Arc::ptr_eq(current, &engine)) {
                         engines.remove(&id);
@@ -846,6 +866,8 @@ impl Supervisor {
                 }
                 (supervisor.emit)("engine:exit", json!({ "engineId": id, "code": code, "signal": signal }));
             }
+            drop(supervisor);
+            thread::sleep(MONITOR_INTERVAL);
         });
     }
 
@@ -864,8 +886,13 @@ impl Supervisor {
         let script = crate::remote::engine_script(&remote, &input.session_id, &input.workspace, config, &remote_args(&input));
         let mut command = crate::remote::engine_command(&remote, &control, &script);
         command.envs(login_environment().vars.iter().map(|(key, value)| (key.as_str(), value.as_str())));
-        let forward = move |address: SocketAddr| crate::remote::forward(&remote, &control, address);
-        spawn_engine(&mut command, input, Some(Box::new(forward)))
+        let forward_control = control.clone();
+        let forward = move |address: SocketAddr| crate::remote::forward(&remote, &forward_control, address);
+        let result = spawn_engine(&mut command, input, Some(Box::new(forward)), Some(control.clone()));
+        if result.is_err() {
+            let _ = std::fs::remove_file(&control);
+        }
+        result
     }
 
     /// The engine for a one-off job such as `runrail new`, with the same program and login
@@ -1321,7 +1348,7 @@ fn remote_args(input: &EngineStartInput) -> Vec<String> {
     args
 }
 
-fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<Forward>) -> BridgeResult<Engine> {
+fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<Forward>, ssh_control: Option<PathBuf>) -> BridgeResult<Engine> {
     // stdin stays piped and unused: `Child` owns the write end for as long as the engine is tracked.
     let mut child = command
         .stdin(Stdio::piped())
@@ -1401,6 +1428,7 @@ fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<
         contract: Value::Object(ready.contract),
         stream_stop: Mutex::new(None),
         exited: AtomicBool::new(false),
+        ssh_control,
     })
 }
 
@@ -1965,6 +1993,7 @@ mod tests {
             contract: Value::Null,
             stream_stop: Mutex::new(None),
             exited: AtomicBool::new(false),
+            ssh_control: None,
         }
     }
 
@@ -2055,6 +2084,21 @@ mod tests {
         let error = parse_rpc_response(500, br#"{"ok":false,"error":{"code":"lower case","message":"x"}}"#).unwrap_err();
         assert_eq!(error.code, "CONTROL_REQUEST_FAILED");
         assert!(parse_rpc_response(200, b"not json").is_err());
+    }
+
+    #[test]
+    fn an_idle_monitor_releases_the_supervisor_and_can_restart() {
+        let root = std::env::temp_dir().join(format!("runrail-monitor-{}", std::process::id()));
+        let credentials = CredentialStorage { accounts_dir: root.join("accounts"), vault: connections::Vault::File };
+        let supervisor = Supervisor::new(root, None, credentials, Arc::new(|_, _| {}));
+        for _ in 0..2 {
+            supervisor.ensure_monitor();
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while supervisor.monitor_started.load(Ordering::Acquire) {
+                assert!(Instant::now() < deadline, "idle monitor did not exit");
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
     }
 
     #[test]

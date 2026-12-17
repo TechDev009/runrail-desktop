@@ -167,7 +167,7 @@ describe("Office attention view selector", () => {
     }
     const html = renderToStaticMarkup(<AttentionBoard items={[item]} onOpen={() => undefined} />)
     expect(html).toContain("Address requested changes on #5 in Docs thread.")
-    expect(html).toContain('class="office-attention-pr"')
+    expect(html).toContain('office-attention-pr"')
     expect(html).toContain('aria-label="Open pull request"')
     expect(html).toContain("Changes requested")
   })

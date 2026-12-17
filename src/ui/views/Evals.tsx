@@ -146,7 +146,7 @@ export function EvalsView({ runId }: { readonly runId?: string | undefined }) {
               icon={<FlaskConical size={20} />}
               title="Score setups on your own code"
               actions={
-                <Button size="sm" variant="primary" icon={<Search size={13} />} onClick={() => setSelected({ kind: "find" })}>
+                <Button size="sm" variant="primary" icon={<Search size={14} />} onClick={() => setSelected({ kind: "find" })}>
                   Find cases
                 </Button>
               }
@@ -270,7 +270,7 @@ function FindCases({ projectId, existing, onSaved }: { readonly projectId: strin
             </Select>
           </label>
           <span className="agents-spacer" />
-          <Button variant={rows === undefined ? "primary" : "secondary"} icon={<Search size={13} />} loading={finding} onClick={() => void find()}>
+          <Button variant={rows === undefined ? "primary" : "secondary"} icon={<Search size={14} />} loading={finding} onClick={() => void find()}>
             Find
           </Button>
         </div>
@@ -299,11 +299,11 @@ function FindCases({ projectId, existing, onSaved }: { readonly projectId: strin
             </ul>
             <div className="agents-row">
               {validating ? (
-                <Button variant="ghost" icon={<CircleStop size={13} />} onClick={() => (stopRef.current = true)}>
+                <Button icon={<CircleStop size={14} />} onClick={() => (stopRef.current = true)}>
                   Stop after this one
                 </Button>
               ) : (
-                <Button variant="secondary" icon={<Check size={13} />} disabled={check.trim().length === 0 || !rows.some((row) => row.picked && row.verdict !== "valid")} onClick={() => void validate()}>
+                <Button variant="secondary" icon={<Check size={14} />} disabled={check.trim().length === 0 || !rows.some((row) => row.picked && row.verdict !== "valid")} onClick={() => void validate()}>
                   Check the picked cases
                 </Button>
               )}
@@ -326,7 +326,7 @@ function FindCases({ projectId, existing, onSaved }: { readonly projectId: strin
         )}
         {error !== undefined && (
           <p className="form-warning" role="alert">
-            <CircleAlert size={13} /> {error}
+            <CircleAlert size={14} /> {error}
           </p>
         )}
       </div>
@@ -438,7 +438,7 @@ function SuiteDetail({ projectId, name, onStarted }: { readonly projectId: strin
               {total === 0 ? "Pick at least one setup." : `${String(total)} run${total === 1 ? "" : "s"}, each in its own copy of the project. They run unattended: plans are not held for approval, and executors have Full access in those copies.`}
             </span>
             <span className="agents-spacer" />
-            <Button variant="primary" icon={<Play size={13} />} loading={starting} disabled={total === 0 || full} onClick={() => void start()}>
+            <Button variant="primary" icon={<Play size={14} />} loading={starting} disabled={total === 0 || full} onClick={() => void start()}>
               Start eval
             </Button>
           </div>
@@ -450,7 +450,7 @@ function SuiteDetail({ projectId, name, onStarted }: { readonly projectId: strin
         </section>
         {error !== undefined && (
           <p className="form-warning" role="alert">
-            <CircleAlert size={13} /> {error}
+            <CircleAlert size={14} /> {error}
           </p>
         )}
         {suite !== undefined && (
@@ -502,14 +502,14 @@ function RunDetail({ runId, projectId, now }: { readonly runId: string; readonly
           {run.state === "running" ? `${String(done)} of ${String(run.jobs.length)} done` : run.state === "succeeded" ? "done" : run.state} · {duration((run.endedAt ?? now) - run.startedAt)}
         </p>
         {run.state === "running" && (
-          <Button size="sm" variant="ghost" icon={<CircleStop size={13} />} onClick={() => void stopEval(run.runId)}>
+          <Button size="sm" icon={<CircleStop size={14} />} onClick={() => void stopEval(run.runId)}>
             Stop eval
           </Button>
         )}
       </header>
       {run.error !== undefined && run.error.code !== "EVAL_STOPPED" && (
         <p className="form-warning" role="alert">
-          <CircleAlert size={13} /> {run.error.message}
+          <CircleAlert size={14} /> {run.error.message}
         </p>
       )}
       <table className="evals-board">

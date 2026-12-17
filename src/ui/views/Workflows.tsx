@@ -161,7 +161,7 @@ export function WorkflowsView({ projectId: wantedProject, workflowId, runId }: {
               title="Steps that run themselves"
               actions={
                 <>
-                  <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => { setTemplate(undefined); setSelected(NEW) }}>
+                  <Button size="sm" variant="primary" icon={<Plus size={14} />} onClick={() => { setTemplate(undefined); setSelected(NEW) }}>
                     New workflow
                   </Button>
                   {WORKFLOW_TEMPLATES.map((item) => (
@@ -304,7 +304,6 @@ function WorkflowDetail({
           <span className="agents-spacer" />
           <Button
             size="sm"
-            variant="ghost"
             onClick={() =>
               confirmAction({
                 title: `Discard ${workflow.name}?`,
@@ -320,7 +319,7 @@ function WorkflowDetail({
           <Button
             size="sm"
             variant="primary"
-            icon={<Check size={13} />}
+            icon={<Check size={14} />}
             loading={busy === "approve"}
             onClick={() => {
               const review = proposalReview(draft, setups)
@@ -374,7 +373,7 @@ function WorkflowDetail({
           )}
           <Button
             size="sm"
-            icon={<Play size={13} />}
+            icon={<Play size={14} />}
             loading={busy === "run"}
             disabled={workflow === undefined || proposedWorkflow || dirty}
             title={dirty && workflow !== undefined ? "Save your changes first" : undefined}
@@ -386,7 +385,7 @@ function WorkflowDetail({
       </header>
       {error !== undefined && (
         <p className="form-warning" role="alert">
-          <CircleAlert size={13} /> {error}
+          <CircleAlert size={14} /> {error}
         </p>
       )}
       {tab === "steps" ? (
@@ -399,8 +398,7 @@ function WorkflowDetail({
           <div className="agents-row">
             {workflow !== undefined && !proposedWorkflow && (
               <Button
-                variant="ghost"
-                icon={<Trash2 size={13} />}
+                icon={<Trash2 size={14} />}
                 onClick={() =>
                   confirmAction({
                     title: `Delete ${workflow.name}?`,
@@ -416,7 +414,7 @@ function WorkflowDetail({
             )}
             <span className="agents-spacer" />
             {workflow !== undefined && dirty && (
-              <Button variant="ghost" onClick={() => setDraft(draftOf(workflow))}>
+              <Button onClick={() => setDraft(draftOf(workflow))}>
                 Revert
               </Button>
             )}
@@ -471,15 +469,15 @@ function runsOnLine(role: SetupRole): string {
 export function proposalReview(draft: Pick<WorkflowDraft, "trigger" | "where" | "steps">, setups: readonly SetupInfo[]): { readonly body: string; readonly danger: boolean } {
   const lines = [`Runs: ${describeTrigger(draft.trigger)}, ${draft.where === "worktree" ? "in a new worktree each run" : "in the project's checkout"}`]
   let danger = false
-  const access = (title: string, role: SetupRole | undefined): void => {
+  const access = (title: string, role: SetupRole | undefined, readOnly = false): void => {
     const level = role?.access ?? "ask"
-    if (level === "auto" || level === "full") danger = true
-    lines.push(role === undefined ? `${title}: a setup that is not here` : `${title}: ${runsOnLine(role)}, ${PERMISSION_LABELS[level]}`)
+    if (!readOnly && (level === "auto" || level === "full")) danger = true
+    lines.push(role === undefined ? `${title}: a setup that is not here` : `${title}: ${runsOnLine(role)}, ${readOnly ? "read only" : PERMISSION_LABELS[level]}`)
   }
   for (const step of draft.steps) {
     switch (step.kind) {
       case "agent":
-        access(step.title, step.runsOn)
+        access(step.title, step.runsOn, step.readOnly === true)
         break
       case "setup":
         access(step.title, setups.find((item) => item.id === step.setupId)?.roles.executor)
@@ -505,7 +503,7 @@ export function proposalReview(draft: Pick<WorkflowDraft, "trigger" | "where" | 
 function stepLine(step: WorkflowStep, setups: readonly SetupInfo[]): string {
   switch (step.kind) {
     case "agent":
-      return `${runsOnLine(step.runsOn)} · ${PERMISSION_LABELS[step.runsOn.access ?? "ask"]}${step.prompt.trim().length === 0 ? "" : ` · ${firstLine(step.prompt, 60)}`}`
+      return `${runsOnLine(step.runsOn)} · ${step.readOnly === true ? "Read only" : PERMISSION_LABELS[step.runsOn.access ?? "ask"]}${step.prompt.trim().length === 0 ? "" : ` · ${firstLine(step.prompt, 60)}`}`
     case "setup": {
       const setup = setups.find((item) => item.id === step.setupId)
       return setup === undefined
@@ -660,10 +658,10 @@ function Inspector({
             <span className="workflows-kind">{kindLabel(step, setups)}</span>
             <span className="agents-spacer" />
             <IconButton label="Move up" size="sm" disabled={index === 0} onClick={() => move(-1)}>
-              <ArrowUp size={13} />
+              <ArrowUp size={14} />
             </IconButton>
             <IconButton label="Move down" size="sm" disabled={index === draft.steps.length - 1} onClick={() => move(1)}>
-              <ArrowDown size={13} />
+              <ArrowDown size={14} />
             </IconButton>
             <IconButton
               label="Remove step"
@@ -674,7 +672,7 @@ function Inspector({
                 onFocus(draft.steps[index - 1]?.id ?? "trigger")
               }}
             >
-              <X size={13} />
+              <X size={14} />
             </IconButton>
           </div>
           <label className="field">
@@ -686,7 +684,7 @@ function Inspector({
       )}
       <Menu
         trigger={({ toggle, ref }) => (
-          <Button ref={ref} size="sm" variant="ghost" icon={<Plus size={13} />} onClick={toggle}>
+          <Button ref={ref} size="sm" icon={<Plus size={14} />} onClick={toggle}>
             Add a step {step === undefined ? "at the end" : "after this"}
           </Button>
         )}
@@ -834,11 +832,11 @@ function WebhookFields({ projectId, workflowId }: { readonly projectId: string; 
           )}
           {hook !== undefined && shown === undefined && <p className="form-hint">It has a link, made {timeAgo(hook.createdAt)}{hook.usedAt === undefined ? ", not called yet" : `, last called ${timeAgo(hook.usedAt)}`}. A new link ends this one.</p>}
           <div className="agents-row">
-            <Button size="sm" variant="ghost" icon={<Link size={13} />} disabled={busy} onClick={make}>
+            <Button size="sm" icon={<Link size={14} />} disabled={busy} onClick={make}>
               {hook === undefined ? "Make a link" : "Make a new link"}
             </Button>
             {hook !== undefined && (
-              <Button size="sm" variant="ghost" icon={<Trash2 size={13} />} disabled={busy} onClick={() => void removeHook(hook.id)}>
+              <Button size="sm" icon={<Trash2 size={14} />} disabled={busy} onClick={() => void removeHook(hook.id)}>
                 Remove the link
               </Button>
             )}
@@ -902,7 +900,14 @@ function StepFields({
               </Select>
             </div>
           </div>
-          {step.runsOn.access === "ask" && <p className="form-hint">Ask stops at each change for you in the step's thread.</p>}
+          <Toggle label="Read only" checked={step.readOnly === true} onChange={(on) => onChange({ ...step, readOnly: on ? true : undefined })} />
+          <p className="form-hint">
+            {step.readOnly === true
+              ? "The tool can read the code but cannot edit files or run commands, whatever its access says. Use it for text that comes from outside, such as a pull request."
+              : step.runsOn.access === "ask"
+                ? "Ask stops at each change for you in the step's thread."
+                : undefined}
+          </p>
         </>
       )
     case "setup":
@@ -1060,6 +1065,15 @@ function StepFields({
 // ---------------------------------------------------------------------------------------------
 // Runs
 
+const SKIP_WORDS = { draft: "a draft", "too-large": "too large to review", "rate-limited": "held back by the hourly limit" } as const
+
+/** The pull requests a PR trigger left alone, each with its reason, or nothing when it left none. */
+export function skippedNote(workflow: WorkflowInfo): string | undefined {
+  const skipped = workflow.watch?.skipped ?? []
+  if (skipped.length === 0) return undefined
+  return `Left alone: ${skipped.map((entry) => `#${String(entry.number)} (${SKIP_WORDS[entry.reason]})`).join(", ")}.`
+}
+
 function Runs({ projectId, workflow, runId, now }: { readonly projectId: string; readonly workflow: WorkflowInfo; readonly runId?: string | undefined; readonly now: number }) {
   const live = useWorkflows((state) => state.runs)
   const runs = useMemo(() => {
@@ -1075,10 +1089,19 @@ function Runs({ projectId, workflow, runId, now }: { readonly projectId: string;
   useEffect(() => {
     if (runId !== undefined) setSelected(runId)
   }, [runId])
-  if (runs.length === 0) return <p className="agents-note">No runs yet. Start one with Run once now.</p>
+  const skipped = skippedNote(workflow)
+  if (runs.length === 0) {
+    return (
+      <>
+        {skipped !== undefined && <p className="agents-note">{skipped}</p>}
+        <p className="agents-note">No runs yet. Start one with Run once now.</p>
+      </>
+    )
+  }
   const chosen = runs.find((run) => run.runId === selected) ?? runs[0]
   return (
     <div className="workflows-runs">
+      {skipped !== undefined && <p className="agents-note">{skipped}</p>}
       <ul className="workflows-run-list" aria-label="Runs">
         {runs.map((entry) => {
           const state = entry.live?.state ?? entry.record?.state ?? "failed"
@@ -1124,11 +1147,11 @@ function StateIcon({ state, waiting }: { readonly state: WorkflowRun["state"]; r
 }
 
 function StepStatus({ status }: { readonly status: string }): ReactNode {
-  if (status === "running") return <LoaderCircle size={13} className="spin" aria-label="Running" />
-  if (status === "done") return <Check size={13} className="tone-green" aria-label="Done" />
-  if (status === "failed") return <X size={13} className="tone-red" aria-label="Failed" />
-  if (status === "pending") return <CircleDashed size={13} className="muted" aria-label="Not yet" />
-  return <CircleDashed size={13} className="muted" aria-label="Skipped" />
+  if (status === "running") return <LoaderCircle size={14} className="spin" aria-label="Running" />
+  if (status === "done") return <Check size={14} className="tone-green" aria-label="Done" />
+  if (status === "failed") return <X size={14} className="tone-red" aria-label="Failed" />
+  if (status === "pending") return <CircleDashed size={14} className="muted" aria-label="Not yet" />
+  return <CircleDashed size={14} className="muted" aria-label="Skipped" />
 }
 
 function LiveRun({ run, workflow, now }: { readonly run: WorkflowRun; readonly workflow: WorkflowInfo; readonly now: number }) {
@@ -1165,14 +1188,14 @@ function LiveRun({ run, workflow, now }: { readonly run: WorkflowRun; readonly w
           {run.worktree === undefined ? "" : ` · worktree ${run.worktree}`}
         </p>
         {active(run) && (
-          <Button size="sm" variant="ghost" icon={<CircleStop size={13} />} onClick={() => void stopWorkflowRun(run.runId).catch((error: unknown) => toast("error", `Could not stop the run: ${toHostError(error).message}`))}>
+          <Button size="sm" icon={<CircleStop size={14} />} onClick={() => void stopWorkflowRun(run.runId).catch((error: unknown) => toast("error", `Could not stop the run: ${toHostError(error).message}`))}>
             Stop run
           </Button>
         )}
       </header>
       {run.error !== undefined && (
         <p className="form-warning" role="alert">
-          <CircleAlert size={13} /> {run.error.message}
+          <CircleAlert size={14} /> {run.error.message}
         </p>
       )}
       {run.waiting !== undefined && (
@@ -1190,11 +1213,11 @@ function LiveRun({ run, workflow, now }: { readonly run: WorkflowRun; readonly w
             </>
           )}
           <div className="agents-row">
-            <Button variant="ghost" loading={busy === "no"} disabled={busy !== undefined} onClick={() => void answer(false)}>
+            <Button loading={busy === "no"} disabled={busy !== undefined} onClick={() => void answer(false)}>
               {run.waiting.kind === "slack" ? "Don't send" : "Decline"}
             </Button>
             <span className="agents-spacer" />
-            <Button variant="primary" icon={run.waiting.kind === "slack" ? <Send size={13} /> : <Check size={13} />} loading={busy === "yes"} disabled={busy !== undefined} onClick={() => void answer(true)}>
+            <Button variant="primary" icon={run.waiting.kind === "slack" ? <Send size={14} /> : <Check size={14} />} loading={busy === "yes"} disabled={busy !== undefined} onClick={() => void answer(true)}>
               {run.waiting.kind === "slack" ? "Send" : "Approve"}
             </Button>
           </div>
@@ -1209,9 +1232,9 @@ function LiveRun({ run, workflow, now }: { readonly run: WorkflowRun; readonly w
               {step.note !== undefined && <span className="muted">{step.note}</span>}
               <span className="agents-spacer" />
               {step.setupRuns.length > 0 && (
-                <button type="button" className="link-button" onClick={() => openStepThread(step.setupRuns)}>
-                  <MessagesSquare size={12} aria-hidden /> Thread
-                </button>
+                <Button size="sm" onClick={() => openStepThread(step.setupRuns)} icon={<MessagesSquare size={12} aria-hidden />}>
+                  Thread
+                </Button>
               )}
             </li>
           ))}
@@ -1226,7 +1249,7 @@ function LiveRun({ run, workflow, now }: { readonly run: WorkflowRun; readonly w
       )}
       {run.openedPr !== undefined && (
         <p className="workflows-opened">
-          <GitPullRequest size={13} aria-hidden /> Opened #{run.openedPr.number}
+          <GitPullRequest size={14} aria-hidden /> Opened #{run.openedPr.number}
           {run.openedPr.url === undefined ? "" : ` · ${run.openedPr.url}`}
         </p>
       )}

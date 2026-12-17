@@ -75,7 +75,7 @@ export function AccessMenu({ access, backend, onChoose }: { readonly access: Acc
         >
           {ACCESS_ICON[access]}
           <span>{ACCESS_LABELS[access]}</span>
-          <ChevronDown size={11} className="tool-chip-chevron" />
+          <ChevronDown size={12} className="tool-chip-chevron" />
         </button>
       )}
       items={[
@@ -118,9 +118,9 @@ export function SetupMenu({ projectId, value, onChoose }: { readonly projectId: 
           aria-expanded={open}
           title={value === undefined ? "Run the message as a setup: its own threads plan, do, and review it" : `Sends the message to ${value.name}`}
         >
-          <Bot size={13} />
+          <Bot size={14} />
           <span>{value?.name ?? "Setup"}</span>
-          <ChevronDown size={11} className="tool-chip-chevron" />
+          <ChevronDown size={12} className="tool-chip-chevron" />
         </button>
       )}
       items={[
@@ -138,10 +138,10 @@ export function SetupMenu({ projectId, value, onChoose }: { readonly projectId: 
 export function GoalChip({ onOff }: { readonly onOff: () => void }) {
   return (
     <span className="tool-chip is-goal" title="Keeps working until the goal's checks pass">
-      <Target size={13} />
+      <Target size={14} />
       <span>Goal</span>
       <button type="button" className="chip-remove" aria-label="Stop working toward a goal" onClick={onOff}>
-        <X size={11} />
+        <X size={12} />
       </button>
     </span>
   )
@@ -170,7 +170,7 @@ export function TokenChip({ token, onRemove }: { readonly token: ComposerToken; 
       {token.kind === "skill" ? <Zap size={12} /> : token.kind === "setup" ? <Play size={12} /> : token.kind === "thread" ? <MessagesSquare size={12} /> : <Bot size={12} />}
       <span className="composer-token-name">{token.name}</span>
       <button type="button" className="chip-remove" aria-label={`Remove ${token.name}`} onClick={onRemove}>
-        <X size={11} />
+        <X size={12} />
       </button>
     </span>
   )
@@ -392,9 +392,9 @@ function AddPanel({ projectId, threadId, backend, catalog, tokens, goal, imagesF
         <Row icon={<ImagePlus size={14} />} label="Add images" hint="Paste or drop" disabled={imagesFull} onSelect={() => run(onImages)} />
         <Row icon={<AtSign size={14} />} label="Mention a file" hint={<Kbd keys="@" />} onSelect={() => run(() => onMention())} />
         <div className="menu-sep" role="separator" />
-        <Row icon={<Zap size={14} />} label="Skills" page="skills" hint={<Count value={skills.length} />} trailing={<ChevronRight size={13} className="add-chevron" />} onSelect={() => go("skills")} />
-        <Row icon={<Bot size={14} />} label="Subagents" page="agents" hint={<Count value={catalog.agents.length} />} trailing={<ChevronRight size={13} className="add-chevron" />} onSelect={() => go("agents")} />
-        <Row icon={<Plug size={14} />} label="MCP servers" page="mcp" hint={mcp.loading ? undefined : mcp.servers.length === 0 ? "None" : `${String(enabledServers)} on`} trailing={<ChevronRight size={13} className="add-chevron" />} onSelect={() => go("mcp")} />
+        <Row icon={<Zap size={14} />} label="Skills" page="skills" hint={<Count value={skills.length} />} trailing={<ChevronRight size={14} className="add-chevron" />} onSelect={() => go("skills")} />
+        <Row icon={<Bot size={14} />} label="Subagents" page="agents" hint={<Count value={catalog.agents.length} />} trailing={<ChevronRight size={14} className="add-chevron" />} onSelect={() => go("agents")} />
+        <Row icon={<Plug size={14} />} label="MCP servers" page="mcp" hint={mcp.loading ? undefined : mcp.servers.length === 0 ? "None" : `${String(enabledServers)} on`} trailing={<ChevronRight size={14} className="add-chevron" />} onSelect={() => go("mcp")} />
         <div className="menu-sep" role="separator" />
         <Row icon={<Target size={14} />} label="Work until checks pass" description="Keeps trying until the goal's checks pass" checked={goal} trailing={<Switch on={goal} />} onSelect={() => onGoal(!goal)} />
         {onBestOf !== undefined && <Row icon={<Columns2 size={14} />} label="Best of several models" description="Runs this task on more than one model to compare" onSelect={() => run(onBestOf)} />}
@@ -451,11 +451,11 @@ function AddPanel({ projectId, threadId, backend, catalog, tokens, goal, imagesF
       <div className="picker-top add-top">
         {page !== "main" && (
           <IconButton label="Back" size="sm" onClick={() => go("main")}>
-            <ArrowLeft size={13} />
+            <ArrowLeft size={14} />
           </IconButton>
         )}
         <label className="picker-search">
-          {page === "main" && <Search size={13} />}
+          {page === "main" && <Search size={14} />}
           <input
             ref={search}
             type="text"
@@ -521,7 +521,7 @@ export function WorktreeMenu({ projectId, value, onChange }: { readonly projectI
         >
           {value.start.kind === "pr" && value.worktree ? <GitPullRequest size={12} /> : value.start.kind === "issue" && value.worktree ? <CircleDot size={12} /> : <GitBranch size={12} />}
           <span className="bar-branch-name">{label}</span>
-          <ChevronDown size={11} className="tool-chip-chevron" />
+          <ChevronDown size={12} className="tool-chip-chevron" />
         </button>
       )}
     >
@@ -605,9 +605,9 @@ function WorktreePanel({ projectId, value, onChange, close }: { readonly project
         <Row icon={<Laptop size={14} />} label="Local checkout" description="Works in your checkout" checked={!value.worktree} trailing={mark(!value.worktree)} onSelect={() => choose({ worktree: false, start: value.start })} />
         <Row icon={<FolderGit2 size={14} />} label="New worktree" description="Its own copy from where you are now, on a new branch" checked={isStart(HEAD_START)} trailing={mark(isStart(HEAD_START))} onSelect={() => choose({ worktree: true, start: HEAD_START })} />
         <div className="menu-sep" role="separator" />
-        <Row icon={<GitBranch size={14} />} label="From a branch" page="branch" hint={value.worktree && value.start.kind === "branch" ? startLabel(value.start).replace(/^From /, "") : undefined} trailing={<ChevronRight size={13} className="add-chevron" />} onSelect={() => go("branch")} />
-        <Row icon={<GitPullRequest size={14} />} label="From a pull request" page="pr" hint={value.worktree && value.start.kind === "pr" ? startLabel(value.start) : undefined} trailing={<ChevronRight size={13} className="add-chevron" />} onSelect={() => go("pr")} />
-        <Row icon={<CircleDot size={14} />} label="From an issue" page="issue" hint={value.worktree && value.start.kind === "issue" ? startLabel(value.start) : undefined} trailing={<ChevronRight size={13} className="add-chevron" />} onSelect={() => go("issue")} />
+        <Row icon={<GitBranch size={14} />} label="From a branch" page="branch" hint={value.worktree && value.start.kind === "branch" ? startLabel(value.start).replace(/^From /, "") : undefined} trailing={<ChevronRight size={14} className="add-chevron" />} onSelect={() => go("branch")} />
+        <Row icon={<GitPullRequest size={14} />} label="From a pull request" page="pr" hint={value.worktree && value.start.kind === "pr" ? startLabel(value.start) : undefined} trailing={<ChevronRight size={14} className="add-chevron" />} onSelect={() => go("pr")} />
+        <Row icon={<CircleDot size={14} />} label="From an issue" page="issue" hint={value.worktree && value.start.kind === "issue" ? startLabel(value.start) : undefined} trailing={<ChevronRight size={14} className="add-chevron" />} onSelect={() => go("issue")} />
       </>
     )
   } else if (page === "branch") {
@@ -699,7 +699,7 @@ function WorktreePanel({ projectId, value, onChange, close }: { readonly project
         <>
           <div className="picker-top add-top">
             <IconButton label="Back" size="sm" onClick={() => go("main")}>
-              <ArrowLeft size={13} />
+              <ArrowLeft size={14} />
             </IconButton>
             <label className="picker-search">
               <input

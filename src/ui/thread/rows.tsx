@@ -33,7 +33,8 @@ import {
   TriangleAlert,
   Wrench,
 } from "lucide-react"
-import { memo, useEffect, useState, type ReactNode } from "react"
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react"
+import { suggestSessionRule } from "../../app/approvalRules"
 import { answerClaudeSdk, askAgain, offersSessionApproval, resolveApproval, restartEngine, retry } from "../../app/engines"
 import { APPROVAL_SETTLE_MS } from "../../app/attention"
 import { forkThread } from "../../app/workflows"
@@ -64,12 +65,14 @@ import { countLines, editLines, type DiffLine } from "../../lib/diff"
 import { basename, compact as tokens, duration, firstLine, plural } from "../../lib/format"
 import { Button, CopyButton, cx, IconButton, Spinner, useOverlays, useTicker } from "../common"
 import { DiffLines, PatchView } from "../diff/DiffView"
+import { splitPastes } from "../../app/paste"
+import { PasteAttachment } from "./PasteAttachment"
 import { Markdown } from "./Markdown"
 
 /** Timeline rows. Each row is memoized on its item object; the reducer replaces changed items. */
 
 export const UserRow = memo(function UserRow({ item, threadId }: { readonly item: UserItem; readonly threadId: string }) {
-  const text = displayPrompt(item.text)
+  const { text, pastes } = splitPastes(displayPrompt(item.text, item.truncated), item.truncated)
   const mentioned = threadsIn(item.text)
   const from = messageFrom(item.text)
   const ci = ciLogsOf(item.text)
@@ -84,11 +87,16 @@ export const UserRow = memo(function UserRow({ item, threadId }: { readonly item
             ))}
           </div>
         )}
+        {pastes.length > 0 && (
+          <div className="user-pastes">
+            {pastes.map((block) => <PasteAttachment key={block.id} block={block} />)}
+          </div>
+        )}
         {text.length > 0 && <div className="user-text">{text}</div>}
         {item.attachments > (item.images?.length ?? 0) && <div className="user-attach">{plural(item.attachments - (item.images?.length ?? 0), "attachment")}</div>}
       </div>
       <div className="row-hover-actions">
-        <CopyButton text={text} label="Copy message" />
+        <CopyButton text={[text, ...pastes.map((block) => block.text)].filter(Boolean).join("\n\n")} label="Copy message" />
         {item.state === "sent" && item.steer !== true && (
           <>
             <RewindActions threadId={threadId} itemKey={item.key} />
@@ -118,7 +126,7 @@ export const UserRow = memo(function UserRow({ item, threadId }: { readonly item
         <div className="user-state is-error" role="alert" title={item.errorCode}>
           <TriangleAlert size={12} /> {notSent(item)}
           {/* A message held for a used-up plan goes on its own when the limit resets; this sends it now regardless. */}
-          <Button size="sm" variant="ghost" icon={<RotateCcw size={12} />} onClick={() => retry(threadId, item.key, item.errorCode === PLAN_LIMIT_CODE)}>
+          <Button size="sm" icon={<RotateCcw size={12} />} onClick={() => retry(threadId, item.key, item.errorCode === PLAN_LIMIT_CODE)}>
             {item.errorCode === PLAN_LIMIT_CODE ? "Send anyway" : "Retry"}
           </Button>
         </div>
@@ -154,10 +162,10 @@ function RewindActions({ threadId, itemKey }: { readonly threadId: string; reado
   return (
     <>
       <IconButton size="sm" label="Edit and resend" onClick={() => void openRewind(threadId, itemKey, true)}>
-        <Pencil size={13} />
+        <Pencil size={14} />
       </IconButton>
       <IconButton size="sm" label="Go back to before this message" onClick={() => void openRewind(threadId, itemKey, false)}>
-        <History size={13} />
+        <History size={14} />
       </IconButton>
     </>
   )
@@ -176,7 +184,7 @@ function ForkButton({ threadId, itemKey, turnId, label }: { readonly threadId: s
   if (!ready) return null
   return (
     <IconButton size="sm" label={label} onClick={() => void forkAt(threadId, itemKey)}>
-      <GitBranch size={13} />
+      <GitBranch size={14} />
     </IconButton>
   )
 }
@@ -229,10 +237,10 @@ export const AssistantRow = memo(function AssistantRow({ item, workspace, thread
           {last && threadId !== undefined && (
             <>
               <IconButton size="sm" label="Ask again" onClick={() => askAgain(threadId)}>
-                <RotateCcw size={13} />
+                <RotateCcw size={14} />
               </IconButton>
               <IconButton size="sm" label="Continue in a new thread" onClick={() => void forkThread(threadId)}>
-                <GitBranch size={13} />
+                <GitBranch size={14} />
               </IconButton>
             </>
           )}
@@ -260,7 +268,7 @@ export const ReasoningRow = memo(function ReasoningRow({ item }: { readonly item
   return (
     <div className="row-reasoning">
       <button type="button" className="disclosure" onClick={() => setToggled(!open)} aria-expanded={open}>
-        <Brain size={13} />
+        <Brain size={14} />
         <span className={cx(item.streaming && "shimmer")}>{label}</span>
         {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
       </button>
@@ -269,7 +277,7 @@ export const ReasoningRow = memo(function ReasoningRow({ item }: { readonly item
   )
 })
 
-const KIND_ICON: Record<ToolKind, (size: number) => ReactNode> = {
+export const KIND_ICON: Record<ToolKind, (size: number) => ReactNode> = {
   read: (size) => <FileSearch size={size} />,
   write: (size) => <FilePlus size={size} />,
   edit: (size) => <FilePen size={size} />,
@@ -295,14 +303,14 @@ function toolDetail(item: ToolItem): string | undefined {
   return undefined
 }
 
-function editDiff(item: ToolItem): DiffLine[] | undefined {
+function editDiff(item: ToolItem, maxWriteLines?: number): DiffLine[] | undefined {
   const p = item.presentation
   if (p.edits !== undefined && p.edits.length > 0) return p.edits.flatMap((edit) => editLines(edit.oldText, edit.newText))
   // A trailing newline ends the last line; it is not one more line. An overwrite shows the file as
   // written, not as all new lines: the old text is not here to compare, and the counts say what changed.
   if (p.kind === "write" && p.content !== undefined) {
     const kind = item.created === false ? ("context" as const) : ("add" as const)
-    return p.content.replace(/\n$/, "").split("\n").slice(0, 2_000).map((text) => ({ kind, text }))
+    return p.content.replace(/\n$/, "").split("\n", maxWriteLines).map((text) => ({ kind, text }))
   }
   return undefined
 }
@@ -392,16 +400,101 @@ export function toolTitle(item: ToolItem): string {
   return title
 }
 
+export interface CodeModeAuditProposal {
+  readonly kind: "patch" | "command"
+  readonly path?: string
+  readonly program?: string
+  readonly args?: readonly string[]
+  readonly rationale: string
+  readonly requiresApproval: boolean
+}
+
+export interface CodeModeAudit {
+  readonly ok: boolean
+  readonly rpcCalls: number
+  readonly durationMs: number
+  readonly rssBytes?: number
+  readonly timedOut: boolean
+  readonly truncated: boolean
+  readonly logs: readonly string[]
+  readonly proposals: readonly CodeModeAuditProposal[]
+  readonly result?: unknown
+  readonly errorCode?: string
+  readonly error?: string
+}
+
+export function isCodeModeTool(item: Pick<ToolItem, "name" | "presentation">): boolean {
+  return item.name === "code_mode" || item.presentation.tool === "code_mode"
+}
+
+const MAX_CODEMODE_AUDIT_CHARS = 512 * 1024
+
+export function parseCodeModeAudit(output: string | undefined): CodeModeAudit | undefined {
+  if (output === undefined || output.length === 0 || output.length > MAX_CODEMODE_AUDIT_CHARS) return undefined
+  if (output.trim().length === 0) return undefined
+  let raw: unknown
+  try {
+    raw = JSON.parse(output)
+  } catch {
+    return undefined
+  }
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined
+  const obj = raw as Record<string, unknown>
+  if (typeof obj.ok !== "boolean" || typeof obj.rpcCalls !== "number" || typeof obj.durationMs !== "number") return undefined
+  const logs = Array.isArray(obj.logs) ? obj.logs.filter((line): line is string => typeof line === "string") : []
+  const proposals: CodeModeAuditProposal[] = []
+  if (Array.isArray(obj.proposals)) {
+    for (const entry of obj.proposals) {
+      if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue
+      const p = entry as Record<string, unknown>
+      if ((p.kind === "patch" || p.kind === "command") && typeof p.rationale === "string") {
+        proposals.push({
+          kind: p.kind,
+          ...(typeof p.path === "string" ? { path: p.path } : {}),
+          ...(typeof p.program === "string" ? { program: p.program } : {}),
+          ...(Array.isArray(p.args) ? { args: p.args.filter((a): a is string => typeof a === "string") } : {}),
+          rationale: p.rationale,
+          requiresApproval: p.requiresApproval !== false,
+        })
+      }
+    }
+  }
+  return {
+    ok: obj.ok,
+    rpcCalls: obj.rpcCalls,
+    durationMs: obj.durationMs,
+    ...(typeof obj.rssBytes === "number" ? { rssBytes: obj.rssBytes } : {}),
+    timedOut: obj.timedOut === true,
+    truncated: obj.truncated === true,
+    logs,
+    proposals,
+    ...("result" in obj ? { result: obj.result } : {}),
+    ...(typeof obj.errorCode === "string" ? { errorCode: obj.errorCode } : {}),
+    ...(typeof obj.error === "string" ? { error: obj.error } : {}),
+  }
+}
+
 /** `asking`: the call waits on an approval, so it reads as the question (what it would do), not as running. */
 export function ToolSummary({ item, children, approved = false, asking = false }: { readonly item: ToolItem; readonly children?: number; readonly approved?: boolean; readonly asking?: boolean }) {
-  const diff = editDiff(item)
+  const diff = editDiff(item, 2_000)
   const counts = toolCounts(item, diff)
   const detail = toolDetail(item)
+  const codeMode = isCodeModeTool(item)
+  const audit = useMemo(() => (codeMode ? parseCodeModeAudit(item.output) : undefined), [codeMode, item.output])
   return (
     <>
-      <span className={cx("tool-icon", `kind-${item.presentation.kind}`)}>{KIND_ICON[item.presentation.kind](13)}</span>
+      <span className={cx("tool-icon", `kind-${item.presentation.kind}`)}>{codeMode ? <FileCode size={14} /> : KIND_ICON[item.presentation.kind](13)}</span>
       <span className="tool-title">{asking ? item.presentation.title || item.name : toolTitle(item)}</span>
       {detail !== undefined && <span className="tool-detail">{detail}</span>}
+      {audit !== undefined && (
+        <span className="codemode-meta-inline">
+          <span className="codemode-pill">{String(audit.rpcCalls)}/64 RPC</span>
+          <span className="codemode-pill">{String(audit.durationMs)}ms</span>
+          {audit.proposals.length > 0 && (
+            <span className="codemode-pill is-approval">{plural(audit.proposals.length, "proposal")} awaiting approval</span>
+          )}
+        </span>
+      )}
       {counts !== undefined && (counts.additions > 0 || counts.deletions > 0) && (
         <span className="tool-counts">
           <span className="add">+{counts.additions}</span> <span className="del">-{counts.deletions}</span>
@@ -472,8 +565,59 @@ function Output({ text, label }: { readonly text: string; readonly label?: strin
 
 function ToolBody({ item, childItems, workspace }: { readonly item: ToolItem; readonly childItems?: readonly ToolItem[]; readonly workspace?: string }) {
   const p = item.presentation
-  const diff = editDiff(item)
+  const diff = editDiff(item, 2_000)
+  const codeMode = isCodeModeTool(item)
+  const audit = useMemo(() => (codeMode ? parseCodeModeAudit(item.output) : undefined), [codeMode, item.output])
   const parts: ReactNode[] = []
+  if (codeMode) {
+    if (p.content !== undefined && p.content.length > 0) {
+      parts.push(<Output key="cm-script" text={p.content} label="Code-Mode TypeScript" />)
+    }
+    if (audit !== undefined) {
+      parts.push(
+        <div key="cm-meta" className="codemode-audit-bar">
+          <span className="codemode-pill">{String(audit.rpcCalls)} / 64 RPC calls</span>
+          <span className="codemode-pill">{String(audit.durationMs)}ms</span>
+          {audit.rssBytes !== undefined && (
+            <span className="codemode-pill">{String(Math.max(1, Math.round(audit.rssBytes / (1024 * 1024))))} MB RSS</span>
+          )}
+          {audit.timedOut && <span className="codemode-pill is-error">Timed out</span>}
+          {audit.truncated && <span className="codemode-pill is-approval">Payload capped</span>}
+        </div>,
+      )
+      if (audit.proposals.length > 0) {
+        parts.push(
+          <div key="cm-proposals" className="codemode-proposals">
+            <div className="codemode-proposals-head">
+              <ShieldAlert size={12} aria-hidden="true" />
+              <span>Queued mutations ({String(audit.proposals.length)}) — routed to approval</span>
+            </div>
+            {audit.proposals.map((prop, idx) => (
+              <div key={idx} className="codemode-proposal">
+                <span className="codemode-pill is-approval">{prop.kind === "patch" ? "Patch" : "Command"} · Awaiting approval</span>
+                <span className="codemode-proposal-target">
+                  {prop.kind === "patch"
+                    ? visibleText(prop.path ?? "")
+                    : visibleText([prop.program ?? "", ...(prop.args ?? [])].join(" ").trim())}
+                </span>
+                <span className="codemode-proposal-rationale">{visibleText(prop.rationale)}</span>
+              </div>
+            ))}
+          </div>,
+        )
+      }
+      if (audit.logs.length > 0) {
+        parts.push(<Output key="cm-logs" text={audit.logs.join("\n")} label="Console logs" />)
+      }
+      if (audit.error !== undefined && audit.error.length > 0) {
+        parts.push(<div key="cm-err" className="tool-error" role="alert">{visibleText(audit.error)}</div>)
+      }
+      if (audit.result !== undefined && audit.result !== null) {
+        const formatted = typeof audit.result === "string" ? audit.result : JSON.stringify(audit.result, null, 2)
+        parts.push(<Output key="cm-res" text={formatted} label="Return value" />)
+      }
+    }
+  }
   if (p.kind === "shell" && p.command !== undefined) {
     parts.push(
       <pre key="cmd" className="tool-command">
@@ -503,7 +647,7 @@ function ToolBody({ item, childItems, workspace }: { readonly item: ToolItem; re
     )
   const failure = failureLine(item)
   if (failure !== undefined) parts.push(<div key="error" className="tool-error" role="alert">{failure}</div>)
-  if (item.output !== undefined && item.output.length > 0 && diff === undefined && p.kind !== "plan") parts.push(<Output key="out" text={item.output} {...(p.kind === "read" ? { label: "Content" } : {})} />)
+  if (audit === undefined && item.output !== undefined && item.output.length > 0 && diff === undefined && p.kind !== "plan") parts.push(<Output key="out" text={item.output} {...(p.kind === "read" ? { label: "Content" } : {})} />)
   const paths = p.path !== undefined ? [p.path] : (p.paths ?? [])
   if (workspace !== undefined && paths.length > 0 && (p.kind === "read" || p.kind === "write" || p.kind === "edit" || p.kind === "patch"))
     parts.push(
@@ -523,7 +667,7 @@ export function previewToolFile(item: ToolItem, workspace: string, path: string)
   const p = item.presentation
   if (p.kind === "read") return previewWorkspaceFile(workspace, path)
   const paths = p.path === undefined ? (p.paths ?? []) : [p.path]
-  const diff = editDiff(item)
+  const diff = editDiff(item, 2_000)
   const change = diff !== undefined && paths.length === 1 && (p.kind !== "write" || item.created === true) ? { lines: diff } : p.kind === "patch" && paths.length === 1 && looksLikePatch(p.content) ? { patch: p.content } : undefined
   previewWorkspaceChanges(workspace, path, change)
 }
@@ -551,7 +695,7 @@ export const AgentRow = memo(function AgentRow({ item, childItems, workspace }: 
     <div className={cx("row-agent", running && "is-running", item.status === "failed" && "is-failed")}>
       <button type="button" className="agent-head" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
         <span className="tool-icon kind-agent">
-          <Bot size={13} />
+          <Bot size={14} />
         </span>
         <span className="agent-type">{item.agent?.agentType ?? "Subagent"}</span>
         <span className="tool-title">{title}</span>
@@ -627,10 +771,14 @@ export function stepsSummary(items: readonly ToolItem[]): StepsSummary {
     else if (p.kind === "search" || p.kind === "list") searches += 1
     else if (p.kind === "web") web += 1
     else if (p.kind === "write" || p.kind === "edit" || p.kind === "patch") {
+      if (item.status === "failed") {
+        if (item.errorCode === undefined || !STOP_CODES.has(item.errorCode)) failed += 1
+        continue
+      }
       const paths = p.path !== undefined ? [p.path] : (p.paths ?? [])
       if (paths.length === 0) unnamed += 1
       for (const path of paths) edited.add(path)
-      const counts = toolCounts(item, editDiff(item))
+      const counts = toolCounts(item, undefined) ?? toolCounts(item, editDiff(item))
       additions += counts?.additions ?? 0
       deletions += counts?.deletions ?? 0
     } else tools += 1
@@ -736,6 +884,8 @@ const CAPABILITY_LABELS: Record<string, string> = {
   "process.exec": "Run a command",
   shell: "Run a command",
   "shell.exec": "Run a command",
+  "network.request": "Use the network",
+  "tool.use": "Use a tool",
   network: "Use the network",
   "net.fetch": "Use the network",
   "connector.read": "Read from a connected service",
@@ -761,7 +911,8 @@ export function approvalQuestion(item: ApprovalItem): string {
   if (first !== undefined) return rest.length === 0 ? first.question : `${first.question} (and ${String(rest.length)} more)`
   if (item.action === "plan") return "Start on this plan?"
   if (isQuestion(item) && item.reason !== undefined) return visibleText(item.reason)
-  return `${CAPABILITY_LABELS[item.capability] ?? "Allow this action"}?`
+  const label = CAPABILITY_LABELS[item.capability]
+  return typeof label === "string" ? `${label}?` : "Allow this action?"
 }
 
 /** The engine's words for a kind of approval, not for what is being approved. */
@@ -839,6 +990,68 @@ export function approvalShortcut(event: ApprovalKeyPress, shownFor: number): "ap
   return event.shiftKey ? "deny" : "approve"
 }
 
+export type ApprovalRisk = "low" | "medium" | "high"
+
+export interface ApprovalAssessment {
+  readonly risk: ApprovalRisk
+  readonly scope: string
+  readonly caution?: string
+}
+
+const APPROVAL_SCOPE_LABELS: Readonly<Record<string, string>> = {
+  "filesystem.write": "File write",
+  "filesystem.read": "File read",
+  "fs.write": "File write",
+  "fs.read": "File read",
+  write: "File write",
+  read: "File read",
+  process: "Shell",
+  "process.exec": "Shell",
+  shell: "Shell",
+  "shell.exec": "Shell",
+  "network.request": "Network",
+  "tool.use": "Tool",
+  network: "Network",
+  "net.fetch": "Network",
+  "connector.read": "Connected service",
+  "connector.search": "Connected service",
+  "connector.write": "External write",
+  "connector.notify": "Notification",
+  "sandbox.permission": "Wider access",
+  mcp: "MCP tool",
+}
+
+const HIGH_RISK_PATTERNS: readonly (readonly [RegExp, string])[] = [
+  [/\brm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\s+|--recursive|--force)/, "Deletes files recursively or forcefully"],
+  [/\bsudo\b/, "Runs with elevated system privileges"],
+  [/\bgit\s+push\b[^\n]*(--force|-f\b|--force-with-lease)/, "Force-pushes and can rewrite remote history"],
+  [/\bgit\s+reset\s+--hard\b/, "Discards uncommitted local changes"],
+  [/\bgit\s+clean\b[^\n]*-[a-zA-Z]*f/, "Permanently deletes untracked files"],
+  [/\b(curl|wget)\b[^\n]*\|\s*(sh|bash|zsh)\b/, "Downloads and executes remote code"],
+  [/\b(chmod\s+777|chown\s+-R|mkfs\b|dd\s+if=|shutdown\b|reboot\b)/, "Modifies system permissions or disks"],
+  [/\b(DROP\s+TABLE|DROP\s+DATABASE|TRUNCATE\s+TABLE)\b/i, "Destructively modifies database schema or data"],
+]
+
+const READ_CAPABILITIES = new Set(["read", "fs.read", "filesystem.read", "connector.read", "connector.search"])
+
+export function approvalAssessment(item: Pick<ApprovalItem, "capability" | "action" | "reason">, gate?: Pick<ToolItem, "presentation">): ApprovalAssessment {
+  const cap = item.capability
+  const presentation = gate?.presentation
+  if (cap === "sandbox.permission") return { risk: "high", scope: "Wider access", caution: "Requests access beyond the default workspace sandbox" }
+  if (cap === "connector.write") return { risk: "high", scope: "External write", caution: "Modifies state in a connected external service" }
+  const label = Object.prototype.hasOwnProperty.call(APPROVAL_SCOPE_LABELS, cap) ? APPROVAL_SCOPE_LABELS[cap] : undefined
+  const shell = label === "Shell" || item.action === "command" || presentation?.kind === "shell" || presentation?.kind === "verify"
+  const command = [presentation?.command, ...(shell ? [typeof presentation?.detail === "string" ? presentation.detail : "", item.action, item.reason] : [])].join("\n")
+  const push = presentation?.intent === "push" || /\bgit\s+push\b/.test(command)
+  const scope = push ? "Git push" : shell ? "Shell" : presentation?.kind === "mcp" ? "MCP tool" : label ?? "Action"
+  for (const [pattern, caution] of HIGH_RISK_PATTERNS) {
+    if (pattern.test(command)) return { risk: "high", scope, caution }
+  }
+  if (push) return { risk: "high", scope, caution: "Pushes local commits to a remote repository" }
+  const readOnly = READ_CAPABILITIES.has(cap) && !shell && presentation?.kind !== "mcp"
+  return { risk: readOnly ? "low" : "medium", scope }
+}
+
 export const ApprovalCard = memo(function ApprovalCard({ item, threadId, gate, primary }: { readonly item: ApprovalItem; readonly threadId: string; readonly gate?: ToolItem; readonly primary: boolean }) {
   const [busy, setBusy] = useState<"approve" | "session" | "deny" | undefined>()
   const [feedback, setFeedback] = useState<string | undefined>()
@@ -846,6 +1059,7 @@ export const ApprovalCard = memo(function ApprovalCard({ item, threadId, gate, p
   const reasonLine = approvalReasonLine(item, detail)
   const plan = gate === undefined ? undefined : proposedPlan(gate)
   const tool = reasonLine === undefined ? reasonParts(item.reason)?.tool : undefined
+  const backend = useApp((state) => state.threads.find((thread) => thread.id === threadId)?.backend)
   const session = offersSessionApproval(threadId)
   // A question whose choices did not arrive is still a question: only the person's answer settles it, so it is never approved.
   const question = isQuestion(item)
@@ -873,7 +1087,7 @@ export const ApprovalCard = memo(function ApprovalCard({ item, threadId, gate, p
   if (item.status !== "pending") {
     const done = (
       <div className={cx("row-approval-done", item.status === "approved" ? "is-approved" : unanswered ? "is-unanswered" : "is-rejected")}>
-        {item.status === "approved" ? <ShieldCheck size={13} /> : unanswered ? <ShieldAlert size={13} /> : <ShieldX size={13} />}
+        {item.status === "approved" ? <ShieldCheck size={14} /> : unanswered ? <ShieldAlert size={14} /> : <ShieldX size={14} />}
         <span>{item.status === "approved" ? "Approved" : item.withdrawn === true ? "Withdrawn" : unanswered ? "Not answered" : ((gate?.errorCode === undefined ? undefined : FAILURE_LABELS[gate.errorCode]) ?? "Denied")}</span>
         {detail !== undefined && <span className="muted">{firstLine(detail, 100)}</span>}
       </div>
@@ -885,18 +1099,36 @@ export const ApprovalCard = memo(function ApprovalCard({ item, threadId, gate, p
       </div>
     )
   }
+  const assessment = question || item.action === "plan" || plan !== undefined ? undefined : approvalAssessment(item, gate)
+  const suggestedRule = backend === "native" ? suggestSessionRule(item, gate, assessment?.risk) : undefined
+  // Hard safety floor: high-risk calls never offer a one-click session shortcut.
+  const canAllowSession = session && assessment?.risk !== "high" && (backend !== "native" || suggestedRule !== undefined)
+  const gateDiff = gate === undefined ? undefined : editDiff(gate)
+  const gatePatch = gate !== undefined && gateDiff === undefined && gate.presentation.kind === "patch" && looksLikePatch(gate.presentation.content) ? gate.presentation.content : undefined
   const decide = async (approved: boolean, reason?: string, scope?: "session"): Promise<void> => {
     setBusy(scope === "session" ? "session" : approved ? "approve" : "deny")
-    await resolveApproval(threadId, item.approvalId, approved, reason, scope)
+    await resolveApproval(threadId, item.approvalId, approved, reason, scope, undefined, undefined, scope === "session" ? suggestedRule?.rule : undefined)
     setBusy(undefined)
   }
   return (
-    <div className="row-approval" role="group" aria-label="Approval needed" data-primary-approval={primary ? "true" : undefined}>
+    <div className={cx("row-approval", assessment !== undefined && `is-risk-${assessment.risk}`)} role="group" aria-label="Approval needed" data-primary-approval={primary ? "true" : undefined}>
       <div className="approval-head">
-        <ShieldAlert size={15} />
+        <ShieldAlert size={16} />
         <span className="approval-title">{approvalQuestion(item)}</span>
         {tool !== undefined && <span className="approval-tool">{tool}</span>}
+        {assessment !== undefined && (
+          <span className="approval-badges">
+            <span className="approval-scope">{assessment.scope}</span>
+            <span className={cx("approval-risk", `is-${assessment.risk}`)}>{assessment.risk === "high" ? "High risk" : assessment.risk === "medium" ? "Medium risk" : "Low risk"}</span>
+          </span>
+        )}
       </div>
+      {assessment?.caution !== undefined && (
+        <div className="approval-caution" role="note">
+          <TriangleAlert size={12} aria-hidden="true" />
+          <span>{assessment.caution}</span>
+        </div>
+      )}
       {gate !== undefined && (
         <div className="approval-gate">
           <ToolSummary item={gate} asking />
@@ -905,6 +1137,16 @@ export const ApprovalCard = memo(function ApprovalCard({ item, threadId, gate, p
       {plan !== undefined && (
         <div className="approval-plan">
           <Markdown text={plan} />
+        </div>
+      )}
+      {gateDiff !== undefined && (
+        <div className="approval-diff">
+          <DiffLines lines={gateDiff.map((line) => ({ ...line, text: visibleText(line.text) }))} numbers={false} {...(gate?.presentation.path === undefined ? {} : { path: gate.presentation.path })} />
+        </div>
+      )}
+      {gatePatch !== undefined && (
+        <div className="approval-diff">
+          <PatchView patch={visibleText(gatePatch)} numbers={false} />
         </div>
       )}
       {detail !== undefined && <pre className="approval-action">{detail}</pre>}
@@ -921,15 +1163,21 @@ export const ApprovalCard = memo(function ApprovalCard({ item, threadId, gate, p
           <Button variant="primary" size="sm" loading={busy === "approve"} disabled={busy !== undefined} onClick={() => void decide(true)} {...(primary ? { kbd: "mod+enter" } : {})}>
             Approve
           </Button>
-          {session && (
-            <Button size="sm" loading={busy === "session"} disabled={busy !== undefined} title="Claude Code allows calls like this one for the rest of the session, by the rule it suggests" onClick={() => void decide(true, undefined, "session")}>
-              Allow for this session
+          {canAllowSession && (
+            <Button
+              size="sm"
+              loading={busy === "session"}
+              disabled={busy !== undefined}
+              title={suggestedRule !== undefined ? `Adds a temporary session rule (${suggestedRule.rule.tool}: ${suggestedRule.rule.match}) that you can revoke anytime` : "Claude Code allows calls like this one for the rest of the session, by the rule it suggests"}
+              onClick={() => void decide(true, undefined, "session")}
+            >
+              {suggestedRule?.label ?? "Allow for this session"}
             </Button>
           )}
           <Button size="sm" loading={busy === "deny"} disabled={busy !== undefined} onClick={() => void decide(false)} {...(primary ? { kbd: "mod+shift+enter" } : {})}>
             {item.action === "plan" ? "Keep planning" : "Deny"}
           </Button>
-          <Button size="sm" variant="ghost" disabled={busy !== undefined} onClick={() => setFeedback("")}>
+          <Button size="sm" disabled={busy !== undefined} onClick={() => setFeedback("")}>
             Deny with feedback…
           </Button>
         </div>
@@ -947,7 +1195,7 @@ export const ApprovalCard = memo(function ApprovalCard({ item, threadId, gate, p
               if (event.key === "Escape") setFeedback(undefined)
             }}
           />
-          <Button size="sm" variant="ghost" onClick={() => setFeedback(undefined)}>
+          <Button size="sm" onClick={() => setFeedback(undefined)}>
             Cancel
           </Button>
           <Button size="sm" variant="danger" disabled={feedback.trim().length === 0 || busy !== undefined} loading={busy === "deny"} onClick={() => void decide(false, feedback.trim())}>
@@ -996,7 +1244,7 @@ export const ReviewRow = memo(function ReviewRow({ item }: { readonly item: Revi
   return (
     <div className="row-review">
       <div className={cx("row-approval-done", tone)} title={item.rationale}>
-        {item.decision === "reviewing" ? <Spinner size={13} /> : item.decision === "approved" ? <ShieldCheck size={13} /> : item.decision === "denied" ? <ShieldX size={13} /> : <ShieldAlert size={13} />}
+        {item.decision === "reviewing" ? <Spinner size={14} /> : item.decision === "approved" ? <ShieldCheck size={14} /> : item.decision === "denied" ? <ShieldX size={14} /> : <ShieldAlert size={14} />}
         <span>{reviewTitle(item)}</span>
         {item.detail !== undefined && <span className="muted review-detail">{firstLine(item.detail, 120)}</span>}
         {item.risk !== undefined && item.decision !== "reviewing" && <span className={cx("pill", item.risk === "low" ? "is-muted" : item.risk === "medium" ? "is-warn" : "is-error")}>{item.risk} risk</span>}
@@ -1011,7 +1259,7 @@ export function PlanSteps({ steps }: { readonly steps: readonly PlanStep[] }) {
     <ol className="plan-steps">
       {steps.map((step, index) => (
         <li key={index} className={cx("plan-step", `is-${step.status}`)}>
-          {step.status === "completed" ? <CircleCheck size={13} /> : step.status === "in_progress" ? <CircleDot size={13} /> : <Circle size={13} />}
+          {step.status === "completed" ? <CircleCheck size={14} /> : step.status === "in_progress" ? <CircleDot size={14} /> : <Circle size={14} />}
           <span>{step.text}</span>
         </li>
       ))}
@@ -1027,7 +1275,7 @@ export function LivePlan({ steps, explanation }: { readonly steps: readonly Plan
   return (
     <div className={cx("live-plan", open && "is-open")} role="status" aria-label="Plan">
       <button type="button" className="live-plan-head" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
-        <ListChecks size={13} />
+        <ListChecks size={14} />
         <span className="live-plan-count">
           {done} of {steps.length}
         </span>
@@ -1157,7 +1405,7 @@ function ClaudeSdkCard({ threadId }: { readonly threadId: string }) {
   }
   return (
     <div className="row-notice is-limit claude-sdk-card" role="status">
-      <Download size={13} />
+      <Download size={14} />
       <div className="limit-body">
         <span className="limit-when">Claude Code works best with the Claude Agent SDK.</span>
         <span>With it, Claude Code asks before it edits files or runs commands. Without it, Claude Code refuses anything it would ask about.</span>
@@ -1181,7 +1429,7 @@ function ClaudeSdkCard({ threadId }: { readonly threadId: string }) {
           <Button size="sm" variant="primary" icon={<Download size={12} />} loading={installing || busy} disabled={busy} onClick={() => answer(true)}>
             {installing ? "Downloading…" : error === undefined ? "Install and continue" : "Try again"}
           </Button>
-          <Button size="sm" variant="ghost" disabled={installing || busy} onClick={() => answer(false)}>
+          <Button size="sm" disabled={installing || busy} onClick={() => answer(false)}>
             Continue without it
           </Button>
           <span className="limit-always">You can install it later in Settings, Agent.</span>
@@ -1205,7 +1453,7 @@ function LimitCard({ item, threadId }: { readonly item: NoticeItem; readonly thr
   const passed = resetAt !== undefined && resetAt <= now
   return (
     <div className="row-notice is-limit" role="status">
-      <Hourglass size={13} />
+      <Hourglass size={14} />
       <div className="limit-body">
         <span>
           {text}
@@ -1217,7 +1465,7 @@ function LimitCard({ item, threadId }: { readonly item: NoticeItem; readonly thr
             {resume !== undefined ? (
               <>
                 <span className="limit-when">Continues {clock(resume.at, now)}.</span>
-                <Button size="sm" variant="ghost" onClick={() => dropResume(threadId)}>
+                <Button size="sm" onClick={() => dropResume(threadId)}>
                   Don't continue
                 </Button>
               </>
@@ -1255,9 +1503,9 @@ function PlainNotice({ item, threadId }: { readonly item: NoticeItem; readonly t
   const [restarting, setRestarting] = useState(false)
   const icon =
     item.code === "verification.passed" ? (
-      <ShieldCheck size={13} />
+      <ShieldCheck size={14} />
     ) : item.level === "error" ? (
-      <TriangleAlert size={13} />
+      <TriangleAlert size={14} />
     ) : item.code === "session.imported" || item.code === "session.refreshed" ? (
       <Download size={12} />
     ) : item.code === "session.continued" ? (
@@ -1265,7 +1513,7 @@ function PlainNotice({ item, threadId }: { readonly item: NoticeItem; readonly t
     ) : item.code === "session.rewound" ? (
       <History size={12} />
     ) : item.code === "stopped" ? (
-      <Square size={11} />
+      <Square size={12} />
     ) : item.code === "thinking.refused" ? (
       <Brain size={12} />
     ) : item.code === "compacted" ? (
@@ -1284,7 +1532,6 @@ function PlainNotice({ item, threadId }: { readonly item: NoticeItem; readonly t
       {item.code === "ENGINE_EXITED" && (
         <Button
           size="sm"
-          variant="ghost"
           loading={restarting}
           icon={<RotateCcw size={12} />}
           onClick={() => {
@@ -1326,7 +1573,7 @@ export const TurnEndRow = memo(function TurnEndRow({ item, threadId, changes, ch
         {run !== undefined && <span className="turn-end-model">{verb === undefined || changed ? " · " : ""}{runLabel(run)}</span>}
       </span>
       {changed && (
-        <Button size="sm" variant="ghost" onClick={() => openTurnReview(threadId, item.turnId)}>
+        <Button size="sm" onClick={() => openTurnReview(threadId, item.turnId)}>
           View changes
         </Button>
       )}

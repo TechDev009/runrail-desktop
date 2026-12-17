@@ -4,7 +4,7 @@ import { forgetSignIns, setBrowserSignIns, signInsSupport } from "../../app/sign
 import { toast } from "../../app/store"
 import type { Project } from "../../app/persist"
 import { getHost, toHostError } from "../../host"
-import { Toggle } from "../common"
+import { Button, Toggle } from "../common"
 
 /** Whether a project's browser previews keep their sign-ins, in Settings → Projects. */
 export function ProjectSignIns({ project }: { readonly project: Project }) {
@@ -37,9 +37,7 @@ export function ProjectSignIns({ project }: { readonly project: Project }) {
         <span>Keep browser sign-ins</span>
         <Toggle label={`Keep browser sign-ins for ${project.name}`} checked={on && unavailable === undefined} disabled={unavailable !== undefined} onChange={(value) => void setBrowserSignIns(project.id, value).catch(fail)} />
         {on && saved && (
-          <button
-            type="button"
-            className="link-button"
+          <Button size="sm"
             onClick={() =>
               void forgetSignIns(project.id)
                 .then(() => {
@@ -50,7 +48,7 @@ export function ProjectSignIns({ project }: { readonly project: Project }) {
             }
           >
             Forget saved sign-ins
-          </button>
+          </Button>
         )}
       </span>
       {unavailable !== undefined && <span className="project-sign-ins-off">{unavailable}</span>}

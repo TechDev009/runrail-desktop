@@ -35,14 +35,14 @@ export function ReportDialog() {
     <Modal
       title={
         <>
-          <Bug size={15} /> Report a problem
+          <Bug size={16} /> Report a problem
         </>
       }
       onClose={closeDialog}
       width={600}
       footer={
         <>
-          <Button variant="ghost" onClick={closeDialog}>
+          <Button onClick={closeDialog}>
             Close
           </Button>
           <Button icon={copied ? <Check size={14} /> : <Copy size={14} />} disabled={text === undefined} onClick={copy}>
@@ -63,7 +63,7 @@ export function ReportDialog() {
         </div>
         {text === undefined ? (
           <p className="report-loading" role="status">
-            <Spinner size={13} /> Running the engine's checks…
+            <Spinner size={14} /> Running the engine's checks…
           </p>
         ) : (
           <pre className="report-text" aria-label="Report" tabIndex={0}>

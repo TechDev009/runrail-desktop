@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-context-path-ignored"
+description = "Enables the context_path_ignored command without any pre-configured scope."
+commands.allow = ["context_path_ignored"]
+
+[[permission]]
+identifier = "deny-context-path-ignored"
+description = "Denies the context_path_ignored command without any pre-configured scope."
+commands.deny = ["context_path_ignored"]

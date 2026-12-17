@@ -160,7 +160,7 @@ export function SignInSheet({
               <Button variant="primary" autoFocus onClick={() => onModels(view.accountId!)}>
                 Choose models
               </Button>
-              <Button variant="ghost" onClick={onDone}>
+              <Button onClick={onDone}>
                 Keep every model
               </Button>
             </>
@@ -190,7 +190,7 @@ export function SignInSheet({
               Try again
             </Button>
           )}
-          <Button variant={problem.retry ? "ghost" : "primary"} autoFocus={!problem.retry} onClick={onDone}>
+          <Button variant={problem.retry ? "secondary" : "primary"} autoFocus={!problem.retry} onClick={onDone}>
             Close
           </Button>
         </div>
@@ -303,11 +303,11 @@ export function SignInSheet({
           </Button>
         )}
         {view.phase === "browser" && view.acceptsInput && !view.manual && (
-          <Button variant="ghost" onClick={() => setByHand((value) => !value)}>
+          <Button onClick={() => setByHand((value) => !value)}>
             {byHand ? "Wait for the browser instead" : "The browser did not come back?"}
           </Button>
         )}
-        <Button variant="ghost" disabled={view.phase === "finishing"} onClick={cancel}>
+        <Button disabled={view.phase === "finishing"} onClick={cancel}>
           Cancel
         </Button>
       </div>

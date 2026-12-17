@@ -75,7 +75,7 @@ function index(words: PlatformWords): readonly SettingEntry[] {
     { id: "plan-limits", section: "ai", label: "Show plan limits", keywords: "usage quota percent rings weekly session five hour" },
     { id: "claude-sdk", section: "ai", label: "Claude Agent SDK", keywords: "claude code sdk npm install download anthropic ask before tools print mode" },
     { id: "file-links", section: "ai", label: "Files named in answers open in", keywords: "links link target file open editor runrail files pane" },
-    { id: "paste-threshold", section: "ai", label: "Fold long pastes", keywords: "paste large clipboard collapse placeholder" },
+    { id: "paste-threshold", section: "ai", label: "Attach long pastes", keywords: "paste large clipboard fold text file attachment" },
     { id: "terminal-shell", section: "ai", label: "Terminal shell", keywords: "shell zsh bash fish command terminal" },
     { id: "worktree", section: "ai", label: "New threads use a worktree", keywords: "branch checkout parallel isolation" },
     { id: "thread-messages", section: "ai", label: "Agents reach other threads", keywords: "message send ask another thread agent to agent list read talk hand off" },

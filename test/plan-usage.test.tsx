@@ -141,7 +141,6 @@ describe("plan usage read with no thread running (usage.read)", () => {
   test("installed accounts keep a usage button when every cached window has reset", () => {
     const html = renderToStaticMarkup(<UsageRings readings={[]} accounts={[{ key: "claude-code", source: "claude-code" }]} labels={{}} />)
     expect(html).toContain("Plan usage, Claude Code: usage unavailable")
-    expect(html).toContain("Session limit unavailable")
     expect(html).not.toContain("NaN")
   })
   let asked: string[]
@@ -375,7 +374,7 @@ describe("plan usage read with no thread running (usage.read)", () => {
     }
   })
 
-  test("the rail has a ring per account, an own folder named by its connection, each its own button", async () => {
+  test("the sidebar has a ring per account, an own folder named by its connection, each its own button", async () => {
     await readAllPlanUsage()
     expect(useAccountLabels.getState()["claude-code-2"]).toBe("Claude Code (work)")
     notePlanReading({ key: "claude-code", source: "claude-code" }, { source: "claude-code", windows: [{ id: "weekly-model", model: "Fable", usedPercent: 81 }] })
@@ -385,7 +384,6 @@ describe("plan usage read with no thread running (usage.read)", () => {
     const text = renderToStaticMarkup(<UsageRings readings={planReadings(usePlanLimits.getState(), Date.now())} labels={useAccountLabels.getState()} />)
     const lines = [...text.matchAll(/<button[^>]*aria-label="([^"]+)"/g)].map((match) => match[1])
     expect(lines).toEqual(["Plan usage, Claude Code Max: Session limit 62%, Weekly · Fable 81%", "Plan usage, Claude Code (work): Weekly 30%"])
-    expect(text).toContain("wk Fable 81%")
     // The ring takes the tightest window's color.
     expect(text).toContain("usage-ring is-high")
     expect(renderToStaticMarkup(<UsageRings readings={planReadings({ "claude-code:gone": { windows: [{ id: "weekly", usedPercent: 1 }], at: Date.now() } }, Date.now())} labels={{}} />)).toContain("Claude Code (own sign-in)")
@@ -415,9 +413,9 @@ describe("plan usage read with no thread running (usage.read)", () => {
 })
 
 describe("thread views show no plan usage", () => {
-  test("only the rail reads plan usage; a thread's files share the meter and nothing else", () => {
+  test("only the sidebar reads plan usage; a thread's files share the meter and nothing else", () => {
     const dir = join(import.meta.dir, "../src/ui/thread")
-    const readers = readdirSync(dir).filter((name) => name !== "PlanUsage.tsx" && /\.tsx?$/.test(name)).filter((name) => /usePlanLimits|planReadings|RailUsage|readAccountUsage|currentLimits/.test(readFileSync(join(dir, name), "utf8")))
+    const readers = readdirSync(dir).filter((name) => name !== "PlanUsage.tsx" && /\.tsx?$/.test(name)).filter((name) => /usePlanLimits|planReadings|SidebarUsage|readAccountUsage|currentLimits/.test(readFileSync(join(dir, name), "utf8")))
     expect(readers).toEqual([])
   })
 })

@@ -1,4 +1,4 @@
-//! Browser previews on Linux. Tauri 2.12 packs a child webview into the window's
+//! Browser previews on Linux. Tauri packs a child webview into the window's
 //! GtkBox next to the main page, where it cannot be placed (tauri#10420). Here the main page sits
 //! in a GtkOverlay whose top layer is a GtkFixed; each preview moves into that layer and is placed
 //! there as a native view is on macOS. The layer takes pointer input only where a preview shows,

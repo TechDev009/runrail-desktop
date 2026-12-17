@@ -60,12 +60,12 @@ export function QuickChat() {
             <div className="setting-hint">{recording ? `Press the new shortcut, with ${words.modifierKeys}. Esc keeps the old one.` : status.desktop === true ? desktopHint(status.trigger) : `Works while Runrail is open, ${words.inMenuBar} too.`}</div>
           </div>
           <div className="setting-control">
-            <Button size="sm" variant="ghost" icon={<Keyboard size={13} />} disabled={busy} onClick={() => setRecording((value) => !value)} aria-pressed={recording}>
+            <Button size="sm" icon={<Keyboard size={14} />} disabled={busy} onClick={() => setRecording((value) => !value)} aria-pressed={recording}>
               {recording ? "Press keys…" : describeShortcut(status.shortcut)}
             </Button>
             {status.shortcut !== fallback && !recording && (
               <IconButton label={`Back to ${describeShortcut(fallback)}`} size="sm" disabled={busy} onClick={() => change(true, fallback)}>
-                <RotateCcw size={13} />
+                <RotateCcw size={14} />
               </IconButton>
             )}
           </div>

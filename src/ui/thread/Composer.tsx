@@ -5,6 +5,8 @@ import { confirmAction, connectModel, openDialog, startNewThread, workspaceOf } 
 import { archiveWithUndo } from "../../app/archive"
 import { computerPlace, useComputerActivity } from "../../app/computerAgent"
 import { clearPageComments, elementLabel, pageCommentsBlock, removePageComment, usePageComments, type PageComment } from "../../app/pageComments"
+import { getThreadBuffers } from "../../app/contextBuffers"
+import { ContextGroupBar } from "./ContextGroupBar"
 import { useCatalog, useFiles } from "../../app/catalog"
 import { commandName, runSetupOn, runWorkflowNow, useRunnables } from "../../app/composerRuns"
 import { threadContext } from "../../app/threadMention"
@@ -37,18 +39,20 @@ import { setStartDefault } from "../../app/connectionSettings"
 import { isRunning, stopAllBackground, useBackground } from "../../app/background"
 import { openPanel, openPanelHere } from "../../app/panels"
 import { readProjectGit } from "../../app/projectGit"
-import { createThread, draftSelection, get, paneFocused, patchRuntime, set, setPrefs, sitsOnDefault, toast, useApp, type Attachment, type QueuedPrompt } from "../../app/store"
-import { expandPastes, nextPasteId, pastePlaceholder, shouldFold, type PastedBlock } from "../../app/paste"
+import { createThread, draftFromPrompt, draftSelection, get, paneFocused, patchRuntime, set, setPrefs, sitsOnDefault, toast, useApp, type Attachment, type QueuedPrompt } from "../../app/store"
+import { openTask, useTaskRows } from "../../app/tasks"
+import { PasteAttachment } from "./PasteAttachment"
+import { attachPastes, nextPasteId, promptLabel, shouldFold, type PastedBlock } from "../../app/paste"
 import { continueInNewThread, createWorktreeThread, shareOffered, threadHasHistory } from "../../app/workflows"
 import { issueAsk, issueMessage, readIssue } from "../../app/issues"
 import { HEAD_START, type WorktreeStart } from "../../app/worktreeStart"
 import { getHost, toHostError } from "../../host"
 import type { Thinking } from "../../host/types"
-import { firstLine } from "../../lib/format"
+import { compact, duration, firstLine } from "../../lib/format"
 import { rank } from "../../lib/fuzzy"
 import { isImage, prepareImage, type PreparedImage } from "../../lib/images"
 import { isBusy } from "../../thread/reducer"
-import { Button, cx, IconButton, Kbd, Spinner } from "../common"
+import { Button, cx, IconButton, Kbd, Spinner, useTicker } from "../common"
 import { useProject, useRuntime, useThread } from "../hooks"
 import { AccessMenu, AddMenu, GoalChip, SetupMenu, TokenChip, WorktreeMenu, type ComposerToken } from "./ComposerMenus"
 import { ContextRing } from "./ContextRing"
@@ -65,7 +69,7 @@ import { RepoMark, ThreadBar } from "./ThreadBar"
 
 const MAX_ATTACHMENTS = 8
 /** The last "Switch model" request a composer answered, so one that mounts later does not answer it again. */
-let consumedModelMenu = 0
+
 const NO_THREADS: readonly ThreadMeta[] = []
 /** Threads listed under the files when `@` is typed. */
 const MENTIONED_THREADS = 5
@@ -123,7 +127,7 @@ export function QueueCard({ threadId, queue, paused, attaching = false, canSteer
         <div className="queue-head is-paused">
           <TriangleAlert size={12} />
           <span className="queue-head-text">Queue paused. The last turn stopped or failed.</span>
-          <Button size="sm" variant="ghost" icon={<Play size={12} />} onClick={() => resumeQueue(threadId)}>
+          <Button size="sm" icon={<Play size={12} />} onClick={() => resumeQueue(threadId)}>
             Resume
           </Button>
         </div>
@@ -146,19 +150,18 @@ export function QueueCard({ threadId, queue, paused, attaching = false, canSteer
           <button
             type="button"
             className="queue-text"
-            title={`${item.text.slice(0, 500)}\n\nClick to edit`}
+            title={`${promptLabel(item.text).slice(0, 500)}\n\nClick to edit`}
             onClick={() => {
               const taken = editQueued(threadId, item.id)
               if (taken !== undefined) onEdit(taken)
             }}
           >
-            {firstLine(item.text, 200) || `${String(item.attachments.length)} attachment(s)`}
+            {firstLine(promptLabel(item.text), 200) || `${String(item.attachments.length)} attachment(s)`}
           </button>
           {item.attachments.length > 0 && <span className="queue-attach">+{item.attachments.length}</span>}
           {canSteer && (
             <Button
               size="sm"
-              variant="ghost"
               title="Send now and redirect the current turn"
               onClick={() => {
                 removeQueued(threadId, item.id)
@@ -188,9 +191,33 @@ function PageCommentChip({ comment, onRemove }: { readonly comment: PageComment;
         {label}: {comment.comment}
       </span>
       <button type="button" className="chip-remove" aria-label={`Remove the comment on ${label}`} onClick={onRemove}>
-        <X size={11} />
+        <X size={12} />
       </button>
     </span>
+  )
+}
+
+function LiveSubagentsStrip({ threadId, agents }: { readonly threadId: string; readonly agents: readonly ReturnType<typeof useTaskRows>["running"][number][] }) {
+  const now = useTicker(agents.length > 0, 1_000)
+  return (
+    <div className="strip subagents-strip" role="status" aria-label="Running subagents">
+      <Bot size={14} aria-hidden="true" />
+      <div className="subagents-pills">
+        {agents.map((agent) => (
+          <button
+            key={agent.id}
+            type="button"
+            className="subagent-pill"
+            title={`${agent.label}${agent.detail ? ` — ${agent.detail}` : ""} · Click to inspect or steer`}
+            onClick={() => openTask(threadId, agent.id)}
+          >
+            <Spinner size={10} />
+            <span className="subagent-pill-label">{firstLine(agent.label, 34)}</span>
+            {agent.startedAt !== undefined && <span className="subagent-pill-time">{duration(Math.max(0, now - agent.startedAt))}</span>}
+          </button>
+        ))}
+      </div>
+    </div>
   )
 }
 
@@ -200,19 +227,21 @@ function Strips({ threadId }: { readonly threadId: string }) {
   const [restarting, setRestarting] = useState(false)
   const [stopping, setStopping] = useState(false)
   const background = useBackground(useShallow((state) => (state[threadId]?.entries ?? []).filter(isRunning).map((entry) => (entry.stoppable ? 1 : 0))))
+  const { running: runningTasks } = useTaskRows(threadId)
+  const runningAgents = useMemo(() => runningTasks.filter((row) => row.kind === "agent"), [runningTasks])
   const computing = useComputerActivity((state) => state[threadId])
   const place = computerPlace(useApp((state) => state.platform))
   const busy = isBusy(runtime.timeline)
   const strips: ReactNode[] = []
+  if (runningAgents.length > 0) strips.push(<LiveSubagentsStrip key="subagents" threadId={threadId} agents={runningAgents} />)
   // The agent is acting on the person's screen; one click takes it off.
   if (busy && computing !== undefined)
     strips.push(
       <div key="computer" className="strip is-computer" role="status">
-        <AppWindowMac size={13} />
+        <AppWindowMac size={14} />
         <span className="strip-text">{computing.app === undefined ? `Using apps on ${place}` : `Using ${computing.app} on ${place}`}</span>
         <Button
           size="sm"
-          variant="ghost"
           onClick={() => {
             setComputerUse(threadId, false)
             void cancel(threadId)
@@ -227,15 +256,14 @@ function Strips({ threadId }: { readonly threadId: string }) {
     const stoppable = background.filter((value) => value === 1).length
     strips.push(
       <div key="background" className="strip is-background">
-        <ListChecks size={13} />
+        <ListChecks size={14} />
         <span className="strip-text">{background.length === 1 ? "1 task running in the background" : `${String(background.length)} tasks running in the background`}</span>
-        <Button size="sm" variant="ghost" onClick={() => openPanel(threadId, "tasks")}>
+        <Button size="sm" onClick={() => openPanel(threadId, "tasks")}>
           View
         </Button>
         {stoppable > 0 && (
           <Button
             size="sm"
-            variant="ghost"
             loading={stopping}
             onClick={() => {
               setStopping(true)
@@ -254,16 +282,15 @@ function Strips({ threadId }: { readonly threadId: string }) {
   if (runtime.engine === "failed" && runtime.engineError !== "CONNECTION_REMOVED")
     strips.push(
       <div key="engine" className="strip is-error" role="alert">
-        <TriangleAlert size={13} />
+        <TriangleAlert size={14} />
         <span>{startFailureText(runtime.engineError, runtime.lastError, worktree)}</span>
         {runtime.engineError === "WORKSPACE_MISSING" ? (
-          <Button size="sm" variant="ghost" onClick={() => void archiveWithUndo(threadId)}>
+          <Button size="sm" onClick={() => void archiveWithUndo(threadId)}>
             Archive
           </Button>
         ) : (
           <Button
             size="sm"
-            variant="ghost"
             loading={restarting}
             onClick={() => {
               setRestarting(true)
@@ -278,11 +305,11 @@ function Strips({ threadId }: { readonly threadId: string }) {
   if (runtime.goal !== undefined && runtime.goal.status === "running")
     strips.push(
       <div key="goal" className="strip is-goal">
-        <Target size={13} />
+        <Target size={14} />
         <span className="strip-text">
-          Goal · attempt {runtime.goal.iteration} of {runtime.goal.max} · <span className="muted">{firstLine(runtime.goal.objective, 80)}</span>
+          Goal · attempt {runtime.goal.iteration} of {runtime.goal.max} · <span className="muted">{firstLine(promptLabel(runtime.goal.objective), 80)}</span>
         </span>
-        <Button size="sm" variant="ghost" onClick={() => stopGoal(threadId)}>
+        <Button size="sm" onClick={() => stopGoal(threadId)}>
           Stop goal
         </Button>
       </div>,
@@ -290,7 +317,7 @@ function Strips({ threadId }: { readonly threadId: string }) {
   else if (runtime.goal !== undefined && runtime.goal.status !== "stopped")
     strips.push(
       <div key="goal" className={cx("strip", runtime.goal.status === "passed" ? "is-ok" : "is-warn")}>
-        <Target size={13} />
+        <Target size={14} />
         <span className="strip-text">{runtime.goal.status === "passed" ? `Goal reached after ${String(runtime.goal.iteration)} attempt(s)` : `Goal not reached after ${String(runtime.goal.max)} attempts`}</span>
         <IconButton size="sm" label="Dismiss" onClick={() => patchRuntime(threadId, { goal: undefined })}>
           <X size={12} />
@@ -304,7 +331,6 @@ function Strips({ threadId }: { readonly threadId: string }) {
         {!busy && (
           <Button
             size="sm"
-            variant="ghost"
             loading={restarting}
             onClick={() =>
               confirmAction({
@@ -327,7 +353,7 @@ function Strips({ threadId }: { readonly threadId: string }) {
   if (runtime.lastError !== undefined && runtime.engine !== "failed")
     strips.push(
       <div key="error" className="strip is-error" role="alert">
-        <TriangleAlert size={13} />
+        <TriangleAlert size={14} />
         <span className="strip-text">{runtime.lastError}</span>
         <IconButton size="sm" label="Dismiss" onClick={() => patchRuntime(threadId, { lastError: undefined })}>
           <X size={12} />
@@ -350,7 +376,23 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
   const catalog = useCatalog(projectId)
   const draftKey = threadId ?? `new:${projectId}`
   const text = useApp((state) => state.drafts[draftKey] ?? "")
-  const { focusSignal, sendKey, prefs } = useApp(useShallow((state) => ({ focusSignal: state.focusComposer, sendKey: state.prefs.sendKey, prefs: state.prefs })))
+  const { focusSignal, sendKey, ...prefs } = useApp(
+    useShallow((state) => ({
+      focusSignal: state.focusComposer,
+      sendKey: state.prefs.sendKey,
+      developer: state.prefs.developer,
+      defaultBackend: state.prefs.defaultBackend,
+      defaultConnectionId: state.prefs.defaultConnectionId,
+      defaultModel: state.prefs.defaultModel,
+      defaultToolConnectionId: state.prefs.defaultToolConnectionId,
+      defaultToolModel: state.prefs.defaultToolModel,
+      defaultThinking: state.prefs.defaultThinking,
+      defaultMode: state.prefs.defaultMode,
+      defaultPermission: state.prefs.defaultPermission,
+      worktreeByDefault: state.prefs.worktreeByDefault,
+      pasteThreshold: state.prefs.pasteThreshold,
+    })),
+  )
   const [attachments, setAttachments] = useState<readonly Attachment[]>([])
   const [tokens, setTokens] = useState<readonly ComposerToken[]>([])
   const pageComments = usePageComments((state) => (threadId === undefined ? NO_PAGE_COMMENTS : (state[threadId] ?? NO_PAGE_COMMENTS)))
@@ -368,15 +410,16 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
   }, [threadId, projectId])
   const [modelSignal, setModelSignal] = useState(0)
   const modelMenu = useApp((state) => state.modelMenu)
+  const consumedModelMenuRef = useRef(modelMenu)
   useEffect(() => {
-    if (modelMenu > consumedModelMenu && paneFocused(threadId)) {
-      consumedModelMenu = modelMenu
+    if (modelMenu > consumedModelMenuRef.current && paneFocused(threadId)) {
+      consumedModelMenuRef.current = modelMenu
       setModelSignal((value) => value + 1)
     }
-  }, [modelMenu])
+  }, [modelMenu, threadId])
   const [dragging, setDragging] = useState(false)
   const [config, setConfig] = useState<NewConfig>(() => ({
-    ...draftSelection(prefs),
+    ...draftSelection(get().prefs),
     thinking: prefs.defaultThinking,
     fastMode: false,
     mode: prefs.defaultMode,
@@ -433,8 +476,9 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
   useEffect(() => {
     if (followed.current === startKey) return
     followed.current = startKey
-    if (threadId !== undefined || sitsOnDefault(config, prefs)) return
-    const start = draftSelection(prefs)
+    const currentPrefs = get().prefs
+    if (threadId !== undefined || sitsOnDefault(config, currentPrefs)) return
+    const start = draftSelection(currentPrefs)
     touched.current = false
     setConfig((current) => ({ ...current, backend: start.backend, model: start.model, connectionId: start.connectionId, fastMode: supportsFastMode(start.backend) && current.fastMode === true }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -601,34 +645,34 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
   const runnables = useRunnables(projectId, popup?.kind === "slash" && project?.git === true)
   const commands = useMemo((): Suggestion[] => {
     const list: Suggestion[] = [
-      { id: "plan", label: "/plan", detail: mode === "plan" ? "Leave Plan: back to your permissions" : "Plan: read and propose, change nothing", icon: <Slash size={13} />, run: () => chooseAccess(mode === "plan" ? permission : "plan") },
-      { id: "goal", label: "/goal", detail: mode === "goal" ? "Stop working toward a goal" : "Work until the goal's checks pass", icon: <Slash size={13} />, run: () => chooseGoal(mode !== "goal") },
-      { id: "model", label: "/model", detail: "Change model or reasoning", icon: <Slash size={13} />, run: () => setModelSignal((value) => value + 1) },
-      { id: "review", label: "/review", detail: "Open the review pane", icon: <Slash size={13} />, run: () => openPanelHere("review") },
-      { id: "terminal", label: "/terminal", detail: "Open a terminal", icon: <Slash size={13} />, run: () => openPanelHere("terminal") },
-      { id: "files", label: "/files", detail: "Browse project files", icon: <Slash size={13} />, run: () => openPanelHere("files") },
-      { id: "new", label: "/new", detail: "Start a new thread", icon: <Slash size={13} />, run: () => startNewThread(projectId) },
+      { id: "plan", label: "/plan", detail: mode === "plan" ? "Leave Plan: back to your permissions" : "Plan: read and propose, change nothing", icon: <Slash size={14} />, run: () => chooseAccess(mode === "plan" ? permission : "plan") },
+      { id: "goal", label: "/goal", detail: mode === "goal" ? "Stop working toward a goal" : "Work until the goal's checks pass", icon: <Slash size={14} />, run: () => chooseGoal(mode !== "goal") },
+      { id: "model", label: "/model", detail: "Change model or reasoning", icon: <Slash size={14} />, run: () => setModelSignal((value) => value + 1) },
+      { id: "review", label: "/review", detail: "Open the review pane", icon: <Slash size={14} />, run: () => openPanelHere("review") },
+      { id: "terminal", label: "/terminal", detail: "Open a terminal", icon: <Slash size={14} />, run: () => openPanelHere("terminal") },
+      { id: "files", label: "/files", detail: "Browse project files", icon: <Slash size={14} />, run: () => openPanelHere("files") },
+      { id: "new", label: "/new", detail: "Start a new thread", icon: <Slash size={14} />, run: () => startNewThread(projectId) },
     ]
-    if (project?.git === true) list.push({ id: "best-of", label: "/best-of", detail: "Run this task on several models and compare", icon: <Slash size={13} />, run: () => openDialog({ kind: "best-of-n", projectId }) })
-    list.push({ id: "import", label: "/import", detail: "Import sessions from other coding tools", icon: <Slash size={13} />, run: () => openDialog({ kind: "import", projectId }) })
+    if (project?.git === true) list.push({ id: "best-of", label: "/best-of", detail: "Run this task on several models and compare", icon: <Slash size={14} />, run: () => openDialog({ kind: "best-of-n", projectId }) })
+    list.push({ id: "import", label: "/import", detail: "Import sessions from other coding tools", icon: <Slash size={14} />, run: () => openDialog({ kind: "import", projectId }) })
     if (threadId !== undefined) {
-      if (canCompact) list.push({ id: "compact", label: "/compact", detail: "Summarize context to free up room", icon: <Slash size={13} />, run: () => void compactThread(threadId) })
-      if (shareOffered(prefs.developer)) list.push({ id: "share", label: "/share", detail: "Make a content-free share record of this thread", icon: <Slash size={13} />, run: () => openDialog({ kind: "share", threadId }) })
+      if (canCompact) list.push({ id: "compact", label: "/compact", detail: "Summarize context to free up room", icon: <Slash size={14} />, run: () => void compactThread(threadId) })
+      if (shareOffered(prefs.developer)) list.push({ id: "share", label: "/share", detail: "Make a content-free share record of this thread", icon: <Slash size={14} />, run: () => openDialog({ kind: "share", threadId }) })
     }
     // Saved setups run on the message; saved workflows start at once. Both come before skills.
     const free = (label: string): boolean => !list.some((item) => item.label === label)
     for (const setup of runnables.setups) {
       const label = `/${commandName(setup.name)}`
-      if (free(label)) list.push({ id: `setup:${setup.id}`, label, detail: `Run the ${setup.name} setup on your message`, icon: <Bot size={13} />, run: () => setTokens((current) => [...current.filter((token) => token.kind !== "setup"), { kind: "setup", id: setup.id, name: setup.name }]) })
+      if (free(label)) list.push({ id: `setup:${setup.id}`, label, detail: `Run the ${setup.name} setup on your message`, icon: <Bot size={14} />, run: () => setTokens((current) => [...current.filter((token) => token.kind !== "setup"), { kind: "setup", id: setup.id, name: setup.name }]) })
     }
     for (const workflow of runnables.workflows) {
       const label = `/${commandName(workflow.name)}`
-      if (free(label)) list.push({ id: `workflow:${workflow.id}`, label, detail: `Run the ${workflow.name} workflow now`, icon: <Workflow size={13} />, run: () => void runWorkflowNow(projectId, workflow) })
+      if (free(label)) list.push({ id: `workflow:${workflow.id}`, label, detail: `Run the ${workflow.name} workflow now`, icon: <Workflow size={14} />, run: () => void runWorkflowNow(projectId, workflow) })
     }
     for (const skill of catalog.skills) {
       if (skill.enabled === false) continue
       const name = skill.name ?? skill.id
-      list.push({ id: `skill:${skill.id}`, label: `/${name}`, detail: skill.description ?? "Skill", icon: <Zap size={13} />, run: () => addToken({ kind: "skill", id: skill.id, name }) })
+      list.push({ id: `skill:${skill.id}`, label: `/${name}`, detail: skill.description ?? "Skill", icon: <Zap size={14} />, run: () => addToken({ kind: "skill", id: skill.id, name }) })
     }
     return list
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -645,7 +689,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
       id: `thread:${other.id}`,
       label: other.title,
       detail: "Thread",
-      icon: <MessagesSquare size={13} />,
+      icon: <MessagesSquare size={14} />,
       run: () => {
         const element = inputRef.current
         const caret = element?.selectionStart ?? text.length
@@ -657,7 +701,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
     const paths = rank(popup.query, files.entries, (entry) => entry.path, 10).map((entry) => ({
       id: entry.path,
       label: entry.path,
-      icon: entry.type === "directory" ? <Folder size={13} /> : <File size={13} />,
+      icon: entry.type === "directory" ? <Folder size={14} /> : <File size={14} />,
       run: () => {
         const element = inputRef.current
         const caret = element?.selectionStart ?? text.length
@@ -709,7 +753,11 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
 
   /** `fromStore` reads the draft as stored, for dictation that wrote it since this render. */
   const submit = async (intent: "send" | "steer", fromStore = false): Promise<void> => {
-    const value = expandPastes(fromStore ? (get().drafts[draftKey] ?? "") : text, pastes).trim()
+    const value = attachPastes((fromStore ? (get().drafts[draftKey] ?? "") : text).trim(), pastes)
+    if (value.length > 256 * 1024) {
+      toast("error", "This message and its attachments exceed 262,144 characters. Shorten it or send the files separately.")
+      return
+    }
     // A thread started from an issue needs no words of its own: the issue is the task.
     const issueStart = threadId === undefined && config.worktree && config.start.kind === "issue" ? config.start : undefined
     if ((value.length === 0 && attachments.length === 0 && pageComments.length === 0 && issueStart === undefined) || uploading > 0 || creating) return
@@ -726,6 +774,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
         return
       }
       setText("")
+      clearPastes()
       setTokens([])
       // A new thread's Local checkout choice holds for the run; from a thread it gets its own worktree.
       void runSetupOn(project, setupToken, value, threadId === undefined && !config.worktree)
@@ -773,7 +822,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
           mode: config.mode,
           permission: config.permission,
         }
-        const created = config.worktree && project.git ? await createWorktreeThread(input, config.start, { firstMessage: value }) : createThread(input)
+        const created = config.worktree && project.git ? await createWorktreeThread(input, config.start, { firstMessage: promptLabel(value) }) : createThread(input)
         if (config.backend === "native" && config.model !== undefined && config.connectionId !== undefined) remember(config.model, config.connectionId)
         let moved = outgoing
         // Images were written to the project root; a worktree thread needs them in its own tree.
@@ -810,8 +859,9 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
     setTokens([])
     clearPageComments(threadId)
     bytes.current.clear()
-    if (intent === "steer" && running && canSteer) await steer(threadId, { text: message, attachments: outgoing, skills, trackUsage: true })
-    else send(threadId, { text: message, attachments: outgoing, skills, trackUsage: true })
+    const input = { text: message, context: getThreadBuffers(threadId), attachments: outgoing, skills, trackUsage: true as const }
+    if (intent === "steer" && running && canSteer) await steer(threadId, input)
+    else send(threadId, input)
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
@@ -863,7 +913,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
     if (event.key === "Enter" && !event.shiftKey) {
       const mod = event.metaKey || event.ctrlKey
       // Nothing to send: leave the key to a pending approval.
-      if (mod && text.trim().length === 0 && attachments.length === 0) return
+      if (mod && text.trim().length === 0 && pastes.length === 0 && attachments.length === 0) return
       // Settings can make the send key steer and the other key queue.
       const other = sendKey === "enter" ? mod : event.altKey
       if (sendKey === "enter" || mod) {
@@ -872,7 +922,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
       }
       return
     }
-    if (event.key === "ArrowUp" && text.length === 0 && threadId !== undefined) {
+    if (event.key === "ArrowUp" && text.length === 0 && pastes.length === 0 && threadId !== undefined) {
       const last = runtime.queue[runtime.queue.length - 1]
       if (last !== undefined) {
         event.preventDefault()
@@ -883,7 +933,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
   }
 
   const restoreQueued = (item: QueuedPrompt): void => {
-    setText(item.text)
+    set((state) => draftFromPrompt(state, draftKey, item.text))
     setAttachments(item.attachments)
     requestAnimationFrame(() => inputRef.current?.focus())
   }
@@ -898,13 +948,16 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
     const pastedText = event.clipboardData.getData("text/plain")
     if (!shouldFold(pastedText, prefs.pasteThreshold)) return
     event.preventDefault()
-    const block = { id: nextPasteId(pastes), text: pastedText }
-    const input = event.currentTarget
-    const placeholder = pastePlaceholder(block)
-    const next = `${text.slice(0, input.selectionStart)}${placeholder}${text.slice(input.selectionEnd)}`
-    const caret = input.selectionStart + placeholder.length
-    set((state) => ({ drafts: { ...state.drafts, [draftKey]: next }, pastes: { ...state.pastes, [draftKey]: [...(state.pastes[draftKey] ?? []), block] } }))
-    requestAnimationFrame(() => input.setSelectionRange(caret, caret))
+    if (pastes.length >= MAX_ATTACHMENTS) {
+      toast("info", `Up to ${String(MAX_ATTACHMENTS)} pasted files per message.`)
+      return
+    }
+    setPopup(undefined)
+    set((state) => {
+      const current = state.pastes[draftKey] ?? []
+      const block = { id: nextPasteId(current), text: pastedText }
+      return { pastes: { ...state.pastes, [draftKey]: [...current, block] } }
+    })
   }
 
   const onDrop = (event: DragEvent<HTMLDivElement>): void => {
@@ -921,7 +974,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
 
   // A new thread started from an issue has its task already; sending needs no words.
   const issueOnly = threadId === undefined && config.worktree && config.start.kind === "issue"
-  const empty = text.trim().length === 0 && attachments.length === 0 && pageComments.length === 0 && !issueOnly
+  const empty = text.trim().length === 0 && pastes.length === 0 && attachments.length === 0 && pageComments.length === 0 && !issueOnly
   const sendHint = sendKey === "enter" ? "enter" : "mod+enter"
   const otherKey = sendKey === "enter" ? "mod+enter" : "mod+alt+enter"
   const steerKey = steerFirst ? sendHint : otherKey
@@ -980,18 +1033,25 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
               ))}
             </div>
           )}
-          {(attachments.length > 0 || uploading > 0 || chipTokens.length > 0 || pageComments.length > 0) && (
+          {threadId !== undefined && <ContextGroupBar threadId={threadId} />}
+          {(pastes.length > 0 || attachments.length > 0 || uploading > 0 || chipTokens.length > 0 || pageComments.length > 0) && (
             <div className="composer-attachments">
               {chipTokens.map((token) => (
                 <TokenChip key={`${token.kind}:${token.id}`} token={token} onRemove={() => setTokens((current) => current.filter((item) => item !== token))} />
               ))}
               {threadId !== undefined && pageComments.map((comment) => <PageCommentChip key={comment.id} comment={comment} onRemove={() => removePageComment(threadId, comment.id)} />)}
+              {pastes.map((block) => (
+                <PasteAttachment key={block.id} block={block} onRemove={() => {
+                  set((state) => ({ pastes: { ...state.pastes, [draftKey]: pastes.filter((item) => item !== block) } }))
+                  inputRef.current?.focus()
+                }} />
+              ))}
               {attachments.map((attachment) => (
                 <div key={attachment.id} className="attachment">
                   {attachment.previewUrl !== undefined ? <img src={attachment.previewUrl} alt={attachment.name} /> : <File size={14} />}
                   <span className="attachment-name">{attachment.name}</span>
                   <button type="button" className="attachment-remove" aria-label={`Remove ${attachment.name}`} onClick={() => removeAttachment(attachment.id)}>
-                    <X size={11} />
+                    <X size={12} />
                   </button>
                 </div>
               ))}
@@ -1055,11 +1115,16 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
               {mode === "goal" && <GoalChip onOff={() => chooseGoal(false)} />}
             </div>
             <div className="composer-send">
+              {text.length >= 1_000 && (
+                <span className="composer-length" title={`${text.length.toLocaleString()} characters`}>
+                  {compact(text.length)} chars
+                </span>
+              )}
               {threadId !== undefined && <ContextRing threadId={threadId} backend={thread?.backend} model={thread?.model} usage={runtime.timeline.context} fallbackWindow={listedWindow} compaction={!canCompact ? undefined : runtime.compacting === true ? "compacting" : busy ? "busy" : "ready"} />}
               <ModelPicker catalog={catalog} value={picker} problem={problem} busy={busy} openSignal={modelSignal} onPick={pickModel} onThinking={chooseThinking} onFastModeChange={chooseFastMode} />
               <MicButton draftKey={draftKey} {...(threadId === undefined ? {} : { threadId })} busy={busy} onSend={() => void submit("send", true)} onFocus={() => inputRef.current?.focus()} />
               {running && !empty && canSteer && (
-                <Button size="sm" variant="ghost" onClick={() => void submit("steer")} kbd={steerKey} title="Send now and redirect the current turn">
+                <Button size="sm" onClick={() => void submit("steer")} kbd={steerKey} title="Send now and redirect the current turn">
                   Steer
                 </Button>
               )}
@@ -1082,7 +1147,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
         <div className="composer-hint is-warn" role="status">
           <span className="composer-hint-warn">{hint}</span>
           {(problem === "connection-removed" || (problem === "no-model" && !connected)) && (
-            <Button size="sm" variant="ghost" onClick={() => connectModel(picker.backend === "native" ? {} : { tool: picker.backend })}>
+            <Button size="sm" onClick={() => connectModel(picker.backend === "native" ? {} : { tool: picker.backend })}>
               Connect
             </Button>
           )}

@@ -452,6 +452,15 @@ export interface ModelProgress {
 export interface Host {
   readonly kind: "tauri" | "preview"
   info(): Promise<HostInfo>
+  fcgStatus?(root: string): Promise<FcgStatus>
+  fcgFind?(input: { root: string; query: string; kind?: "all" | "symbol" | "file" | "text"; pathPrefix?: string; maxTokens?: number }): Promise<FcgFindResult>
+  fcgOutline?(input: { root: string; paths: readonly string[]; depth?: 1 | 2; maxTokens?: number }): Promise<FcgOutlineResult>
+  fcgImpact?(input: { root: string; target: string; direction?: "callers" | "callees" | "both"; hops?: number; includeTests?: boolean; maxTokens?: number }): Promise<FcgImpactResult>
+  fcgSlice?(input: { root: string; spans: readonly string[]; contextLines?: number; maxTokens?: number }): Promise<FcgSliceResult>
+  fcgAffected?(input: { root: string; targets?: readonly string[]; maxHops?: number; maxTokens?: number }): Promise<FcgAffectedResult>
+  contextPathIgnored?(root: string, path: string): Promise<boolean>
+  testingReadConfig?(root: string): Promise<TestingConfigResponse>
+  testingRun?(input: { root: string; profile: "unit" | "typecheck" | "e2eSmoke"; approvedHash: string; timeoutSecs?: number }): Promise<TestingRunResponse>
   /** Tells the host the window is ready; it keeps the first answer per launch. */
   startupReady(): Promise<StartupTiming | null>
   engineStart(input: EngineStartInput): Promise<EngineInfo>
@@ -731,6 +740,7 @@ export type PreviewScript =
   | { readonly action: "snapshot" }
   | { readonly action: "console" }
   | { readonly action: "network" }
+  | { readonly action: "verifyReport" }
   | { readonly action: "pickStart" }
   | { readonly action: "pickRead" }
   | { readonly action: "pickStop" }
@@ -861,4 +871,131 @@ export interface GithubRelayEvent {
   readonly attempt?: number
   readonly conclusion?: string
   readonly occurredAt: string
+}
+
+
+export interface FcgStatus {
+  readonly available: boolean
+  readonly version?: string
+  readonly installHint?: string
+  readonly freshness?: {
+    readonly state?: string
+    readonly syncing?: boolean
+    readonly initial_indexing?: boolean
+  }
+  readonly status?: {
+    readonly indexed_files?: number
+    readonly is_git_repo?: boolean
+  }
+}
+
+export interface FcgFindHit {
+  readonly kind?: string
+  readonly path?: string
+  readonly file_path?: string
+  readonly line?: number
+  readonly line_start?: number
+  readonly line_end?: number
+  readonly score?: number
+  readonly signature?: string
+  readonly symbol?: string
+  readonly snippet?: string
+}
+
+export interface FcgFindResult {
+  readonly query: string
+  readonly total: number
+  readonly omitted: number
+  readonly truncated: boolean
+  readonly hits: readonly FcgFindHit[]
+}
+
+export interface FcgOutlineEntry {
+  readonly kind: string
+  readonly path: string
+  readonly line_start: number
+  readonly line_end: number
+  readonly signature: string
+}
+
+export interface FcgOutlineResult {
+  readonly entries: readonly FcgOutlineEntry[]
+}
+
+export interface FcgImpactHit {
+  readonly edge_kind: string
+  readonly file_path: string
+  readonly hop: number
+  readonly is_test: boolean
+  readonly line_start: number
+  readonly line_end: number
+  readonly score: number
+  readonly signature?: string
+  readonly symbol?: string
+}
+
+export interface FcgImpactResult {
+  readonly hits: readonly FcgImpactHit[]
+  readonly hidden_tests?: number
+}
+
+export interface FcgSliceResult {
+  readonly slices?: readonly {
+    readonly path?: string
+    readonly line_start?: number
+    readonly line_end?: number
+    readonly content?: string
+  }[]
+  readonly text?: string
+}
+
+
+export interface FcgAffectedTest {
+  readonly path: string
+  readonly hops?: number
+  readonly reason?: string
+}
+
+export interface FcgAffectedResult {
+  readonly direct?: readonly { readonly file_path: string }[]
+  readonly transitive?: readonly { readonly file_path: string }[]
+  readonly affected_tests?: readonly (string | FcgAffectedTest)[]
+  readonly tests?: readonly (string | FcgAffectedTest)[]
+  readonly files?: readonly string[]
+}
+
+export interface TestingConfig {
+  readonly unit?: string
+  readonly typecheck?: string
+  readonly devServer?: string
+  readonly e2eSmoke?: string
+}
+
+export interface TestingConfigResponse {
+  readonly exists: boolean
+  readonly hash?: string
+  readonly config?: TestingConfig
+}
+
+export interface TestingRunResponse {
+  readonly ok: boolean
+  readonly exitCode: number
+  readonly timedOut: boolean
+  readonly truncated: boolean
+  readonly durationMs: number
+  readonly output: string
+}
+
+export interface BrowserVerifyReport {
+  readonly ok: boolean
+  readonly url: string
+  readonly title: string
+  readonly readyState: string
+  readonly hasBodyText: boolean
+  readonly consoleErrorCount: number
+  readonly consoleWarnCount: number
+  readonly consoleErrors: readonly string[]
+  readonly networkTotal: number
+  readonly networkErrorCount: number
+  readonly networkErrors: readonly string[]
 }

@@ -6,6 +6,8 @@ import { emptyRuntime, get, set, setPrefs, useApp } from "../src/app/store"
 import { setHost } from "../src/host"
 import { createFakeHost } from "../src/host/fakeHost"
 import { Sidebar } from "../src/ui/shell/Sidebar"
+import { dispatchCustomScreenRequest } from "../src/app/harnessApi"
+import { HarnessTelemetry } from "../src/ui/thread/HarnessTelemetry"
 import { WorkingFooter } from "../src/ui/thread/Timeline"
 
 const project: Project = { id: "indicators-project", path: "/tmp/indicators", name: "Indicators", git: false, addedAt: 1 }
@@ -47,4 +49,22 @@ describe("thread activity indicators", () => {
     const workingLine = working.slice(working.indexOf('class="row-working"'))
     expect(workingLine.indexOf("Working")).toBeLessThan(workingLine.indexOf("spin"))
   })
+})
+
+test("telemetry renders before the first background event and distinguishes stopped from ready", () => {
+  expect(render(<HarnessTelemetry threadId={thread.id} />)).toContain("Starting")
+  set({ runtime: {} })
+  expect(render(<HarnessTelemetry threadId={thread.id} />)).toContain("Stopped")
+})
+
+test("custom screens create a thread with exactly the permission shown at confirmation", async () => {
+  set({ dialog: undefined, prefs: { ...DEFAULT_PREFS, defaultPermission: "auto-edit" } })
+  await dispatchCustomScreenRequest("v1.threads.create", { projectId: project.id })
+  const dialog = get().dialog
+  if (dialog?.kind !== "confirm") throw new Error("Missing confirmation")
+  expect(dialog.title).toContain("auto-edit")
+  expect(get().threads).toHaveLength(1)
+  set({ prefs: { ...DEFAULT_PREFS, defaultPermission: "full" } })
+  dialog.onConfirm()
+  expect(get().threads.find((item) => item.id !== thread.id)?.permission).toBe("auto-edit")
 })

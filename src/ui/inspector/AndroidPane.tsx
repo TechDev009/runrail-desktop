@@ -49,7 +49,7 @@ export function AndroidPane() {
   return (
     <div className="simulator">
       <div className="pane-toolbar">
-        <Smartphone size={13} aria-hidden="true" className="muted" />
+        <Smartphone size={14} aria-hidden="true" className="muted" />
         <Select className="select-sm simulator-device" label="Emulator" value={device.avd} onChange={selectEmulator}>
           {(devices ?? []).map((entry) => (
             <option key={entry.avd} value={entry.avd}>
@@ -61,7 +61,7 @@ export function AndroidPane() {
         <div className="pane-toolbar-spacer" />
         {serial !== undefined && <AppMenu serial={serial} />}
         {serial !== undefined && (
-          <Button size="sm" variant="ghost" icon={<Power size={12} />} loading={busy === device.avd} onClick={() => void shutdownEmulator(device)}>
+          <Button size="sm" icon={<Power size={12} />} loading={busy === device.avd} onClick={() => void shutdownEmulator(device)}>
             Shut down
           </Button>
         )}
@@ -118,14 +118,14 @@ function AppMenu({ serial }: { readonly serial: string }) {
         align="end"
         width={280}
         items={[
-          { id: "install", label: "Install an APK…", icon: <Plus size={13} />, onSelect: () => void install() },
-          { id: "address", label: "Open an address…", icon: <Globe size={13} />, onSelect: () => setAddress("") },
+          { id: "install", label: "Install an APK…", icon: <Plus size={14} />, onSelect: () => void install() },
+          { id: "address", label: "Open an address…", icon: <Globe size={14} />, onSelect: () => setAddress("") },
           { separator: true, id: "sep" },
           { heading: apps === undefined ? "Looking for apps…" : apps.length === 0 ? "No apps installed yet" : "Open an app", id: "apps" },
           ...(apps ?? []).map((app) => ({
             id: app.package,
             label: app.name,
-            icon: <AppWindow size={13} />,
+            icon: <AppWindow size={14} />,
             onSelect: () => void getHost().androidLaunch(serial, app.package).catch(fail(`Could not open ${app.name}`)),
           })),
         ]}
@@ -133,7 +133,6 @@ function AppMenu({ serial }: { readonly serial: string }) {
           <Button
             ref={ref}
             size="sm"
-            variant="ghost"
             icon={<AppWindow size={12} />}
             className={cx(shown && "is-active")}
             onClick={() => {
@@ -184,10 +183,10 @@ function EmulatorScreen({ serial, name }: { readonly serial: string; readonly na
       foot={(act) => (
         <>
           <IconButton label="Back" size="sm" onClick={button(act, "back")}>
-            <ArrowLeft size={13} />
+            <ArrowLeft size={14} />
           </IconButton>
           <IconButton label="Home" size="sm" onClick={button(act, "home")}>
-            <House size={13} />
+            <House size={14} />
           </IconButton>
           <IconButton label="Recent apps" size="sm" onClick={button(act, "recents")}>
             <Square size={12} />

@@ -168,7 +168,7 @@ export function ConnectionsPage() {
             <li className="conn-list-head">
               <span>On this computer, not turned on</span>
               {offered.length > 1 && (
-                <Button size="sm" variant="ghost" disabled={turning} onClick={() => turnOn(offered)}>
+                <Button size="sm" disabled={turning} onClick={() => turnOn(offered)}>
                   Turn on all
                 </Button>
               )}
@@ -379,7 +379,7 @@ function ConnectionRow({
           items={items}
           trigger={({ open, toggle, ref }) => (
             <IconButton ref={ref} className="conn-row-more" label={`More for ${connection.label}`} size="sm" active={open} disabled={busy !== undefined} onClick={toggle}>
-              <Ellipsis size={15} />
+              <Ellipsis size={16} />
             </IconButton>
           )}
         />

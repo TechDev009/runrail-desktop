@@ -72,7 +72,7 @@ export function ImportProviders() {
         return (
           <li key={key} className="entry-row">
             <span className="entry-mark" aria-hidden="true">
-              <Download size={13} />
+              <Download size={14} />
             </span>
             <span className="entry-text">
               <span className="entry-name">{candidate.name}</span>
@@ -84,7 +84,7 @@ export function ImportProviders() {
                 {candidate.models.length === 0 ? "" : ` · ${plural(candidate.models.length, "model")}`} · {action.detail}
               </span>
             </span>
-            <Button size="sm" variant={action.kind === "shell" ? "primary" : "ghost"} loading={adding === key} disabled={adding !== undefined} onClick={() => add(candidate)}>
+            <Button size="sm" variant={action.kind === "shell" ? "primary" : "secondary"} loading={adding === key} disabled={adding !== undefined} onClick={() => add(candidate)}>
               {action.label}
             </Button>
           </li>

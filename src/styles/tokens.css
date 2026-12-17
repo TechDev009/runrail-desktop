@@ -1,5 +1,5 @@
 /*
- * Design tokens. A neutral black cockpit: no surface, line, or text carries a hue. Color is kept
+ * Design tokens. Neutral reading surfaces sit inside a tinted window frame. Color is kept
  * for status (running, waiting, failed, done), the diff, code, and the terminal. The accent is
  * monochrome unless the person picks one in Settings. A flower palette (Sakura, Ume, Fuji, Ajisai,
  * Tsubaki, Matcha) tints surfaces, lines and text faintly and brings an accent of its own.
@@ -14,26 +14,26 @@
 
   /* Surfaces, darkest to lightest: chrome, inset, content, then two raised steps. */
   --bg: #000000;
-  --inset: #0d0d0d;
-  --surface: #181818;
-  --surface-2: #212121;
-  --surface-3: #282828;
+  --inset: #0e0e0e;
+  --surface: #161616;
+  --surface-2: #1e1e1e;
+  --surface-3: #262626;
   /* A control's groove, and the chip that sits raised in it. */
-  --track: #1f1f1f;
-  --raised: #343434;
-  --surface-hover: rgba(255, 255, 255, 0.06);
-  --surface-active: rgba(255, 255, 255, 0.1);
-  --overlay-scrim: rgba(0, 0, 0, 0.6);
+  --track: #1b1b1b;
+  --raised: #303030;
+  --surface-hover: rgba(255, 255, 255, 0.07);
+  --surface-active: rgba(255, 255, 255, 0.12);
+  --overlay-scrim: rgba(0, 0, 0, 0.62);
 
   /* Lines */
-  --border: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --border-subtle: rgba(255, 255, 255, 0.05);
+  --border: rgba(255, 255, 255, 0.11);
+  --border-strong: rgba(255, 255, 255, 0.19);
+  --border-subtle: rgba(255, 255, 255, 0.06);
 
   /* Text: primary, secondary, tertiary, and faint (placeholders and disabled only). */
-  --text: #f5f5f5;
-  --text-2: rgba(255, 255, 255, 0.7);
-  --text-3: rgba(255, 255, 255, 0.52);
+  --text: #fafafa;
+  --text-2: rgba(255, 255, 255, 0.84);
+  --text-3: rgba(255, 255, 255, 0.6);
   --text-4: rgba(255, 255, 255, 0.38);
 
   /* Accent: monochrome by default. */
@@ -42,8 +42,8 @@
   --accent-soft: rgba(255, 255, 255, 0.08);
   --accent-line: rgba(255, 255, 255, 0.24);
   --text-on-accent: #000000;
-  --link: var(--text);
-  --link-line: rgba(255, 255, 255, 0.36);
+  --link: var(--blue);
+  --link-line: var(--blue-soft);
   --focus: rgba(255, 255, 255, 0.62);
   --selection: rgba(255, 255, 255, 0.2);
   --knob: #ffffff;
@@ -280,17 +280,17 @@
   --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
   /* Type ramp, one size per role: caption, label, UI, body, title, heading, display; code and
      terminal have their own. Nothing else is used. */
-  --fs-xs: 11px;
-  --fs-sm: 12.5px;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
   --fs-ui: 13px;
   --fs-msg: 14px;
-  --fs-mono: 12.5px;
+  --fs-mono: 12px;
   --fs-term: 12px;
   --fs-lg: 16px;
   --fs-xl: 20px;
   --fs-2xl: 28px;
   /* Letters inside a fixed 28px ring; they do not grow with the text size. */
-  --fs-ring: 9.5px;
+  --fs-ring: 10px;
   --lh-ui: 1.4;
   --lh-msg: 1.6;
 
@@ -315,6 +315,20 @@
   --radius-hair: 1px;
   --radius-xs: 4px;
   --radius-sm: 6px;
+  --radius-btn: 8px;
+  --btn-bg: color-mix(in srgb, var(--text) 8%, transparent);
+  --btn-bg-hover: color-mix(in srgb, var(--text) 13%, transparent);
+  --btn-border: color-mix(in srgb, var(--text) 13%, transparent);
+  --btn-border-hover: color-mix(in srgb, var(--text) 22%, transparent);
+  --btn-shine: inset 0 1px 0 color-mix(in srgb, var(--text) 7%, transparent);
+  /* Solid buttons: white text, so the fill is a deep shade of the accent. Mono takes blue. */
+  --btn-text: #ffffff;
+  --btn-fill: #0b63d1;
+  --btn-fill-hover: #0a56b8;
+  --btn-danger: #cf222e;
+  --btn-danger-hover: #a40e26;
+  --palette-btn: #0b63d1;
+  --palette-btn-hover: #0a56b8;
   --radius: 10px;
   --radius-lg: 14px;
   --radius-xl: 20px;
@@ -323,14 +337,15 @@
   /* A falling petal and a tea leaf (office weather). */
   --radius-petal: 70% 10% 70% 10%;
   --radius-leaf: 70% 0 70% 0;
-  --row-h: 28px;
+  --row-h: 31px;
   --control-h: 28px;
   --control-h-sm: 24px;
-  --header-h: 44px;
+  --btn-h: 32px;
+  --btn-h-sm: 28px;
+  --header-h: 48px;
   /* A page's column (Extensions, Settings). */
   --page-w: 880px;
   /* The hidden sidebar's icon rail. */
-  --rail-w: 52px;
   --column: 780px;
   --gap: 8px;
 
@@ -351,13 +366,20 @@
   --effort-knob: #f4f4f5;
   --effort-knob-shadow: 0 1px 4px rgba(0, 0, 0, 0.5), 0 0 0 0.5px rgba(0, 0, 0, 0.35);
   --effort-ink: var(--text);
-  /* Laid over the macOS sidebar material, so it reads as black glass. */
-  --glass-tint: rgba(0, 0, 0, 0.45);
+  /* The native sidebar provides its own backdrop. Other windows use the frame base. */
+  --glass-tint: rgba(12, 14, 20, 0.34);
+  --frame-base: #12151c;
+  --frame-top: rgba(117, 148, 224, 0.21);
+  --frame-bottom: rgba(126, 104, 204, 0.14);
+  --frame-sheen: rgba(255, 255, 255, 0.04);
+  --pane-tint: rgba(122, 153, 224, 0.045);
+  --card-edge: inset 0 1px 0 rgba(255, 255, 255, 0.065);
+  --card-shadow: 0 2px 5px rgba(0, 0, 0, 0.14), 0 12px 36px rgba(0, 0, 0, 0.21);
   /* With glass on: the content panel's edge, and menus, palette and dialogs as frosted surfaces. */
   --panel-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 10px 30px rgba(0, 0, 0, 0.32);
-  --float-bg: rgba(33, 33, 33, 0.8);
+  --float-bg: color-mix(in srgb, var(--surface-3) 78%, transparent);
   --float-modal-bg: rgba(24, 24, 24, 0.86);
-  --float-blur: blur(28px) saturate(170%);
+  --float-blur: blur(24px) saturate(145%);
   --glass-scrim: rgba(0, 0, 0, 0.34);
 
   /* Motion */
@@ -376,25 +398,25 @@
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --bg: #f3f3f3;
-  --inset: #f6f6f6;
+  --bg: #ebebeb;
+  --inset: #f0f0f0;
   --surface: #ffffff;
-  --surface-2: #f9f9f9;
+  --surface-2: #f8f8f8;
   --surface-3: #efefef;
-  --track: #ebebeb;
+  --track: #e6e6e6;
   --raised: #ffffff;
-  --surface-hover: rgba(0, 0, 0, 0.045);
-  --surface-active: rgba(0, 0, 0, 0.08);
-  --overlay-scrim: rgba(0, 0, 0, 0.28);
+  --surface-hover: rgba(0, 0, 0, 0.055);
+  --surface-active: rgba(0, 0, 0, 0.095);
+  --overlay-scrim: rgba(0, 0, 0, 0.30);
 
-  --border: rgba(0, 0, 0, 0.09);
-  --border-strong: rgba(0, 0, 0, 0.16);
-  --border-subtle: rgba(0, 0, 0, 0.055);
+  --border: rgba(0, 0, 0, 0.13);
+  --border-strong: rgba(0, 0, 0, 0.22);
+  --border-subtle: rgba(0, 0, 0, 0.07);
 
-  --text: #1a1a1a;
-  --text-2: rgba(0, 0, 0, 0.7);
-  --text-3: rgba(0, 0, 0, 0.58);
-  --text-4: rgba(0, 0, 0, 0.36);
+  --text: #111111;
+  --text-2: #2e2e2e;
+  --text-3: #575757;
+  --text-4: #949494;
 
   --accent: #1a1a1a;
   --accent-hover: #333333;
@@ -466,7 +488,7 @@
   --syn-token-keyword: #cf222e;
   --syn-token-string: #0a3069;
   --syn-token-string-expression: #116329;
-  --syn-token-function: #8250df;
+  --syn-token-function: #6e3fd0;
   --syn-token-constant: #0550ae;
   --syn-token-parameter: #953800;
   --syn-token-comment: #6b6b6b;
@@ -498,7 +520,7 @@
   --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.1), 0 0 0 1px rgba(0, 0, 0, 0.06);
   --shadow-3: 0 20px 56px rgba(0, 0, 0, 0.16), 0 0 0 1px rgba(0, 0, 0, 0.07);
   --edge-light: inset 0 1px 0 rgba(255, 255, 255, 0.7);
-  --shadow-composer: 0 4px 16px rgba(0, 0, 0, 0.06);
+  --shadow-composer: 0 2px 8px rgba(0, 0, 0, 0.06), 0 0 0 1px var(--border-strong);
   --segment-track: rgba(0, 0, 0, 0.05);
   --segment-thumb: #ffffff;
   --segment-shadow: 0 1px 2px rgba(0, 0, 0, 0.1), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
@@ -506,15 +528,24 @@
   --effort-stop-on: rgba(0, 0, 0, 0.4);
   --effort-knob: #ffffff;
   --effort-knob-shadow: 0 1px 3px rgba(0, 0, 0, 0.22), 0 0 0 0.5px rgba(0, 0, 0, 0.12);
-  --glass-tint: rgba(255, 255, 255, 0.35);
+  --glass-tint: rgba(248, 250, 255, 0.34);
+  --frame-base: #edf0f6;
+  --frame-top: rgba(106, 153, 239, 0.22);
+  --frame-bottom: rgba(167, 135, 226, 0.18);
+  --frame-sheen: rgba(255, 255, 255, 0.32);
+  --pane-tint: rgba(89, 116, 178, 0.045);
+  --card-edge: inset 0 1px 0 rgba(255, 255, 255, 0.86);
+  --card-shadow: 0 2px 4px rgba(21, 31, 56, 0.04), 0 10px 32px rgba(21, 31, 56, 0.075);
   --panel-shadow: 0 0 0 1px rgba(0, 0, 0, 0.07), 0 8px 24px rgba(0, 0, 0, 0.08);
-  --float-bg: rgba(249, 249, 249, 0.8);
+  --float-bg: color-mix(in srgb, var(--surface) 79%, transparent);
   --float-modal-bg: rgba(255, 255, 255, 0.86);
   --glass-scrim: rgba(0, 0, 0, 0.16);
 }
 
 /* Optional accents. Each keeps its label readable on its own color (WCAG AA). */
 :root[data-accent="blue"] {
+  --btn-fill: #0b63d1;
+  --btn-fill-hover: #0a56b8;
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -529,6 +560,8 @@
 }
 
 :root[data-accent="violet"] {
+  --btn-fill: #7446d4;
+  --btn-fill-hover: #6538c2;
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -543,6 +576,8 @@
 }
 
 :root[data-accent="orange"] {
+  --btn-fill: #b24a00;
+  --btn-fill-hover: #9a4000;
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -587,6 +622,8 @@
 }
 
 :root[data-accent="green"] {
+  --btn-fill: #1a7f37;
+  --btn-fill-hover: #166d2f;
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -611,6 +648,8 @@
 }
 
 :root[data-accent="teal"] {
+  --btn-fill: #0f766e;
+  --btn-fill-hover: #0c645d;
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -635,6 +674,8 @@
 }
 
 :root[data-accent="rose"] {
+  --btn-fill: #c0306a;
+  --btn-fill-hover: #a8285c;
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -659,6 +700,8 @@
 }
 
 :root[data-accent="amber"] {
+  --btn-fill: #8a5a00;
+  --btn-fill-hover: #774d00;
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -683,6 +726,8 @@
 }
 
 :root[data-accent="indigo"] {
+  --btn-fill: #4338ca;
+  --btn-fill-hover: #3a30b0;
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -707,6 +752,8 @@
 }
 
 :root[data-accent="cyan"] {
+  --btn-fill: #0e7490;
+  --btn-fill-hover: #0c637c;
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -732,6 +779,8 @@
 
 /* Theme: the palette's own accent, in either theme. */
 :root[data-accent="theme"] {
+  --btn-fill: var(--palette-btn);
+  --btn-fill-hover: var(--palette-btn-hover);
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -752,6 +801,8 @@
  */
 /* Sakura (light) and Yozakura (dark). */
 :root[data-palette="sakura"] {
+  --palette-btn: #b03866;
+  --palette-btn-hover: #982e57;
   --preview-dark-bg: var(--pv-sakura-dark-bg);
   --preview-light-bg: var(--pv-sakura-light-bg);
   --preview-dark-side: var(--pv-sakura-dark-side);
@@ -879,6 +930,8 @@
 
 /* Ume (light) and Yoru no ume (dark). */
 :root[data-palette="ume"] {
+  --palette-btn: #a6233f;
+  --palette-btn-hover: #8f1d36;
   --preview-dark-bg: var(--pv-ume-dark-bg);
   --preview-light-bg: var(--pv-ume-light-bg);
   --preview-dark-side: var(--pv-ume-dark-side);
@@ -1005,6 +1058,8 @@
 
 /* Fuji (light) and Fuji at night (dark). */
 :root[data-palette="fuji"] {
+  --palette-btn: #6a48c2;
+  --palette-btn-hover: #5a3cab;
   --preview-dark-bg: var(--pv-fuji-dark-bg);
   --preview-light-bg: var(--pv-fuji-light-bg);
   --preview-dark-side: var(--pv-fuji-dark-side);
@@ -1128,6 +1183,8 @@
 
 /* Ajisai (light) and Ajisai in rain (dark). */
 :root[data-palette="ajisai"] {
+  --palette-btn: #3f55c4;
+  --palette-btn-hover: #3448ad;
   --preview-dark-bg: var(--pv-ajisai-dark-bg);
   --preview-light-bg: var(--pv-ajisai-light-bg);
   --preview-dark-side: var(--pv-ajisai-dark-side);
@@ -1256,6 +1313,8 @@
 
 /* Tsubaki (light) and Tsubaki at dusk (dark). */
 :root[data-palette="tsubaki"] {
+  --palette-btn: #b01a30;
+  --palette-btn-hover: #981628;
   --preview-dark-bg: var(--pv-tsubaki-dark-bg);
   --preview-light-bg: var(--pv-tsubaki-light-bg);
   --preview-dark-side: var(--pv-tsubaki-dark-side);
@@ -1385,6 +1444,8 @@
 
 /* Matcha (light) and Matcha at night (dark). */
 :root[data-palette="matcha"] {
+  --palette-btn: #4a6f20;
+  --palette-btn-hover: #3e5e1a;
   --preview-dark-bg: var(--pv-matcha-dark-bg);
   --preview-light-bg: var(--pv-matcha-light-bg);
   --preview-dark-side: var(--pv-matcha-dark-side);
@@ -1511,11 +1572,13 @@
 }
 
 :root[data-density="compact"] {
-  --fs-ui: 12.5px;
-  --fs-msg: 13.5px;
+  --fs-ui: 12px;
+  --fs-msg: 13px;
   --row-h: 25px;
   --control-h: 26px;
   --control-h-sm: 22px;
+  --btn-h: 30px;
+  --btn-h-sm: 26px;
   --header-h: 40px;
   --gap: 6px;
   --lh-msg: 1.55;
@@ -1523,20 +1586,20 @@
 
 /* Text size, one step either side of the default, after density so it wins over it. */
 :root[data-text-size="small"] {
-  --fs-xs: 10.5px;
-  --fs-sm: 11.5px;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
   --fs-ui: 12px;
   --fs-msg: 13px;
-  --fs-mono: 12px;
-  --fs-term: 11.5px;
+  --fs-mono: 11px;
+  --fs-term: 11px;
 }
 
 :root[data-text-size="large"] {
-  --fs-xs: 11.5px;
-  --fs-sm: 13px;
+  --fs-xs: 13px;
+  --fs-sm: 14px;
   --fs-ui: 14px;
-  --fs-msg: 15px;
-  --fs-mono: 13.5px;
+  --fs-msg: 16px;
+  --fs-mono: 13px;
   --fs-term: 13px;
 }
 

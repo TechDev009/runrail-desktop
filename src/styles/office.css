@@ -30,8 +30,8 @@
 }
 
 /* The thread header's rule for the macOS traffic lights, for the floor's header. */
-.app.has-rail .office-header {
-  padding-left: max(var(--sp-12), calc(var(--traffic-lights) - var(--rail-w) + var(--sp-12)));
+.app.no-sidebar .office-header {
+  padding-left: max(var(--sp-12), var(--lead));
 }
 
 .office-title {
@@ -243,18 +243,9 @@
 }
 
 .office-attention-pr {
-  display: flex;
   flex: none;
-  align-items: center;
-  gap: var(--sp-4);
   align-self: center;
   margin: 0 var(--sp-12);
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-}
-
-.office-attention-pr:hover {
-  color: var(--accent);
 }
 
 .office-attention-empty {
@@ -610,7 +601,8 @@
   gap: var(--sp-6);
   width: 118px;
   height: 160px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--btn-border);
+  background: var(--btn-bg);
   border-radius: var(--radius);
   color: var(--text-3);
   font-size: var(--fs-sm);
@@ -618,7 +610,7 @@
 }
 
 .room-more:hover {
-  background: var(--surface-hover);
+  background: var(--btn-bg-hover);
   color: var(--text);
 }
 

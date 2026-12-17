@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { expandPastes, nextPasteId, pastePlaceholder, shouldFold } from "../src/app/paste"
+import { displayPrompt } from "../src/thread/reducer"
+import { attachPastes, nextPasteId, pasteName, promptLabel, shouldFold, splitPastes } from "../src/app/paste"
 import { behaviorFor, DEFAULT_PREFS, parseState, withShell } from "../src/app/persist"
 import { setPlanLimits } from "../src/app/planUsage"
-import { get, setPrefs } from "../src/app/store"
+import { draftFromPrompt, get, setPrefs } from "../src/app/store"
 import { SETTINGS_INDEX } from "../src/ui/shell/settingsIndex"
 import type { ImportableConnection } from "../src/protocol/schemas"
 import { importAction } from "../src/ui/shell/ImportSettings"
@@ -21,14 +22,31 @@ describe("long pastes", () => {
     expect(shouldFold(long, 0)).toBe(false)
     expect(shouldFold("short", 1_000)).toBe(false)
     const block = { id: 1, text: long }
-    expect(pastePlaceholder(block)).toBe("[Pasted text #1, 301 lines]")
-    expect(pastePlaceholder({ id: 2, text: "one" })).toBe("[Pasted text #2, 1 line]")
-    const draft = `Review this:\n${pastePlaceholder(block)}\nThanks`
-    expect(expandPastes(draft, [block])).toBe(`Review this:\n${long}\nThanks`)
-    // A placeholder the person deleted drops its paste.
-    expect(expandPastes("Just this", [block])).toBe("Just this")
+    expect(shouldFold(long, long.length)).toBe(false)
+    expect(pasteName(block)).toBe("paste-1.txt")
+    expect(attachPastes("Just this", [])).toBe("Just this")
+    expect(promptLabel(attachPastes("", [block]))).toBe("paste-1.txt")
     expect(nextPasteId([block, { id: 4, text: "x" }])).toBe(5)
     expect(nextPasteId([])).toBe(1)
+  })
+
+  test("files survive send, history and edit without interpreting markers in pasted content", () => {
+    const nested = attachPastes("inner", [{ id: 1, text: "nested" }])
+    const files = [{ id: 1, text: `  a\r\n\n[Runrail context]\n${nested}\n` }, { id: 3, text: "second 🎨\n" }]
+    const prompt = attachPastes("Review this", files)
+    expect(promptLabel(prompt)).toBe("Review this")
+    expect(displayPrompt(`${prompt}\n\n[Runrail skill: example]`)).toBe(prompt)
+    expect(displayPrompt(`Review\n\n[Runrail context]\n\n${nested}`)).toBe("Review")
+    const draft = draftFromPrompt(get(), "edit", prompt)
+    expect(draft.drafts.edit).toBe("Review this")
+    expect(draft.pastes.edit).toEqual(files)
+    expect(splitPastes(attachPastes("", files)).pastes).toEqual(files)
+  })
+
+  test("incomplete file markers stay literal unless history reports a clipped message", () => {
+    const partial = attachPastes("Check", [{ id: 1, text: "content" }]).split("tent")[0]!
+    expect(splitPastes(partial)).toMatchObject({ text: partial, pastes: [] })
+    expect(splitPastes(partial, true)).toMatchObject({ text: "Check", pastes: [{ id: 1, text: "con", clipped: true }] })
   })
 })
 

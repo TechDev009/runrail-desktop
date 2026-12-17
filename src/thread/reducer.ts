@@ -13,6 +13,7 @@ import {
   type ToolPresentation,
 } from "../protocol/schemas"
 import type { StreamFrame } from "../host/types"
+import { splitPastes } from "../app/paste"
 import { recalledIn, type RecalledMemory } from "./recall"
 
 /**
@@ -30,6 +31,7 @@ export interface UserItem {
   readonly turnId?: string
   readonly text: string
   readonly attachments: number
+  readonly truncated?: true
   /** Object URLs for images attached in this app session; never persisted. */
   readonly images?: readonly string[]
   /** What was attached, when sent in this app session, so Edit can put it back; never persisted. */
@@ -454,8 +456,8 @@ class Draft {
 }
 
 /** Strips attachment bodies the engine appends to a prompt, leaving what the user typed. */
-export function displayPrompt(text: string): string {
-  const marker = text.indexOf("\n\n[Runrail ")
+export function displayPrompt(text: string, truncated = false): string {
+  const marker = text.indexOf("\n\n[Runrail ", splitPastes(text, truncated).end)
   return marker < 0 ? text : text.slice(0, marker)
 }
 
@@ -1102,7 +1104,7 @@ function historyItem(item: ConversationItem, liveTurn?: string, fallbackRun?: Tu
   const open = liveTurn !== undefined && item.turnId === liveTurn
   switch (item.kind) {
     case "user":
-      return { kind: "user", key, ...turn, ...runFields(run), text: displayPrompt(item.text), attachments: item.attachments ?? 0, state: "sent", ...(item.steer === true ? { steer: true } : {}), ...recalledIn(item.text), at: item.at }
+      return { kind: "user", key, ...turn, ...runFields(run), text: displayPrompt(item.text, item.truncated === true), ...(item.truncated === true ? { truncated: true as const } : {}), attachments: item.attachments ?? 0, state: "sent", ...(item.steer === true ? { steer: true } : {}), ...recalledIn(item.text), at: item.at }
     case "assistant":
       return { kind: "assistant", key, ...turn, ...runFields(run), text: item.text, streaming: false, at: item.at }
     case "tool":

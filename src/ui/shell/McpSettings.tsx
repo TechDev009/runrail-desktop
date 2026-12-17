@@ -205,7 +205,7 @@ function Form({ initial, previous, enabled, project, onDone, onCancel }: { reado
                   onChange={(event) => setValues({ ...values, [name]: event.target.value })}
                 />
                 {kept(name) && (
-                  <Button size="sm" variant="ghost" type="button" onClick={() => setForgotten(new Set([...forgotten, name]))}>
+                  <Button size="sm" type="button" onClick={() => setForgotten(new Set([...forgotten, name]))}>
                     Forget
                   </Button>
                 )}
@@ -235,7 +235,7 @@ function Form({ initial, previous, enabled, project, onDone, onCancel }: { reado
       )}
       <div className="entry-form-actions">
         <span className="entry-field-hint">You confirm the exact {draft.transport === "program" ? "command" : "address"} in the next step.</span>
-        <Button size="sm" variant="ghost" type="button" onClick={onCancel} disabled={saving}>
+        <Button size="sm" type="button" onClick={onCancel} disabled={saving}>
           Cancel
         </Button>
         <Button size="sm" variant="primary" type="submit" loading={saving}>
@@ -254,7 +254,7 @@ function StatusLine({ server, status, checking }: { readonly server: McpServer; 
   if (checking)
     return (
       <span className="entry-status">
-        <Spinner size={11} /> Starting it to check…
+        <Spinner size={12} /> Starting it to check…
       </span>
     )
   if (!server.enabled) return <span className="entry-status is-off">Off</span>
@@ -262,12 +262,12 @@ function StatusLine({ server, status, checking }: { readonly server: McpServer; 
   if (status.state === "ready")
     return (
       <span className="entry-status is-ok">
-        <CircleCheck size={11} /> Started, {plural(status.tools, "tool")}
+        <CircleCheck size={12} /> Started, {plural(status.tools, "tool")}
       </span>
     )
   return (
     <span className="entry-status is-failed" title={status.code}>
-      <CircleAlert size={11} /> {mcpFailureText(status.code)}
+      <CircleAlert size={12} /> {mcpFailureText(status.code)}
     </span>
   )
 }
@@ -276,16 +276,16 @@ function StatusLine({ server, status, checking }: { readonly server: McpServer; 
 function SigningIn({ view, onOpen, onCancel }: { readonly view: SignInView; readonly onOpen: () => void; readonly onCancel: () => void }) {
   return (
     <span className="entry-status" role="status">
-      <Spinner size={11} /> {view.phase === "finishing" ? "Finishing the sign-in…" : view.phase === "browser" ? "Finish signing in on the page that opened in your browser." : "Starting the sign-in…"}
+      <Spinner size={12} /> {view.phase === "finishing" ? "Finishing the sign-in…" : view.phase === "browser" ? "Finish signing in on the page that opened in your browser." : "Starting the sign-in…"}
       {view.phase === "browser" && (
-        <button type="button" className="link-button" onClick={onOpen}>
+        <Button size="sm" onClick={onOpen}>
           Open the page again
-        </button>
+        </Button>
       )}
       {view.phase !== "finishing" && (
-        <button type="button" className="link-button" onClick={onCancel}>
+        <Button size="sm" onClick={onCancel}>
           Cancel
-        </button>
+        </Button>
       )}
     </span>
   )
@@ -351,7 +351,7 @@ function AppForm({ server, app, onSaved, onCancel }: { readonly server: McpServe
         </p>
       )}
       <div className="entry-form-actions">
-        <Button size="sm" variant="ghost" type="button" onClick={onCancel} disabled={saving}>
+        <Button size="sm" type="button" onClick={onCancel} disabled={saving}>
           Cancel
         </Button>
         <Button size="sm" variant="primary" type="submit" loading={saving}>
@@ -463,16 +463,14 @@ export function McpSection() {
         {nifra
           ? "In a Nifra project, Runrail also starts the nifra MCP server on your PATH for these threads; the thread header then shows Nifra. Nifra is made by the authors of Runrail. "
           : "Nifra's MCP server is off. "}
-        <button
-          type="button"
-          className="link-button"
+        <Button size="sm"
           onClick={() => {
             setApp({ settings: "general" })
             revealSetting("nifra")
           }}
         >
           {nifra ? "Turn it off" : "Turn it on"}
-        </button>
+        </Button>
       </p>
       {loading ? (
         <div className="pane-loading">
@@ -522,7 +520,7 @@ export function McpSection() {
                 ) : (
                   <li key={server.name} className={cx("entry-row", !server.enabled && "is-off")}>
                     <span className="entry-mark" aria-hidden="true">
-                      <Cable size={13} />
+                      <Cable size={14} />
                     </span>
                     <span className="entry-text">
                       <span className="entry-name">{server.name}</span>
@@ -538,11 +536,11 @@ export function McpSection() {
                       )}
                     </span>
                     {server.url !== undefined && signsIn(server) && known !== undefined && entryOf(server)?.signedIn !== true && signing?.name !== server.name && (
-                      <Button size="sm" variant="ghost" icon={<KeyRound size={13} />} disabled={signing !== undefined} title="Sign in to this server in your browser" onClick={() => signIn({ ...server, url: server.url! })}>
+                      <Button size="sm" icon={<KeyRound size={14} />} disabled={signing !== undefined} title="Sign in to this server in your browser" onClick={() => signIn({ ...server, url: server.url! })}>
                         Sign in
                       </Button>
                     )}
-                    <Button size="sm" variant="ghost" disabled={project === undefined || checking !== undefined || (server.project !== undefined && server.project !== project.path)} title={project === undefined ? "Open a project to check a server" : server.project !== undefined && server.project !== project.path ? "Open its project to check it" : server.url === undefined ? "Start it once and list its tools" : "Connect once and list its tools"} onClick={() => check(server.name)}>
+                    <Button size="sm" disabled={project === undefined || checking !== undefined || (server.project !== undefined && server.project !== project.path)} title={project === undefined ? "Open a project to check a server" : server.project !== undefined && server.project !== project.path ? "Open its project to check it" : server.url === undefined ? "Start it once and list its tools" : "Connect once and list its tools"} onClick={() => check(server.name)}>
                       Check
                     </Button>
                     <Toggle
@@ -616,7 +614,7 @@ export function McpSection() {
           ) : (
             <div className="entry-add">
               <Button
-                icon={<Plus size={13} />}
+                icon={<Plus size={14} />}
                 disabled={servers.length >= 16 || editing !== undefined}
                 onClick={() => {
                   setSeed(EMPTY)
@@ -625,7 +623,7 @@ export function McpSection() {
               >
                 Add server
               </Button>
-              <Button icon={<Download size={13} />} disabled={project === undefined || servers.length >= 16 || editing !== undefined} title={project === undefined ? "Open a project first" : "Servers set up in Claude Code, Codex, Cursor, and other tools"} onClick={() => project !== undefined && openDialog({ kind: "other-tools", section: "servers", projectId: project.id })} data-setting="mcp-import">
+              <Button icon={<Download size={14} />} disabled={project === undefined || servers.length >= 16 || editing !== undefined} title={project === undefined ? "Open a project first" : "Servers set up in Claude Code, Codex, Cursor, and other tools"} onClick={() => project !== undefined && openDialog({ kind: "other-tools", section: "servers", projectId: project.id })} data-setting="mcp-import">
                 From other tools…
               </Button>
               {servers.length >= 16 && <span className="setting-hint">At most 16 servers.</span>}
@@ -641,7 +639,7 @@ export function McpSection() {
                 {HOSTED_SERVERS.filter((hosted) => !servers.some((server) => server.name === hosted.name || server.url === hosted.url)).map((hosted) => (
                   <Button
                     key={hosted.name}
-                    icon={<KeyRound size={13} />}
+                    icon={<KeyRound size={14} />}
                     loading={connecting === hosted.name}
                     disabled={connecting !== undefined || signing !== undefined}
                     title={hosted.ownApp === true ? `${hosted.url} (needs an app you register with GitHub)` : hosted.url}

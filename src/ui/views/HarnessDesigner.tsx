@@ -1,5 +1,5 @@
 import { ArrowUp, FolderPlus, LoaderCircle, MessageCircle, Plug, Sparkles, Square } from "lucide-react"
-import { useEffect, useMemo, useState, type ChangeEvent } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { connectModel, openDialog } from "../../app/actions"
 import { useCatalog } from "../../app/catalog"
 import { assistantText, designerPrompt, MAX_AI_DESCRIPTION_LENGTH, MAX_AI_REQUEST_BYTES, MAX_AI_SOURCE_BYTES, parseGeneratedScreen } from "../../app/customScreenDesigner"
@@ -8,7 +8,7 @@ import { anyConnected, selectionProblem } from "../../app/picker"
 import type { CustomScreen } from "../../app/persist"
 import { createThread, openThread, runtimeOf, set, setCustomScreen, startSelection, useApp } from "../../app/store"
 import { isBusy, pendingApprovals } from "../../thread/reducer"
-import { Button } from "../common"
+import { Button, Select } from "../common"
 
 export function HarnessDesigner({ screen }: { readonly screen: CustomScreen }) {
   const projects = useApp((state) => state.projects)
@@ -135,8 +135,6 @@ export function HarnessDesigner({ screen }: { readonly screen: CustomScreen }) {
     else connectModel()
   }
 
-  const selectProject = (event: ChangeEvent<HTMLSelectElement>): void => chooseProject(event.currentTarget.value)
-
   return (
     <aside className="custom-screen-designer" aria-label="AI screen designer">
       <div className="custom-screen-designer-main">
@@ -147,9 +145,9 @@ export function HarnessDesigner({ screen }: { readonly screen: CustomScreen }) {
         <label className="custom-screen-project-picker">
           <span>Build for project</span>
           {projects.length > 0 ? (
-            <select value={projectId ?? ""} onChange={selectProject} disabled={generating}>
+            <Select className="grow" value={projectId ?? ""} onChange={chooseProject} disabled={generating}>
               {projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select>
+            </Select>
           ) : (
             <span className="custom-screen-project-empty">Choose a project to give the AI its workspace context.</span>
           )}
@@ -191,14 +189,14 @@ export function HarnessDesigner({ screen }: { readonly screen: CustomScreen }) {
         {!catalog.loading && modelProblem !== undefined && (
           <div className="custom-screen-setup-hint is-error">
             <span>{modelProblem === "no-model" && anyConnected(catalog) ? "Choose a model before asking AI to build this screen." : "Connect or repair an AI model before building this screen."}</span>
-            <Button size="sm" onClick={openModelSettings}><Plug size={13} />{modelProblem === "no-model" && anyConnected(catalog) ? "Choose model" : "Connect model"}</Button>
+            <Button size="sm" onClick={openModelSettings}><Plug size={14} />{modelProblem === "no-model" && anyConnected(catalog) ? "Choose model" : "Connect model"}</Button>
           </div>
         )}
         {sourceTooLarge && <p className="custom-screen-setup-hint is-error">This screen is too large to include in a refinement. Reduce it in Edit code first.</p>}
         {project === undefined && projects.length === 0 && (
           <div className="custom-screen-setup-hint">
             <span>Add a project so the AI uses the right Runrail workspace context.</span>
-            <Button size="sm" onClick={() => openDialog({ kind: "create-project" })}><FolderPlus size={13} />Add project</Button>
+            <Button size="sm" onClick={() => openDialog({ kind: "create-project" })}><FolderPlus size={14} />Add project</Button>
           </div>
         )}
         {message !== undefined && <p className="custom-screen-designer-message" role="status">{message}</p>}
@@ -214,13 +212,13 @@ export function HarnessDesigner({ screen }: { readonly screen: CustomScreen }) {
         <p>Generated code runs in an isolated screen. Runrail feature calls keep their normal approvals and safeguards.</p>
         <div className="custom-screen-designer-actions">
           {generating && busy && usableThread !== undefined && (
-            <Button size="sm" variant="ghost" icon={<Square size={12} />} onClick={() => { void cancel(usableThread.id) }}>Stop</Button>
+            <Button size="sm" icon={<Square size={12} />} onClick={() => { void cancel(usableThread.id) }}>Stop</Button>
           )}
           {usableThread !== undefined && (
             <Button
               size="sm"
-              variant={approvals.length > 0 ? "primary" : "ghost"}
-              icon={<MessageCircle size={13} />}
+              variant={approvals.length > 0 ? "primary" : "secondary"}
+              icon={<MessageCircle size={14} />}
               onClick={() => openThread(usableThread.id)}
             >
               {approvals.length > 0 ? "Review in conversation" : "Open AI conversation"}

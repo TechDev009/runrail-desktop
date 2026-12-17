@@ -1,0 +1,52 @@
+[
+  {
+    "id": "screen-permission",
+    "file": "test/thread-indicators.test.tsx",
+    "test": "custom screens create a thread with exactly the permission shown at confirmation"
+  },
+  {
+    "id": "approval-text",
+    "file": "test/approval-detail.test.ts",
+    "test": "an approval writes out characters that hide or reorder text"
+  },
+  {
+    "id": "approval-preview",
+    "file": "test/proposed-plan.test.tsx",
+    "test": "an approval shows the end of a long write and exposes hidden direction controls"
+  },
+  {
+    "id": "risk-default",
+    "file": "test/timeline-rows.test.ts",
+    "test": "approval badges reserve low risk for known reads and catch pushes without a tool row"
+  },
+  {
+    "id": "phone-boundary",
+    "file": "test/phone.test.ts",
+    "test": "is refused for a thread that is gone and for anything else"
+  },
+  {
+    "id": "webhook-signature",
+    "file": "services/github-relay/test/relay.test.ts",
+    "test": "accepts only an exact HMAC-SHA256 signature"
+  },
+  {
+    "id": "fcg-env-and-frame-cap",
+    "file": "test/fcg-security.test.ts",
+    "test": "fcg subprocess clears ambient env and rejects oversized JSON-RPC frames"
+  },
+  {
+    "id": "buffer-secret-and-bidi",
+    "file": "test/bufferHygiene.test.ts",
+    "test": "context buffers block gitignored secret files and strip hidden bidi controls"
+  },
+  {
+    "id": "testing-config-hash-approval",
+    "file": "test/testing-mode.test.ts",
+    "test": "editing .runrail/testing.json invalidates prior approval and scrubs test env"
+  },
+  {
+    "id": "codemode-sandbox-isolation",
+    "file": "test/codemode-sandbox.test.ts",
+    "test": "code-mode worker blocks raw fs, net, env access and enforces timeout and approval routing"
+  }
+]

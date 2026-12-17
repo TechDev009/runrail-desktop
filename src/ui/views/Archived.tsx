@@ -35,7 +35,7 @@ export function ArchivedView() {
       {list.total > 0 && (
         <div className="view-toolbar">
           <div className="search-field">
-            <Search size={13} />
+            <Search size={14} />
             <input value={query} placeholder="Search archived threads" aria-label="Search archived threads" maxLength={200} spellCheck={false} onChange={(event) => setQuery(event.target.value)} />
             {query.length > 0 && (
               <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery("")}>
@@ -71,13 +71,13 @@ export function ArchivedView() {
                         </span>
                       </button>
                       <span className="archived-actions">
-                        <Button size="sm" variant="ghost" onClick={() => openThread(thread.id)}>
+                        <Button size="sm" onClick={() => openThread(thread.id)}>
                           Open
                         </Button>
-                        <Button size="sm" icon={<ArchiveRestore size={13} />} onClick={() => restore(thread.id, thread.title)}>
+                        <Button size="sm" icon={<ArchiveRestore size={14} />} onClick={() => restore(thread.id, thread.title)}>
                           Restore
                         </Button>
-                        <Button size="sm" variant="ghost" className="archived-delete" icon={<Trash size={13} />} aria-label={`Delete ${thread.title} forever`} onClick={() => confirmDeleteForever(thread.id)}>
+                        <Button size="sm" className="archived-delete" icon={<Trash size={14} />} aria-label={`Delete ${thread.title} forever`} onClick={() => confirmDeleteForever(thread.id)}>
                           Delete forever
                         </Button>
                       </span>

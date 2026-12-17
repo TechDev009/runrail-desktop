@@ -4,9 +4,9 @@ import { markAllRead, setInboxOpen, unreadCount, useInbox, type InboxItem, type 
 import { openThread, set, useApp } from "../../app/store"
 import { checkForUpdates, useUpdates } from "../../app/updates"
 import { relativeTime } from "../../lib/format"
-import { cx, useOutside, type MenuEntry } from "../common"
+import { Button, cx, useOutside, type MenuEntry } from "../common"
 
-/** The Runrail menu at the rail's foot, Codex style: notifications, updates, and the version. */
+/** The Runrail menu in the sidebar's foot: notifications, updates, and the version. */
 
 export function useMenuItems(): MenuEntry[] {
   const version = useApp((state) => state.hostVersion)
@@ -58,9 +58,9 @@ export function InboxPanel() {
       <div className="inbox-head">
         <span className="inbox-title">Notifications</span>
         {unread && (
-          <button type="button" className="inbox-action" onClick={markAllRead}>
+          <Button size="sm" onClick={markAllRead}>
             Mark all read
-          </button>
+          </Button>
         )}
       </div>
       {items.length === 0 ? (

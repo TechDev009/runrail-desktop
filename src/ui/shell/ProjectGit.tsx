@@ -116,14 +116,14 @@ export function ProjectGitLine({ project, records, onChanged }: { readonly proje
         <span>{row.text}</span>
         {row.fork !== undefined && <span className="muted">· fork of {row.fork}</span>}
         {row.answer === "ask" && row.guess !== undefined && (
-          <Button size="sm" variant="ghost" disabled={saving} onClick={() => row.guess !== undefined && void answer(row.guess)}>
+          <Button size="sm" disabled={saving} onClick={() => row.guess !== undefined && void answer(row.guess)}>
             Confirm
           </Button>
         )}
         {row.answer === "change" && !changing && (
-          <button type="button" className="link-button" onClick={() => setChanging(true)}>
+          <Button size="sm" onClick={() => setChanging(true)}>
             Change
-          </button>
+          </Button>
         )}
       </span>
       {asking && row.service !== undefined && <Segmented size="sm" label={`Service for ${host}`} value={row.service} disabled={saving} options={SERVICE_OPTIONS} onChange={(value) => void answer(value)} />}

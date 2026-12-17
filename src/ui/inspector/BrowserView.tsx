@@ -1,4 +1,5 @@
-import { ArrowLeft, ArrowRight, Globe, MessageSquarePlus, MonitorSmartphone, MousePointerClick, RotateCw, Smartphone, SquareArrowOutUpRight, X } from "lucide-react"
+import { verifyBrowserPreview } from "../../app/testingMode"
+import { ShieldCheck, ArrowLeft, ArrowRight, Globe, MessageSquarePlus, MonitorSmartphone, MousePointerClick, RotateCw, Smartphone, SquareArrowOutUpRight, X } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { openInBrowser } from "../../app/actions"
 import { artboardOf, setArtboards, useArtboards } from "../../app/artboards"
@@ -225,7 +226,7 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
           </IconButton>
         ) : (
           <IconButton label="Reload" size="sm" disabled={current === undefined} onClick={() => act("reload")}>
-            <RotateCw size={13} />
+            <RotateCw size={14} />
           </IconButton>
         )}
         <div className={cx("browser-address", loading && "is-loading", agentBusy && "is-agent")}>
@@ -261,6 +262,16 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
             }}
           />
         </div>
+        {native && live && !boards && (
+          <IconButton label="Verify local preview and pin report" size="sm" onClick={() => {
+            void verifyBrowserPreview(threadId, tab.id).then((report) => {
+              if (!report) toast("error", "Could not verify this local preview.")
+              else toast(report.ok ? "success" : "error", report.ok ? "Preview checks passed." : "Preview checks failed.")
+            })
+          }}>
+            <ShieldCheck size={14} />
+          </IconButton>
+        )}
         <AgentSwitch threadId={threadId} busy={agentBusy} />
         <IconButton
           label={picking ? "Stop picking" : "Comment on an element"}
@@ -269,10 +280,10 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
           disabled={!live || boards}
           onClick={() => void (picking ? stopPicking() : startPicking(threadId, tab.id))}
         >
-          <MessageSquarePlus size={13} />
+          <MessageSquarePlus size={14} />
         </IconButton>
         <IconButton label={phone ? "Full width" : "Phone width"} size="sm" active={phone} disabled={!live || boards} onClick={() => setPhone((value) => !value)}>
-          <Smartphone size={13} />
+          <Smartphone size={14} />
         </IconButton>
         <IconButton
           label={boards ? "One page" : "Phone, tablet, and desktop side by side"}
@@ -284,7 +295,7 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
             setArtboards(tab.id, !boards)
           }}
         >
-          <MonitorSmartphone size={13} />
+          <MonitorSmartphone size={14} />
         </IconButton>
         <IconButton
           label="Open in your browser"
@@ -295,7 +306,7 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
             else if (current !== undefined) void openInBrowser(current)
           }}
         >
-          <SquareArrowOutUpRight size={13} />
+          <SquareArrowOutUpRight size={14} />
         </IconButton>
       </div>
       {hint !== undefined && (
@@ -306,7 +317,7 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
       {pickingHere && (
         <div className="browser-pick" role="status">
           <span>Click an element on the page to comment on it. Escape cancels.</span>
-          <Button size="sm" variant="ghost" onClick={() => void stopPicking()}>
+          <Button size="sm" onClick={() => void stopPicking()}>
             Cancel
           </Button>
         </div>
@@ -390,7 +401,7 @@ function CommentForm({ threadId, picked }: { readonly threadId: string; readonly
         Add
       </Button>
       <IconButton label="Cancel" size="sm" onClick={() => void stopPicking()}>
-        <X size={13} />
+        <X size={14} />
       </IconButton>
     </form>
   )
@@ -435,7 +446,7 @@ function AgentSwitch({ threadId, busy }: { readonly threadId: string; readonly b
           aria-label={label}
           title={label}
         >
-          <MousePointerClick size={13} />
+          <MousePointerClick size={14} />
           {busy && <span className="browser-agent-dot" aria-hidden />}
         </button>
       )}

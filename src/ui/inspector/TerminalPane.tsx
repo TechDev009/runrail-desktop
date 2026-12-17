@@ -424,7 +424,7 @@ export function TerminalView({ threadId, terminalId }: { readonly threadId: stri
         {meta?.status === "closed" && (
           <div className="terminal-exit">
             <span>Process exited</span>
-            <Button size="sm" variant="ghost" icon={<RotateCcw size={12} />} onClick={() => void restart(threadId, terminalId)}>
+            <Button size="sm" icon={<RotateCcw size={12} />} onClick={() => void restart(threadId, terminalId)}>
               Restart
             </Button>
           </div>
@@ -439,9 +439,9 @@ export function InlineTerminalView({ threadId, terminalId, runKey }: { readonly 
   return (
     <section className="assistant-run-terminal" aria-label="In-thread terminal">
       <div className="assistant-run-terminal-head">
-        <span><SquareTerminal size={13} aria-hidden="true" /> Terminal</span>
+        <span><SquareTerminal size={14} aria-hidden="true" /> Terminal</span>
         <IconButton size="sm" label="Close terminal" onClick={() => { closeOne(threadId, terminalId); forgetInlineRun(runKey) }}>
-          <X size={13} />
+          <X size={14} />
         </IconButton>
       </div>
       <TerminalView threadId={threadId} terminalId={terminalId} />

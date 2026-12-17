@@ -112,7 +112,7 @@ export function ModelsStep({
                             Default
                           </span>
                         ) : (
-                          <Button size="sm" variant="ghost" icon={<ArrowUp size={12} />} disabled={busy} title="A thread on this connection starts on its default" onClick={() => setChosen((current) => firstModel(current, id))}>
+                          <Button size="sm" icon={<ArrowUp size={12} />} disabled={busy} title="A thread on this connection starts on its default" onClick={() => setChosen((current) => firstModel(current, id))}>
                             Make default
                           </Button>
                         )}
@@ -169,7 +169,7 @@ export function ModelsStep({
           {saveLabel}
         </Button>
         {onSkip !== undefined && (
-          <Button variant="ghost" disabled={busy} onClick={onSkip}>
+          <Button disabled={busy} onClick={onSkip}>
             Keep every model
           </Button>
         )}

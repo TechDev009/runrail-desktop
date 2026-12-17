@@ -1,7 +1,8 @@
-import { useMemo } from "react"
+import { create } from "zustand"
 import type { BackgroundEntry } from "../protocol/schemas"
 import type { TimelineItem, ToolItem } from "../thread/reducer"
 import { listed, useBackground } from "./background"
+import { openPanel } from "./panels"
 import { useApp } from "./store"
 
 /**
@@ -79,15 +80,33 @@ export function taskRows(entries: readonly BackgroundEntry[], items: readonly Ti
 const NO_ENTRIES: readonly BackgroundEntry[] = []
 const NO_ITEMS: readonly TimelineItem[] = []
 
+const rowsByTimeline = new WeakMap<readonly TimelineItem[], { entries: readonly BackgroundEntry[]; rows: ReturnType<typeof taskRows> }>()
+
 export function useTaskRows(threadId: string): ReturnType<typeof taskRows> {
   const entries = useBackground((state) => state[threadId]?.entries ?? NO_ENTRIES)
   const items = useApp((state) => state.runtime[threadId]?.timeline.items ?? NO_ITEMS)
-  return useMemo(() => taskRows(entries, items), [entries, items])
+  const cached = rowsByTimeline.get(items)
+  if (cached?.entries === entries) return cached.rows
+  const rows = taskRows(entries, items)
+  rowsByTimeline.set(items, { entries, rows })
+  return rows
 }
 
 /** Running rows, for the Tasks tab's badge. */
 export function useRunningTasks(threadId: string): number {
   return useTaskRows(threadId).running.length
+}
+
+/** Selected task id per thread, so clicking a running subagent opens its live detail directly. */
+export const useTaskSelection = create<{ readonly selected: Readonly<Record<string, string | undefined>> }>(() => ({ selected: {} }))
+
+export function selectTask(threadId: string, taskId: string | undefined): void {
+  useTaskSelection.setState((state) => ({ selected: { ...state.selected, [threadId]: taskId } }))
+}
+
+export function openTask(threadId: string, taskId?: string): void {
+  selectTask(threadId, taskId)
+  openPanel(threadId, "tasks")
 }
 
 // eslint-disable-next-line no-control-regex

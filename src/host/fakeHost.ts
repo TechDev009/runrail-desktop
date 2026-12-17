@@ -850,8 +850,8 @@ class FakeEngine {
         apiVersion: "1.0",
         supportedProtocols: [1],
         runrailVersion: "preview",
-        capabilities: [...Object.keys(CAPABILITIES), "browser", "session.compact", "session.usage", "turn.steer.live", "checkpoints", "session.rewind"],
-        capabilityStatus: { ...CAPABILITIES, checkpoints: "available", "session.rewind": "available", browser: this.browserTools ? "available" : "configurable", "threads.tools": this.threadTools ? "available" : "configurable", "computer.tools": this.computerTools ? "available" : "configurable", "image.tools": this.imageTools ? "available" : "configurable", "session.compact": COMPACTING_BACKENDS.has(input.backend) ? "available" : "unavailable", "session.usage": "available", "turn.steer.live": STEERING_BACKENDS.has(input.backend) ? "available" : "unavailable" },
+        capabilities: [...Object.keys(CAPABILITIES), "browser", "session.compact", "session.usage", "turn.codex", "turn.steer.live", "checkpoints", "session.rewind"],
+        capabilityStatus: { ...CAPABILITIES, checkpoints: "available", "session.rewind": "available", browser: this.browserTools ? "available" : "configurable", "threads.tools": this.threadTools ? "available" : "configurable", "computer.tools": this.computerTools ? "available" : "configurable", "image.tools": this.imageTools ? "available" : "configurable", "session.compact": COMPACTING_BACKENDS.has(input.backend) ? "available" : "unavailable", "session.usage": "available", "turn.codex": input.backend === "codex" ? "available" : "unavailable", "turn.steer.live": STEERING_BACKENDS.has(input.backend) ? "available" : "unavailable" },
       },
     }
     this.event("session.started", { snapshot: this.snapshot("idle") })
@@ -1655,6 +1655,10 @@ class FakeEngine {
         return { sessionId: this.info.sessionId, source: "transcript", items: this.conversation.slice(-max), truncated: this.conversation.length > max, lastSeq: this.seq }
       }
       case "turn.enqueue":
+        if (this.info.backend === "codex" && typeof params.codex === "object" && params.codex !== null) {
+          if ("model" in params.codex && typeof params.codex.model === "string") this.model = params.codex.model
+          if ("thinking" in params.codex && typeof params.codex.thinking === "string") this.thinking = params.codex.thinking
+        }
         return this.enqueue(params.recall === true ? await withFakeRecall(params.message) : params.message, false)
       case "session.checkpoint.changes":
         return { checkpoint: { n: 1, at: this.promptAt(params).at }, files: REWIND_FILES }
@@ -2549,7 +2553,7 @@ export function createFakeHost(scenario: PreviewScenario = {}): Host {
     appStarters: async () => ({
       default: "nifra",
       starters: [
-        { id: "nifra", label: "Nifra", description: "A full-stack TypeScript app: typed API routes and a React frontend, with Nifra's checks and agent tools set up.", maker: "the authors of Runrail", recommended: true, creator: "create-nifra@5.11.0" },
+        { id: "nifra", label: "Nifra", description: "A full-stack TypeScript app: typed API routes and a React frontend, with Nifra's checks and agent tools set up.", maker: "the authors of Runrail", recommended: true, creator: "create-nifra@5.19.0" },
         { id: "vite", label: "Vite + React", description: "A React and TypeScript app on Vite.", maker: "the Vite team", recommended: false, creator: "create-vite@9.2.1" },
         { id: "next", label: "Next.js", description: "A Next.js app with the App Router, TypeScript, Tailwind CSS, and ESLint.", maker: "Vercel", recommended: false, creator: "create-next-app@16.3.8" },
         { id: "empty", label: "Empty", description: "An empty folder with a git repository.", maker: "Runrail", recommended: false },
@@ -2811,6 +2815,23 @@ export function createFakeHost(scenario: PreviewScenario = {}): Host {
         return { text: JSON.stringify({ state: "picked", pick: { role: "button", name: "Sign up", tag: "button", selector: "main > form.signup > button.primary", text: "Sign up", url: "http://localhost:5173/" } }) }
       }
       if (script.action === "network") return { text: "1 of the last 3 requests failed or returned an error status.\nGET 200 http://localhost:5173/ (navigation, 42 ms)\nGET 200 http://localhost:5173/assets/app.js (script, 18 ms)\nPOST 500 http://localhost:5173/api/sessions (fetch, 64 ms)" }
+      if (script.action === "verifyReport") {
+        return {
+          text: JSON.stringify({
+            ok: false,
+            url: "http://localhost:5173/",
+            title: "Preview app",
+            readyState: "complete",
+            hasBodyText: true,
+            consoleErrorCount: 0,
+            consoleWarnCount: 0,
+            consoleErrors: [],
+            networkTotal: 3,
+            networkErrorCount: 1,
+            networkErrors: ["POST 500 http://localhost:5173/api/sessions"],
+          }),
+        }
+      }
       return { text: `Done (${script.action}).` }
     },
     previewEval: async () => {
@@ -2819,6 +2840,27 @@ export function createFakeHost(scenario: PreviewScenario = {}): Host {
     },
     previewScreenshot: async () => {
       throw new HostError("PREVIEW_UNSUPPORTED", "screenshots need the desktop app", 501)
+    },
+    fcgStatus: async () => ({ available: false, installHint: "brew install TechDev009/tap/fcg" }),
+    fcgFind: async () => {
+      throw new HostError("FCG_UNAVAILABLE", "fcg code navigation needs the desktop app", 501)
+    },
+    fcgOutline: async () => {
+      throw new HostError("FCG_UNAVAILABLE", "fcg symbol outline needs the desktop app", 501)
+    },
+    fcgImpact: async () => {
+      throw new HostError("FCG_UNAVAILABLE", "fcg impact analysis needs the desktop app", 501)
+    },
+    fcgSlice: async () => {
+      throw new HostError("FCG_UNAVAILABLE", "fcg slicing needs the desktop app", 501)
+    },
+    fcgAffected: async () => ({
+      affected_tests: ["test/fcg-security.test.ts", "test/bufferHygiene.test.ts"],
+    }),
+    contextPathIgnored: async () => false,
+    testingReadConfig: async () => ({ exists: false }),
+    testingRun: async () => {
+      throw new HostError("TESTING_UNSUPPORTED", "Testing Mode requires the desktop app", 501)
     },
     openUrl: async (url) => {
       if (!/^https:\/\//i.test(url)) throw new HostError("LINK_REFUSED", "Only https links open in your browser.")

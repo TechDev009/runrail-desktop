@@ -40,3 +40,11 @@ describe("a plan Claude Code asks to carry out", () => {
     expect(proposedPlan({ presentation: { kind: "plan", title: "Update plan", plan: [{ text: "a", status: "pending" }] } })).toBeUndefined()
   })
 })
+
+test("an approval shows the end of a long write and exposes hidden direction controls", () => {
+  const gate: ToolItem = { kind: "tool", key: "file", callId: "file", name: "write", status: "running", at: 1, presentation: { kind: "write", title: "Write", content: "line\n".repeat(2010) + "last\u202eline" } }
+  const approval: ApprovalItem = { kind: "approval", key: "a", approvalId: "a", action: "file_change", capability: "filesystem.write", status: "pending", at: 1 }
+  const html = renderToStaticMarkup(<ApprovalCard item={approval} gate={gate} threadId="t" primary={false} />)
+  expect(html).toContain("last\\u{202E}line")
+  expect(html).toContain("Medium risk")
+})

@@ -1261,7 +1261,7 @@ export type WorkflowTrigger = z.infer<typeof TriggerSchema>
 
 const StepBase = { id: z.string().max(64), title: z.string().max(80) }
 const WorkflowStepSchema = z.union([
-  z.looseObject({ ...StepBase, kind: z.literal("agent"), prompt: z.string().max(16_000), runsOn: SetupRoleSchema }),
+  z.looseObject({ ...StepBase, kind: z.literal("agent"), prompt: z.string().max(16_000), runsOn: SetupRoleSchema, readOnly: z.boolean().optional().catch(undefined) }),
   z.looseObject({ ...StepBase, kind: z.literal("setup"), setupId: z.string().max(64), task: z.string().max(16_000) }),
   z.looseObject({ ...StepBase, kind: z.literal("check"), command: z.string().max(4_000), repeat: z.number().int().min(1).max(10), timeoutMinutes: z.number().int().min(1).max(120), retry: z.looseObject({ step: z.string().max(64), times: z.number().int().min(1).max(5) }).optional() }),
   z.looseObject({ ...StepBase, kind: z.literal("decision"), question: z.string().max(300), stopWhen: z.enum(["yes", "no"]) }),
@@ -1286,6 +1286,8 @@ const WorkflowRunRecordSchema = z.looseObject({
 })
 export type WorkflowRunRecord = z.infer<typeof WorkflowRunRecordSchema>
 
+const SkippedPullRequestSchema = z.looseObject({ number: z.number().int().positive(), reason: z.enum(["draft", "too-large", "rate-limited"]), at: z.number() })
+
 /** One workflow from `workflow.list`, with the store's fields beside it. */
 export const WorkflowSchema = z.looseObject({
   id: z.string().max(64),
@@ -1301,6 +1303,17 @@ export const WorkflowSchema = z.looseObject({
   createdAt: z.number(),
   updatedAt: z.number(),
   enabledAt: z.number().optional(),
+  /** The pull requests a PR trigger left alone, and why; one that does not read is left out. */
+  watch: z
+    .looseObject({
+      skipped: z
+        .array(z.unknown())
+        .max(10)
+        .catch([])
+        .transform((items) => parseList(SkippedPullRequestSchema, items, 10)),
+    })
+    .optional()
+    .catch(undefined),
   /** The runs that still read; one that does not is left out, not the workflow. */
   runs: z
     .array(z.unknown())

@@ -132,7 +132,7 @@ export function AgentsView({ runId }: { readonly runId?: string | undefined }) {
           />
         ) : (
           <div className="agents-empty">
-            <EmptyState icon={<Bot size={20} />} title="Plan, execute, review" actions={<Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => setSelected({ kind: "new" })}>New setup</Button>}>
+            <EmptyState icon={<Bot size={20} />} title="Plan, execute, review" actions={<Button size="sm" variant="primary" icon={<Plus size={14} />} onClick={() => setSelected({ kind: "new" })}>New setup</Button>}>
               A setup has one tool plan the task, another carry out each step with a check after it, and a third review the result. You approve the plan before anything changes.
             </EmptyState>
           </div>
@@ -161,11 +161,11 @@ function rolesLine(setup: SetupInfo, catalog: ReturnType<typeof useCatalog>, dev
 }
 
 function RunIcon({ run }: { readonly run: SetupRun }) {
-  if (run.state === "waiting" && run.waiting?.kind === "approve") return <CircleAlert size={13} className="tone-amber" aria-label="Waiting for you" />
-  if (active(run)) return <LoaderCircle size={13} className="spin" aria-label="Running" />
-  if (run.state === "succeeded") return <CircleCheck size={13} className="tone-green" aria-label="Done" />
-  if (run.state === "stopped") return <CircleStop size={13} className="muted" aria-label="Stopped" />
-  return <CircleX size={13} className="tone-red" aria-label="Failed" />
+  if (run.state === "waiting" && run.waiting?.kind === "approve") return <CircleAlert size={14} className="tone-amber" aria-label="Waiting for you" />
+  if (active(run)) return <LoaderCircle size={14} className="spin" aria-label="Running" />
+  if (run.state === "succeeded") return <CircleCheck size={14} className="tone-green" aria-label="Done" />
+  if (run.state === "stopped") return <CircleStop size={14} className="muted" aria-label="Stopped" />
+  return <CircleX size={14} className="tone-red" aria-label="Failed" />
 }
 
 /** A role's mark: its icon on its own tint, the same in the editor, a run's roles, and its steps. */
@@ -305,7 +305,7 @@ function SetupEditor({
             <label className="agents-launch-field">
               <span className="agents-launch-label">Project</span>
               <span className={cx("agents-launch-picker", runProjects.length < 2 && "is-fixed")}>
-                <FolderGit2 size={13} aria-hidden />
+                <FolderGit2 size={14} aria-hidden />
                 <Select plain className="agents-launch-select" label="Project to run in" value={runProject?.id} disabled={runProjects.length < 2} onChange={setRunProjectId}>
                   {runProjects.map((project) => (
                     <option key={project.id} value={project.id}>
@@ -333,17 +333,17 @@ function SetupEditor({
           <div className="agents-launch-foot">
             {savedUnbound.length > 0 ? (
               <span className="agents-launch-where is-warn">
-                <CircleAlert size={13} aria-hidden /> {pickModelHint(savedUnbound)} below, then save.
+                <CircleAlert size={14} aria-hidden /> {pickModelHint(savedUnbound)} below, then save.
               </span>
             ) : (
               <span className="agents-launch-where">{separate ? "Changes stay on a new branch in a folder of their own until you merge them." : `Changes land in ${runProject?.name ?? "the project"}'s own folder, on the branch it has checked out.`}</span>
             )}
             {untrusted !== undefined ? (
-              <Button variant="primary" icon={<CircleAlert size={13} />} onClick={askTrust}>
+              <Button variant="primary" icon={<CircleAlert size={14} />} onClick={askTrust}>
                 Trust this setup to run it
               </Button>
             ) : (
-              <Button variant="primary" icon={<Play size={13} />} kbd="mod+enter" loading={starting} disabled={task.trim().length === 0 || runProject === undefined || savedUnbound.length > 0} onClick={() => void run()}>
+              <Button variant="primary" icon={<Play size={14} />} kbd="mod+enter" loading={starting} disabled={task.trim().length === 0 || runProject === undefined || savedUnbound.length > 0} onClick={() => void run()}>
                 Start in {runProject?.name ?? "this project"}
               </Button>
             )}
@@ -435,15 +435,14 @@ function SetupEditor({
       </section>
       {error !== undefined && (
         <p className="form-warning" role="alert">
-          <CircleAlert size={13} /> {error}
+          <CircleAlert size={14} /> {error}
         </p>
       )}
       {!readOnly && (
         <div className="agents-row agents-editor-foot">
           {existing !== undefined && (
             <Button
-              variant="ghost"
-              icon={<Trash2 size={13} />}
+              icon={<Trash2 size={14} />}
               onClick={() =>
                 confirmAction({
                   title: `Delete ${existing.name}?`,
@@ -460,7 +459,7 @@ function SetupEditor({
           <span className="agents-spacer" />
           {unbound.length > 0 && (
             <span className="agents-launch-where is-warn">
-              <CircleAlert size={13} aria-hidden /> {pickModelHint(unbound)}
+              <CircleAlert size={14} aria-hidden /> {pickModelHint(unbound)}
             </span>
           )}
           <Button variant={existing === undefined ? "primary" : "secondary"} loading={busy} disabled={draft.name.trim().length === 0 || unbound.length > 0} onClick={() => void save()}>
@@ -578,7 +577,7 @@ function RunDetail({ runId, projectId, now }: { readonly runId: string; readonly
           </span>
           <span className="agents-spacer" />
           {active(run) && (
-            <Button size="sm" variant="secondary" icon={<CircleStop size={13} />} onClick={() => void stopSetupRun(run.runId)}>
+            <Button size="sm" variant="secondary" icon={<CircleStop size={14} />} onClick={() => void stopSetupRun(run.runId)}>
               Stop run
             </Button>
           )}
@@ -589,7 +588,7 @@ function RunDetail({ runId, projectId, now }: { readonly runId: string; readonly
       </header>
       {run.error !== undefined && (
         <p className="form-warning" role="alert">
-          <CircleAlert size={13} /> {run.error.message}
+          <CircleAlert size={14} /> {run.error.message}
         </p>
       )}
       {roles.length > 0 && (
@@ -682,10 +681,10 @@ function stateLabel(run: SetupRun): string {
 }
 
 function StepIcon({ status }: { readonly status: SetupRun["steps"][number]["status"] }): ReactNode {
-  if (status === "running") return <LoaderCircle size={13} className="spin" aria-label="Running" />
-  if (status === "done") return <Check size={13} aria-label="Done" />
-  if (status === "failed") return <X size={13} aria-label="Failed" />
-  return <CircleDashed size={13} aria-label="Skipped" />
+  if (status === "running") return <LoaderCircle size={14} className="spin" aria-label="Running" />
+  if (status === "done") return <Check size={14} aria-label="Done" />
+  if (status === "failed") return <X size={14} aria-label="Failed" />
+  return <CircleDashed size={14} aria-label="Skipped" />
 }
 
 /** The plan as the planner wrote it, editable: rename, reorder, remove, or send back with a note. */
@@ -727,13 +726,13 @@ function Approval({ runId, stepId, plan }: { readonly runId: string; readonly st
               {step.detail !== undefined && <p className="muted">{step.detail}</p>}
             </div>
             <IconButton label="Move up" size="sm" disabled={index === 0} onClick={() => move(index, -1)}>
-              <ArrowUp size={13} />
+              <ArrowUp size={14} />
             </IconButton>
             <IconButton label="Move down" size="sm" disabled={index === steps.length - 1} onClick={() => move(index, 1)}>
-              <ArrowDown size={13} />
+              <ArrowDown size={14} />
             </IconButton>
             <IconButton label="Remove step" size="sm" disabled={steps.length === 1} onClick={() => setSteps((current) => current.filter((_, at) => at !== index))}>
-              <X size={13} />
+              <X size={14} />
             </IconButton>
           </li>
         ))}
@@ -743,11 +742,11 @@ function Approval({ runId, stepId, plan }: { readonly runId: string; readonly st
         <textarea className="textarea" rows={2} value={note} placeholder="What to change in the plan" onChange={(event) => setNote(event.target.value)} />
       </label>
       <div className="agents-row">
-        <Button variant="ghost" loading={busy === "back"} disabled={busy !== undefined} onClick={() => void answer(false)}>
+        <Button loading={busy === "back"} disabled={busy !== undefined} onClick={() => void answer(false)}>
           {note.trim().length === 0 ? "Decline" : "Send back"}
         </Button>
         <span className="agents-spacer" />
-        <Button variant="primary" icon={<Check size={13} />} loading={busy === "approve"} disabled={busy !== undefined || steps.every((step) => step.title.trim().length === 0)} onClick={() => void answer(true)}>
+        <Button variant="primary" icon={<Check size={14} />} loading={busy === "approve"} disabled={busy !== undefined || steps.every((step) => step.title.trim().length === 0)} onClick={() => void answer(true)}>
           Approve
         </Button>
       </div>

@@ -3,7 +3,7 @@ import { isBusy, type TimelineItem } from "../thread/reducer"
 import { systemCapability, systemRpc } from "./connections"
 import { deleteThread } from "./engines"
 import { messageSeq, readHistory } from "./rewind"
-import { createThread, openThread, runtimeOf, set, threadById, toast } from "./store"
+import { createThread, draftFromPrompt, openThread, runtimeOf, set, threadById, toast } from "./store"
 
 /**
  * Fork from any message. From a message: a new thread holds the conversation
@@ -59,7 +59,7 @@ export async function forkAt(threadId: string, key: string): Promise<void> {
       await deleteThread(fork.id).catch(() => undefined)
       throw error
     })
-    if (item.kind === "user") set((state) => ({ drafts: { ...state.drafts, [fork.id]: item.text } }))
+    if (item.kind === "user") set((state) => draftFromPrompt(state, fork.id, item.text))
     openThread(fork.id)
   } catch (error) {
     toast("error", `Could not fork: ${toHostError(error).message}`)

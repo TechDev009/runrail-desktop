@@ -31,7 +31,7 @@ export function QuestPrompt({ projectId }: { readonly projectId: string }) {
       width={540}
       footer={
         <>
-          <Button variant="ghost" onClick={() => answer(false)}>
+          <Button onClick={() => answer(false)}>
             Ignore
           </Button>
           <Button variant="primary" data-autofocus="" onClick={() => answer(true)}>

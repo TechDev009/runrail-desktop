@@ -28,12 +28,12 @@
   animation: fade-in var(--t) var(--ease);
 }
 
-/* Narrow: the threads list floats over the conversation, beside the rail. */
+/* Narrow: the sidebar floats over the conversation. */
 .app.is-narrow .sidebar {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: var(--rail-w);
+  left: 0;
   z-index: 31;
   box-shadow: var(--shadow-3);
   max-width: 86vw;
@@ -52,51 +52,56 @@
 
 /* ---------- Sidebar ---------- */
 
-/*
- * Translucent window (macOS). The window is transparent and macOS draws its sidebar material
- * behind it (tauri.conf.json). The frame lets it through: the sidebar, the rail, the Settings
- * rail and a margin round the content, which sits on it as a solid panel so text never lies over
- * the moving desktop. Off in a narrow window, where the sidebar floats over the conversation.
- */
-:root[data-glass="on"] body,
+/* Only a native material can safely expose the desktop behind the webview. */
+:root[data-material="desktop"] body {
+  background: transparent;
+}
+
 :root[data-glass="on"] .app {
+  --window-ink: color-mix(in srgb, var(--surface) 92%, var(--accent));
+  --window-line: color-mix(in srgb, var(--text) 13%, transparent);
+  background: var(--bg);
+}
+
+:root[data-material="desktop"] .app {
   background: transparent;
 }
 
-/* One tint over the whole frame, so the sidebar and the margin round the content read as one glass. */
-:root[data-glass="on"] .app:not(.is-narrow) {
-  background: var(--glass-tint);
+/* A flower palette is its own colour: the accent must not tint it, nor the material grey it. */
+:root[data-glass="on"][data-palette]:not([data-palette="default"]) .app {
+  --window-ink: var(--surface);
 }
 
-:root[data-glass="on"] .app:not(.is-narrow) .sidebar,
-:root[data-glass="on"] .app:not(.is-narrow) .rail,
-:root[data-glass="on"] .app:not(.is-narrow) .settings-rail {
+/* Adjacent panes share one tint. Navigation lets the native material through; the panes you read in barely do. */
+:root[data-glass="on"] .app:not(.is-narrow) :is(.sidebar, .settings-rail) {
+  background: color-mix(in srgb, var(--window-ink) 72%, transparent);
+  border-right-color: var(--window-line);
+}
+
+:root[data-glass="on"] .app > .main,
+:root[data-glass="on"] .app.is-settings .settings-main {
+  background: color-mix(in srgb, var(--window-ink) 96%, transparent);
+}
+
+/* Not .settings-main: it is its own scroller. */
+:root[data-glass="on"] .app > .main {
+  overflow: hidden;
+}
+
+:root[data-glass="on"] .app > .main .thread-view {
   background: transparent;
-  border-right-color: transparent;
 }
 
-:root[data-glass="on"] .app:not(.is-narrow) > .main,
-:root[data-glass="on"] .app:not(.is-narrow):not(.is-medium) > .inspector,
-:root[data-glass="on"] .app.is-settings:not(.is-narrow) .settings-main {
-  margin: var(--sp-8) var(--sp-8) var(--sp-8) 0;
-  border-radius: var(--radius-lg);
-  box-shadow: var(--panel-shadow);
+:root[data-glass="on"] .app > .inspector {
+  background: color-mix(in srgb, var(--window-ink) 94%, transparent);
+  border-left-color: var(--window-line);
   overflow: hidden;
 }
 
-/* Beside the conversation the side panel is a second panel of its own, not a column of the first. */
-:root[data-glass="on"] .app:not(.is-narrow):not(.is-medium) > .inspector {
-  height: auto;
-  border-left: 0;
-}
-
-:root[data-glass="on"] .app.is-medium:not(.is-narrow) > .inspector {
-  top: var(--sp-8);
-  right: var(--sp-8);
-  bottom: var(--sp-8);
-  border-left: 0;
-  border-radius: var(--radius-lg);
-  overflow: hidden;
+:root[data-glass="on"] .app:is(.is-medium, .is-narrow) > .inspector {
+  background: var(--float-bg);
+  -webkit-backdrop-filter: var(--float-blur);
+  backdrop-filter: var(--float-blur);
 }
 
 /* Row actions cannot fade into a material they cannot see, so the row's text fades out instead. */
@@ -125,8 +130,7 @@
   align-items: center;
   justify-content: flex-end;
   height: var(--header-h);
-  /* The traffic lights overhang the rail by this much. */
-  padding: 0 var(--sp-8) 0 max(var(--sp-8), calc(var(--traffic-lights) - var(--rail-w) + var(--sp-8)));
+  padding: 0 var(--sp-8) 0 max(var(--sp-8), var(--traffic-lights));
   flex: none;
 }
 
@@ -148,8 +152,8 @@
   padding: 0 var(--sp-4) 0 var(--sp-8);
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
-  background: var(--surface-hover);
-  color: var(--text-3);
+  background: transparent;
+  color: var(--text-2);
   cursor: text;
   transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
 }
@@ -320,136 +324,174 @@
   color: var(--blue);
 }
 
-/* The window's left edge: icons only, each naming itself in a pill on hover and on keyboard focus. */
-.rail {
-  position: relative;
-  /* Above the conversation so a pill can overhang it, below the narrow scrim (30). */
-  z-index: 25;
+/* Rows pinned above the threads. */
+.sidebar-nav {
   display: flex;
   flex-direction: column;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-8) var(--sp-6);
+  flex: none;
+}
+
+.sidebar-nav-row,
+.sidebar-account-menu {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  height: var(--control-h);
+  padding: 0 var(--sp-8);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: var(--fs-ui);
+  text-align: left;
+}
+
+.sidebar-nav-row > svg {
+  flex: none;
+  color: var(--text-2);
+}
+
+.sidebar-nav-row:hover:not(:disabled),
+.sidebar-account-menu:hover {
+  background: var(--surface-hover);
+}
+
+.sidebar-nav-row.is-active,
+.sidebar-account-menu.is-active {
+  background: var(--surface-active);
+}
+
+.sidebar-nav-row.is-active > svg {
+  color: var(--link);
+}
+
+.sidebar-nav-row:disabled {
+  color: var(--text-4);
+}
+
+.sidebar-nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-nav-keys {
+  opacity: 0;
+}
+
+.sidebar-nav-row:is(:hover, :focus-visible) .sidebar-nav-keys {
+  opacity: 1;
+}
+
+.sidebar-nav-badge {
+  min-width: 18px;
+  padding: 0 var(--sp-6);
+  border-radius: var(--radius-full);
+  background: var(--amber);
+  color: var(--on-status);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.sidebar-account {
+  display: flex;
   align-items: center;
   gap: var(--sp-4);
-  width: var(--rail-w);
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.sidebar-account-menu {
   flex: none;
-  height: 100%;
-  padding-bottom: var(--sp-10);
-  background: var(--bg);
-  border-right: 1px solid var(--border-subtle);
+  height: auto;
+  padding: var(--sp-4);
 }
 
-.rail-top {
-  width: 100%;
-  height: var(--header-h);
-  flex: none;
-}
-
-.rail-spacer {
-  flex: 1;
-}
-
-.rail-divider {
-  width: 20px;
-  height: 1px;
-  margin: var(--sp-4) 0;
-  flex: none;
-  background: var(--border-subtle);
-}
-
-.rail-item {
-  position: relative;
+.usage-item {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  flex: none;
-  border-radius: var(--radius);
-  color: var(--text-3);
-  transition:
-    background var(--t-fast) var(--ease),
-    color var(--t-fast) var(--ease);
+  min-width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
 }
 
-.rail-item:hover:not(:disabled) {
+.usage-all {
+  color: var(--text-2);
+}
+
+.usage-all:hover,
+.usage-all.is-open {
+  background: var(--surface-hover);
+}
+
+.usage-all.is-high {
+  color: var(--amber);
+}
+
+.usage-all.is-full {
+  color: var(--red);
+}
+
+.sidebar-account > :last-child {
+  margin-left: auto;
+}
+
+/* Pages that share a sidebar row. */
+.section-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  height: var(--header-h);
+  padding: 0 var(--sp-12);
+  flex: none;
+}
+
+.section-tab {
+  height: var(--control-h-sm);
+  padding: 0 var(--sp-10);
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  font-size: var(--fs-ui);
+  font-weight: 500;
+}
+
+.section-tab:hover {
   background: var(--surface-hover);
   color: var(--text);
 }
 
-.rail-item.is-active {
+.section-tab.is-active {
   background: var(--surface-active);
   color: var(--text);
 }
 
-.rail-item:disabled {
-  color: var(--text-4);
-}
-
-.rail-badge {
+/* A hidden sidebar leaves the window's corner to these buttons; headers there start after them. */
+.sidebar-reveal {
   position: absolute;
-  top: 2px;
-  right: 1px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 var(--sp-4);
-  border-radius: var(--radius-full);
-  background: var(--amber);
-  box-shadow: 0 0 0 2px var(--bg);
-  color: var(--on-status);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  line-height: 16px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-.rail-tip {
-  position: absolute;
-  top: 50%;
-  left: calc(100% + var(--sp-8));
-  display: inline-flex;
+  top: 0;
+  left: max(var(--sp-8), var(--traffic-lights));
+  z-index: 25;
+  display: flex;
   align-items: center;
-  gap: var(--sp-8);
-  height: 26px;
-  padding: 0 var(--sp-10);
-  border-radius: var(--radius-full);
-  border: 1px solid var(--border-strong);
-  background: var(--surface-2);
-  box-shadow: var(--shadow-2);
-  color: var(--text);
-  font-size: var(--fs-ui);
-  font-weight: 500;
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-  transform: translate(-4px, -50%);
-  transition:
-    opacity var(--t-fast) var(--ease),
-    transform var(--t-fast) var(--ease);
+  gap: var(--sp-2);
+  height: var(--header-h);
 }
 
-.rail-item:hover .rail-tip,
-.rail-item:focus-visible .rail-tip {
-  opacity: 1;
-  transform: translate(0, -50%);
+.app.no-sidebar .main {
+  --lead: calc(max(var(--sp-8), var(--traffic-lights)) + 68px);
 }
 
-.rail-item.is-open .rail-tip {
-  opacity: 0;
+.app.no-sidebar .main.has-tabs > :not(.section-tabs) {
+  --lead: 0px;
 }
 
-.rail-tip-note {
-  color: var(--text-3);
-}
-
-.rail-account:hover .account-mark,
-.rail-account.is-open .account-mark {
-  background: var(--surface-active);
-}
-
-/* The main view sits beside the rail: clear the traffic lights that overhang it. */
-.app.has-rail .thread-header,
-.app.has-rail .view-header {
-  padding-left: max(var(--sp-12), calc(var(--traffic-lights) - var(--rail-w) + var(--sp-12)));
+.app.no-sidebar :is(.section-tabs, .thread-header, .view-header, .reviews-list-top, .agents-list-top) {
+  padding-left: max(var(--sp-12), var(--lead));
 }
 
 /* Waiting on you: approvals, failures, quiet and finished threads across projects, worked from the keyboard. */
@@ -715,15 +757,6 @@
   font-weight: 600;
 }
 
-.inbox-action {
-  color: var(--text-3);
-  font-size: var(--fs-sm);
-}
-
-.inbox-action:hover {
-  color: var(--text);
-}
-
 .inbox-list {
   display: flex;
   flex-direction: column;
@@ -826,7 +859,7 @@
   transform: translateY(-50%);
   display: flex;
   align-items: center;
-  gap: 1px;
+  gap: var(--sp-2);
   padding-left: var(--sp-12);
   opacity: 0;
   pointer-events: none;
@@ -911,7 +944,7 @@
 .thread-list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--sp-2);
   padding: 1px 0 var(--sp-6);
 }
 
@@ -930,7 +963,9 @@
 
 .thread-row.is-active {
   --row-bg: color-mix(in srgb, var(--bg), var(--text) 7.5%);
-  background: var(--surface-active);
+  background: color-mix(in srgb, var(--raised) 74%, transparent);
+  box-shadow: var(--card-edge), 0 1px 3px var(--border);
+  font-weight: 500;
 }
 
 .thread-row.is-shown {
@@ -1632,7 +1667,7 @@
 .settings-nav-group {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--sp-2);
   padding-bottom: var(--sp-8);
   margin-bottom: var(--sp-6);
   border-bottom: 1px solid var(--border-subtle);
@@ -1661,7 +1696,7 @@
 .settings-list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--sp-2);
   margin-top: var(--sp-4);
 }
 
@@ -3280,6 +3315,14 @@
   min-width: 0;
 }
 
+.remote-machines .settings-head-row {
+  align-items: center;
+}
+
+.remote-machines h3 {
+  margin: 0;
+}
+
 .remote-machines {
   display: flex;
   flex-direction: column;
@@ -4251,4 +4294,124 @@
   align-items: baseline;
   gap: var(--sp-6);
   color: var(--amber);
+}
+
+/* Scoped approval rules editor in Settings -> Permissions */
+.scoped-rules {
+  margin-bottom: var(--sp-12);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-14);
+  margin-top: var(--sp-16);
+  padding: var(--sp-16);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(var(--pane-tint), transparent), var(--surface-2);
+  box-shadow: var(--card-edge);
+}
+
+.scoped-rules-head > :first-child {
+  flex: 1 1 300px;
+}
+
+.scoped-rules-head h3 {
+  font-size: var(--fs-msg);
+  font-weight: 600;
+  color: var(--text);
+  margin: var(--sp-2) 0 var(--sp-6);
+}
+
+.scoped-rules-head .segment {
+  display: block;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scoped-rules-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-10);
+  flex-wrap: wrap;
+}
+
+.scoped-rules-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  gap: var(--sp-6);
+}
+
+.preset-rule-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6);
+  padding: var(--sp-4) var(--sp-8);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  transition: border-color var(--t-fast), opacity var(--t-fast);
+}
+
+.preset-rule-chip:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.preset-rule-chip.is-added {
+  color: var(--text-3);
+  background: transparent;
+  cursor: default;
+}
+
+.scoped-rules-form {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  flex-wrap: wrap;
+}
+
+.scoped-rules-form .select,
+.scoped-rules-input {
+  height: var(--btn-h);
+  padding: 0 var(--sp-8);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+
+.scoped-rules-input {
+  flex: 1;
+  min-width: 180px;
+}
+
+.scoped-rules-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.scoped-rule-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  padding: var(--sp-6) var(--sp-8);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-2);
+}
+
+.scoped-rule-code {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

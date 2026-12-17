@@ -16,7 +16,9 @@ import { BACKEND_LABELS, glassAvailable, paletteChange, MAX_INSTRUCTIONS, MAX_VO
 import { ACCESS_LABELS, ACCESS_ORDER, accessOf, type Access } from "../../app/access"
 import { selectionProblem, TOOL_BACKENDS, toolState, type ToolState } from "../../app/picker"
 import { setStartDefault } from "../../app/connectionSettings"
-import { get, runtimeOf, set, setPrefs, startSelection, toast, useApp, type SettingsSection } from "../../app/store"
+import { COMMON_RULE_TOOLS, isValidPermissionRule, MAX_PERMISSION_RULES, PRESET_GUARDRAILS, ruleKey } from "../../app/approvalRules"
+import { get, runtimeOf, set, setGlobalPermissionRules, setPrefs, setProjectPermissionRules, startSelection, toast, useApp, type SettingsSection } from "../../app/store"
+import type { PermissionPolicy, PermissionRule } from "../../host/types"
 import { OTHER_TOOL_LABELS, useImportRevision, withImported } from "../../app/otherTools"
 import { checkForUpdates, installUpdate, useUpdates } from "../../app/updates"
 import { BACKENDS, getHost, toHostError, type BackendId, type EditorId, type EngineInfo, type FoundInstructions, type GithubRelayStatus, type LoginItemStatus, type ModelProgress, type ProjectInstructions, type Thinking, type VoiceDevice, type VoiceModel, type WakeServiceStatus } from "../../host"
@@ -30,7 +32,7 @@ import { learnLevel } from "../../app/lessons"
 import { gameOn } from "../../app/play"
 import { useWords } from "../../app/platformWords"
 import { setOfficeMode } from "../../app/office"
-import { dictationAvailable, hostListens, readAloudAvailable, speak, systemVoices, useVoice, voiceEngine, type SystemVoice } from "../../app/voice"
+import { dictationAvailable, hostListens, readAloudAvailable, speak, startTalking, systemVoices, useVoice, voiceEngine, type SystemVoice } from "../../app/voice"
 import { ConnectionsPage } from "../connections/ConnectionsPage"
 import { ComputerSettings } from "./ComputerSettings"
 import { DIFF_LAYOUTS } from "../diff/DiffView"
@@ -141,7 +143,7 @@ export function SettingsPage() {
           <ArrowLeft size={14} /> Back to app
         </button>
         <label className="settings-search">
-          <Search size={13} />
+          <Search size={14} />
           <input
             ref={search}
             type="search"
@@ -273,7 +275,7 @@ function LearnRows() {
       </Row>
       {seen > 0 && (
         <Row id="lessons-seen" label="Lessons seen" hint={`Each lesson shows once at each level. ${plural(seen, "lesson")} seen so far.`}>
-          <Button size="sm" variant="ghost" onClick={resetLessons}>
+          <Button size="sm" onClick={resetLessons}>
             Show them again
           </Button>
         </Row>
@@ -328,11 +330,15 @@ function General() {
           ]}
         />
       </Row>
-      {glassAvailable(platform) && (
-        <Row id="glass" label="Translucent window" hint="Shows the desktop through the sidebar and round the content, and frosts menus and dialogs. Solid while the app's theme differs from the system's, or a flower palette is on.">
-          <Toggle label="Translucent window" checked={prefs.sidebarGlass} onChange={(sidebarGlass) => setPrefs({ sidebarGlass })} />
-        </Row>
-      )}
+      <Row
+        id="glass"
+        label="Translucent window"
+        hint={glassAvailable(platform)
+          ? "Frost panels and menus. The desktop shows through the window when the default palette matches your system appearance."
+          : "Use translucent panels and frosted menus and dialogs. System accessibility settings take priority."}
+      >
+        <Toggle label="Translucent window" checked={prefs.sidebarGlass} onChange={(sidebarGlass) => setPrefs({ sidebarGlass })} />
+      </Row>
       <Row id="density" label="Density" hint="Compact fits more of the timeline and sidebar on screen.">
         <Segmented
           label="Density"
@@ -436,7 +442,7 @@ function General() {
         <Row id="sound-volume" label="Volume" hint="Play a tone to hear it at this level.">
           <div className="tone-previews">
             {TONE_PREVIEWS.map(([tone, label]) => (
-              <Button key={tone} size="sm" variant="ghost" onClick={() => playTone(tone, prefs.volume)}>
+              <Button key={tone} size="sm" onClick={() => playTone(tone, prefs.volume)}>
                 {label}
               </Button>
             ))}
@@ -481,7 +487,7 @@ function General() {
         />
       </Row>
       <Row id="run-setup" label="Setup" hint="Walks through your coding tools, plan limits, how much agents do on their own, and what to bring over from other tools. Nothing changes until you pick it.">
-        <Button size="sm" variant="ghost" onClick={() => {
+        <Button size="sm" onClick={() => {
             set({ settings: false })
             setPrefs({ onboarded: false })
           }}>
@@ -605,7 +611,7 @@ function SystemNotificationsRow() {
   }
   return (
     <Row id="system-notifications" label={words.notifications} hint={hint}>
-      <Button size="sm" variant="ghost" disabled={status?.available !== true} onClick={() => void test()}>
+      <Button size="sm" disabled={status?.available !== true} onClick={() => void test()}>
         Send a test
       </Button>
       <Segmented
@@ -691,8 +697,8 @@ function AgentSection() {
       <Row id="continue-after-limit" label="Continue after a usage limit" hint="When a coding tool's plan or a provider stops a turn at its usage limit, the thread waits for the reset and goes on by itself, as if you had chosen that on the limit's card.">
         <Toggle label="Continue after a usage limit" checked={prefs.continueAfterLimit} onChange={(continueAfterLimit) => setPrefs({ continueAfterLimit })} />
       </Row>
-      <Row id="paste-threshold" label="Fold long pastes" hint="A longer paste shows as one line in the composer and is still sent in full.">
-        <Select value={prefs.pasteThreshold} onChange={(next) => setPrefs({ pasteThreshold: Number(next) as PasteThreshold })} label="Fold long pastes">
+      <Row id="paste-threshold" label="Attach long pastes" hint="Long pastes appear as .txt files you can preview or remove. Their full text goes with your message.">
+        <Select value={prefs.pasteThreshold} onChange={(next) => setPrefs({ pasteThreshold: Number(next) as PasteThreshold })} label="Attach long pastes">
           {PASTE_THRESHOLDS.map((value) => (
             <option key={value} value={value}>
               {value === 0 ? "Never" : `Over ${value.toLocaleString("en-US")} characters`}
@@ -784,7 +790,7 @@ function ClaudeSdkRow() {
       {status.ready ? (
         <span className="setting-value">{status.source === "downloaded" ? `Installed, ${status.version}` : "Installed"}</span>
       ) : status.source === "installable" ? (
-        <Button size="sm" icon={<Download size={13} />} loading={installing} onClick={() => void installClaudeSdkEverywhere()}>
+        <Button size="sm" icon={<Download size={14} />} loading={installing} onClick={() => void installClaudeSdkEverywhere()}>
           {error === undefined ? "Install" : "Try again"}
         </Button>
       ) : (
@@ -947,16 +953,16 @@ function WhisperModels({ selected, onSelect }: { readonly selected: string | und
                       <span className="progress-fill" style={{ width: `${String(Math.round((share ?? 0) * 100))}%` }} />
                     </span>
                     <span className="model-size">{update?.state === "verifying" ? "Checking…" : `${String(Math.round((share ?? 0) * 100))}%`}</span>
-                    <Button size="sm" variant="ghost" onClick={() => run(getHost().voiceModelCancel(model.id))}>
+                    <Button size="sm" onClick={() => run(getHost().voiceModelCancel(model.id))}>
                       Cancel
                     </Button>
                   </span>
                 ) : model.installed ? (
-                  <Button size="sm" variant="ghost" onClick={() => run(getHost().voiceModelRemove(model.id).then(setModels))}>
+                  <Button size="sm" onClick={() => run(getHost().voiceModelRemove(model.id).then(setModels))}>
                     Remove
                   </Button>
                 ) : (
-                  <Button size="sm" variant="ghost" onClick={() => run(getHost().voiceModelDownload(model.id).then(() => setModels((list) => list?.map((item) => (item.id === model.id ? { ...item, downloading: true } : item)))))}>
+                  <Button size="sm" onClick={() => run(getHost().voiceModelDownload(model.id).then(() => setModels((list) => list?.map((item) => (item.id === model.id ? { ...item, downloading: true } : item)))))}>
                     Download
                   </Button>
                 )}
@@ -982,6 +988,7 @@ function VoiceSection() {
   const matching = voices.filter((item) => item.lang.toLowerCase().startsWith(base)).sort((left, right) => left.name.localeCompare(right.name))
   const canDictate = dictationAvailable()
   const canRead = readAloudAvailable()
+  const activeThread = useApp((state) => state.layout.activeThreadId)
   const native = hostListens()
   return (
     <div className="settings-page">
@@ -1076,7 +1083,7 @@ function VoiceSection() {
         </Select>
       </Row>
       <Row id="voice-rate" label="Reading speed">
-        <Button size="sm" variant="ghost" disabled={!canRead} onClick={() => speak("This is how answers will sound when they are read aloud.", "voice-sample")}>
+        <Button size="sm" disabled={!canRead} onClick={() => speak("This is how answers will sound when they are read aloud.", "voice-sample")}>
           {speaking ? "Playing…" : "Play a sample"}
         </Button>
         <Select value={voice.rate} onChange={(next) => setVoice({ rate: Number(next) })} label="Reading speed" disabled={!canRead}>
@@ -1090,14 +1097,16 @@ function VoiceSection() {
       <h3>Talk mode</h3>
       <Row
         id="voice-talk"
-        label="Talk mode"
+        label="Talk in a thread"
         hint={
           <>
             In a thread, <AudioLines size={12} className="inline-icon" /> beside the microphone goes back and forth by voice: speak, it sends when you pause, reads the answer, and listens again. Escape or the button ends it, and so does leaving the thread. Approvals still wait for you.
           </>
         }
       >
-        <span className="setting-value">{canDictate && canRead ? "In the composer" : "Not available here"}</span>
+        <Button size="sm" disabled={!(canDictate && canRead) || activeThread === undefined} title={!(canDictate && canRead) ? "Needs dictation on and a voice to read answers" : activeThread === undefined ? "Open a thread first" : undefined} onClick={() => activeThread !== undefined && (set({ settings: false }), startTalking(activeThread))}>
+          Try it in this thread
+        </Button>
       </Row>
     </div>
   )
@@ -1197,7 +1206,7 @@ function TextEditor({ id, label, hint, value, max, placeholder, saving = false, 
               })),
             ]}
             trigger={({ toggle, ref, open }) => (
-              <Button ref={ref} size="sm" variant="ghost" icon={<Download size={12} />} className={cx(open && "is-active")} onClick={toggle}>
+              <Button ref={ref} size="sm" icon={<Download size={12} />} className={cx(open && "is-active")} onClick={toggle}>
                 Import from…
               </Button>
             )}
@@ -1205,7 +1214,7 @@ function TextEditor({ id, label, hint, value, max, placeholder, saving = false, 
         )}
         {extra}
         <span className="instructions-spacer" />
-        <Button size="sm" variant="ghost" disabled={!changed || saving} onClick={() => setDraft(value)}>
+        <Button size="sm" disabled={!changed || saving} onClick={() => setDraft(value)}>
           Discard
         </Button>
         <Button size="sm" variant="primary" disabled={!changed} loading={saving} kbd="mod+s" onClick={() => onSave(draft)}>
@@ -1318,7 +1327,7 @@ function ProjectInstructionsEditor({ project, sources }: { readonly project: { r
       sources={sources}
       extra={
         file.exists ? (
-          <Button size="sm" variant="ghost" icon={<FolderOpen size={12} />} onClick={() => void reveal(project.path, "AGENTS.md")}>
+          <Button size="sm" icon={<FolderOpen size={12} />} onClick={() => void reveal(project.path, "AGENTS.md")}>
             {words.showIn}
           </Button>
         ) : undefined
@@ -1366,10 +1375,10 @@ function SkillsSection() {
         </div>
         {project !== undefined && (
           <div className="settings-head-actions">
-            <Button icon={<Download size={13} />} onClick={() => openDialog({ kind: "other-tools", section: "skills", projectId: project.id })} data-setting="skill-from-tools" title="Skills set up in Claude Code, Codex, opencode, and Pi">
+            <Button icon={<Download size={14} />} onClick={() => openDialog({ kind: "other-tools", section: "skills", projectId: project.id })} data-setting="skill-from-tools" title="Skills set up in Claude Code, Codex, opencode, and Pi">
               From other tools…
             </Button>
-            <Button icon={<FolderOpen size={13} />} loading={importing} onClick={importFolder} data-setting="skill-import" title="Copy a folder with a SKILL.md into this project's .agents/skills">
+            <Button icon={<FolderOpen size={14} />} loading={importing} onClick={importFolder} data-setting="skill-import" title="Copy a folder with a SKILL.md into this project's .agents/skills">
               Import a folder…
             </Button>
           </div>
@@ -1456,7 +1465,7 @@ function GithubEventRelaySettings() {
         {error !== undefined && <p className="setting-hint is-error" role="alert">{error}</p>}
       </div>
       {status?.state === "paired" ? (
-        <Button size="sm" variant="ghost" disabled={busy} loading={busy} onClick={() => void unpair()}>Disconnect</Button>
+        <Button size="sm" disabled={busy} loading={busy} onClick={() => void unpair()}>Disconnect</Button>
       ) : (
         <Button size="sm" variant="secondary" disabled={busy || status?.state === "not-configured"} loading={busy} onClick={() => void pair()}>
           Connect GitHub App
@@ -1481,7 +1490,7 @@ function Projects() {
         <div>
           <Head title="Projects" lead="Folders Runrail works in, and the git host each is on. Removing one takes it and its threads out of the sidebar; nothing on disk is deleted." />
         </div>
-        <Button size="sm" icon={<Plus size={13} />} onClick={() => void pickProject()}>
+        <Button size="sm" icon={<Plus size={14} />} onClick={() => void pickProject()}>
           Add project
         </Button>
       </div>
@@ -1495,42 +1504,46 @@ function Projects() {
       {projects.length === 0 ? (
         <p className="setting-hint">No projects yet.</p>
       ) : (
-        <ul className="settings-list">
+        <ul className="settings-list project-cards">
           {projects.map((project) => {
             const count = threads.filter((thread) => thread.projectId === project.id && thread.archived !== true).length
             return (
-              <li key={project.id} className="settings-list-row project-row" data-setting={`project-${project.id}`}>
-                <FolderOpen size={14} className="muted" />
-                <span className="settings-list-text">
-                  <span className="settings-list-title">{project.name}</span>
-                  <span className="settings-list-hint" title={project.remote === undefined ? project.path : `${project.remote.host}:${project.path}`}>
-                    {project.remote === undefined ? compactPath(project.path) : `${project.remote.host}:${project.path}`} · {count === 0 ? "no threads yet" : plural(count, "thread")}
+              <li key={project.id} className="project-card" data-setting={`project-${project.id}`}>
+                <div className="project-card-head">
+                  <FolderOpen size={14} className="muted" />
+                  <span className="settings-list-text">
+                    <span className="settings-list-title">{project.name}</span>
+                    <span className="settings-list-hint" title={project.remote === undefined ? project.path : `${project.remote.host}:${project.path}`}>
+                      {project.remote === undefined ? compactPath(project.path) : `${project.remote.host}:${project.path}`} · {count === 0 ? "no threads yet" : plural(count, "thread")}
+                    </span>
                   </span>
+                  {project.remote === undefined && (
+                    <IconButton label={words.reveal} size="sm" onClick={() => void reveal(project.path)}>
+                      <FolderOpen size={14} />
+                    </IconButton>
+                  )}
+                  <IconButton
+                    label={`Remove ${project.name}`}
+                    size="sm"
+                    onClick={() =>
+                      confirmAction({
+                        title: `Remove ${project.name}?`,
+                        body: "The project and its threads leave the sidebar. Files on disk and engine history are not deleted.",
+                        confirm: "Remove",
+                        danger: true,
+                        onConfirm: () => void closeProject(project.id),
+                      })
+                    }
+                  >
+                    <Trash size={14} />
+                  </IconButton>
+                </div>
+                <div className="project-card-details">
                   <ProjectGitLine project={project} records={hosts.records} onChanged={hosts.reload} />
                   {/* Related folders and browser sign-ins are this Mac's; a remote project has neither. */}
                   {project.remote === undefined && <ProjectFolders project={project} />}
                   {project.remote === undefined && <ProjectSignIns project={project} />}
-                </span>
-                {project.remote === undefined && (
-                  <IconButton label={words.reveal} size="sm" onClick={() => void reveal(project.path)}>
-                    <FolderOpen size={13} />
-                  </IconButton>
-                )}
-                <IconButton
-                  label={`Remove ${project.name}`}
-                  size="sm"
-                  onClick={() =>
-                    confirmAction({
-                      title: `Remove ${project.name}?`,
-                      body: "The project and its threads leave the sidebar. Files on disk and engine history are not deleted.",
-                      confirm: "Remove",
-                      danger: true,
-                      onConfirm: () => void closeProject(project.id),
-                    })
-                  }
-                >
-                  <Trash size={13} />
-                </IconButton>
+                </div>
               </li>
             )
           })}
@@ -1556,11 +1569,11 @@ function ImportSection() {
       <p className="setting-hint">Claude Code, Codex, Cursor, Gemini CLI, opencode, and Pi keep their own. Pick what to bring over; tokens and other secret values are never copied.</p>
       <div className="settings-head-actions is-wrapping">
         {(["skills", "servers", "agents"] as const).map((section) => (
-          <Button key={section} size="sm" icon={<Download size={13} />} disabled={project === undefined} title={project === undefined ? "Open a project first" : undefined} onClick={() => project !== undefined && openDialog({ kind: "other-tools", section, projectId: project.id })}>
+          <Button key={section} size="sm" icon={<Download size={14} />} disabled={project === undefined} title={project === undefined ? "Open a project first" : undefined} onClick={() => project !== undefined && openDialog({ kind: "other-tools", section, projectId: project.id })}>
             {section === "skills" ? "Skills…" : section === "servers" ? "MCP servers…" : "Subagents…"}
           </Button>
         ))}
-        <Button size="sm" variant="ghost" icon={<FileText size={13} />} onClick={() => set({ settings: "instructions" })}>
+        <Button size="sm" icon={<FileText size={14} />} onClick={() => set({ settings: "instructions" })}>
           Instructions
         </Button>
       </div>
@@ -1607,7 +1620,7 @@ function Updates() {
           {update.notes !== undefined && <pre className="update-notes">{update.notes}</pre>}
           {status.phase === "failed" && (
             <div className="update-error">
-              <CircleAlert size={13} aria-hidden /> {status.message}
+              <CircleAlert size={14} aria-hidden /> {status.message}
             </div>
           )}
           <div className="update-actions">
@@ -1747,6 +1760,144 @@ const PERMISSION_TEXT: Record<Access, string> = {
   full: "Everything runs without asking. Use only for workspaces you can throw away.",
 }
 
+function ScopedRulesEditor() {
+  const prefs = usePrefs()
+  const project = useSettingsProject()
+  const projectRules = useApp((state) => (project === undefined ? undefined : state.projects.find((item) => item.id === project.id)?.permissionRules))
+  const [scope, setScope] = useState<"global" | "project">(() => (project !== undefined ? "project" : "global"))
+  const effectiveScope = scope === "project" && project !== undefined ? "project" : "global"
+  const rules: readonly PermissionRule[] = effectiveScope === "project" ? (projectRules ?? []) : (prefs.permissionRules ?? [])
+  const [policy, setPolicy] = useState<PermissionPolicy>("ask")
+  const [tool, setTool] = useState("run_command")
+  const [match, setMatch] = useState("")
+  const [error, setError] = useState<string | undefined>()
+
+  const save = (next: readonly PermissionRule[]): void => {
+    if (effectiveScope === "project" && project !== undefined) {
+      setProjectPermissionRules(project.id, next)
+      restartEngines(project.id)
+    } else {
+      setGlobalPermissionRules(next)
+      restartEngines()
+    }
+  }
+
+  const addRule = (candidate: PermissionRule): void => {
+    if (!isValidPermissionRule(candidate)) {
+      setError("Enter a valid tool name (letters, numbers, _, ., :, or -) and a non-empty pattern without control characters.")
+      return
+    }
+    const key = ruleKey(candidate)
+    const filtered = rules.filter((item) => ruleKey(item) !== key)
+    if (filtered.length >= MAX_PERMISSION_RULES) {
+      setError(`You can save up to ${String(MAX_PERMISSION_RULES)} rules per scope.`)
+      return
+    }
+    setError(undefined)
+    save([...filtered, candidate])
+    setMatch("")
+  }
+
+  const removeRule = (target: PermissionRule): void => {
+    const key = ruleKey(target)
+    save(rules.filter((item) => ruleKey(item) !== key))
+  }
+
+  const existingKeys = new Set(rules.map(ruleKey))
+
+  return (
+    <section className="scoped-rules" data-setting="scoped-approval-rules">
+      <div className="scoped-rules-head">
+        <div>
+          <h3>Scoped approval rules</h3>
+          <p className="setting-hint">Use * for any text and ? for one character. Deny takes priority. Rules apply when the native engine restarts after running work finishes.</p>
+        </div>
+        {project !== undefined && (
+          <div className="segmented" role="tablist" aria-label="Rule scope">
+            <button type="button" role="tab" aria-selected={effectiveScope === "project"} className={cx("segment", effectiveScope === "project" && "is-active")} onClick={() => setScope("project")}>
+              {project.name}
+            </button>
+            <button type="button" role="tab" aria-selected={effectiveScope === "global"} className={cx("segment", effectiveScope === "global" && "is-active")} onClick={() => setScope("global")}>
+              Global
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="scoped-rules-presets" aria-label="Quick-add guardrails">
+        {PRESET_GUARDRAILS.map((preset) => {
+          const added = existingKeys.has(ruleKey(preset.rule))
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              className={cx("preset-rule-chip", added && "is-added")}
+              disabled={added}
+              title={preset.description}
+              onClick={() => addRule(preset.rule)}
+            >
+              <span className={cx("rule-badge", `is-${preset.rule.policy}`)}>{preset.rule.policy}</span>
+              <span>{preset.label}</span>
+            </button>
+          )
+        })}
+      </div>
+      <form
+        className="scoped-rules-form"
+        onSubmit={(event) => {
+          event.preventDefault()
+          addRule({ tool: tool.trim(), match: match.trim(), policy })
+        }}
+      >
+        <Select label="Rule policy" value={policy} onChange={(next) => setPolicy(next as PermissionPolicy)}>
+          <option value="ask">Always ask</option>
+          <option value="deny">Deny</option>
+          <option value="allow">Allow</option>
+        </Select>
+        <Select label="Tool" value={tool} onChange={setTool}>
+          {COMMON_RULE_TOOLS.map((item) => (
+            <option key={item} value={item}>
+              {item}
+            </option>
+          ))}
+        </Select>
+        <input
+          type="text"
+          className="scoped-rules-input"
+          aria-label="Pattern"
+          placeholder="Pattern, e.g. git push* or .github/workflows/*"
+          value={match}
+          maxLength={256}
+          onChange={(event) => {
+            setMatch(event.target.value)
+            if (error !== undefined) setError(undefined)
+          }}
+        />
+        <Button type="submit" size="sm" variant="secondary" disabled={match.trim().length === 0}>
+          Add rule
+        </Button>
+      </form>
+      {error !== undefined && <p className="setting-error">{error}</p>}
+      {rules.length === 0 ? (
+        <p className="setting-hint">No {effectiveScope === "project" ? "project" : "global"} rules yet. Pick a guardrail above or add a custom pattern.</p>
+      ) : (
+        <div className="scoped-rules-list" role="list">
+          {rules.map((rule) => (
+            <div key={ruleKey(rule)} className="scoped-rule-row" role="listitem">
+              <span className={cx("rule-badge", `is-${rule.policy}`)}>{rule.policy}</span>
+              <code className="scoped-rule-code">
+                {rule.tool}: {rule.match}
+              </code>
+              <IconButton label={`Remove ${rule.tool} ${rule.match}`} size="sm" onClick={() => removeRule(rule)}>
+                <X size={12} />
+              </IconButton>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
 function Permissions() {
   const prefs = usePrefs()
   return (
@@ -1770,6 +1921,7 @@ function Permissions() {
           )
         })}
       </div>
+      <ScopedRulesEditor />
       <div className="callout">
         <ShieldCheck size={14} />
         <span>Approvals gate what the agent may do, but the agent still runs as your user. Local processes are not a sandbox for untrusted code; use a worktree or a container for risky work.</span>
@@ -1987,7 +2139,7 @@ function Developer() {
       <h3>
         Engines
         <IconButton label="Refresh engines" size="sm" onClick={() => setNonce((value) => value + 1)} disabled={engines.loading}>
-          {engines.loading ? <Spinner size={11} /> : <RotateCcw size={11} />}
+          {engines.loading ? <Spinner size={12} /> : <RotateCcw size={12} />}
         </IconButton>
       </h3>
       {engines.error !== undefined ? (
@@ -2020,7 +2172,7 @@ function Developer() {
       <h3>
         Counters
         <IconButton label="Reset counters" size="sm" onClick={resetDiagnostics}>
-          <RotateCcw size={11} />
+          <RotateCcw size={12} />
         </IconButton>
       </h3>
       {counters.length === 0 ? (

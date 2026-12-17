@@ -484,6 +484,10 @@ describe("what a pick changes", () => {
 
   test("the same model through the same connection changes nothing", () => {
     expect(classifyPick(onOpus, { ...onOpus })).toBe("same")
+    const codex = { backend: "codex", model: "gpt-5", connectionId: "personal" } as const
+    expect(classifyPick(codex, { ...codex, connectionId: "work" })).toBe("model")
+    expect(classifyPick(codex, { ...codex, connectionId: "work", model: "mini" })).toBe("model")
+    expect(classifyPick(codex, { backend: "codex" })).toBe("model")
     expect(classifyPick({ backend: "codex" }, { backend: "codex" })).toBe("same")
     expect(classifyPick({ backend: "codex", model: "codex-large" }, { backend: "codex", model: "codex-large" })).toBe("same")
     expect(classifyPick({ backend: "pi" }, { backend: "pi" })).toBe("same")
