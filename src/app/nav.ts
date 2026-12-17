@@ -4,7 +4,7 @@ import type { View } from "./store"
  * Where the sidebar's pinned rows and the account menu lead. Threads are the sidebar's own list;
  * related pages share one row and switch with tabs on the page.
  */
-export type NavPlace = "threads" | "inbox" | "automations" | "customize" | "account"
+export type NavPlace = "threads" | "office" | "inbox" | "automations" | "customize" | "account"
 
 export interface Destination {
   readonly view: View
@@ -13,9 +13,10 @@ export interface Destination {
 }
 
 /** The places that have a pinned sidebar row. */
-export type PinnedPlace = Exclude<NavPlace, "threads" | "account">
+export type PinnedPlace = Exclude<NavPlace, "threads" | "office" | "account">
 
 const sections: Readonly<Record<Exclude<NavPlace, "threads">, readonly Destination[]>> = {
+  office: [{ view: { kind: "office" }, label: "Office", keys: "mod+8" }],
   inbox: [
     { view: { kind: "today" }, label: "Today", keys: "mod+shift+t" },
     { view: { kind: "reviews" }, label: "Reviews", keys: "mod+2" },
@@ -32,12 +33,11 @@ const sections: Readonly<Record<Exclude<NavPlace, "threads">, readonly Destinati
   account: [
     { view: { kind: "usage" }, label: "Usage", keys: "mod+0" },
     { view: { kind: "machines" }, label: "Machines", keys: "mod+shift+e" },
-    { view: { kind: "office" }, label: "Office", keys: "mod+8" },
   ],
 }
 
-export function navSections(place: Exclude<NavPlace, "threads">, office: boolean): readonly Destination[] {
-  return sections[place].filter(({ view }) => office || view.kind !== "office")
+export function navSections(place: Exclude<NavPlace, "threads">): readonly Destination[] {
+  return sections[place]
 }
 
 export function placeOf(view: View): NavPlace {
@@ -57,9 +57,10 @@ export function placeOf(view: View): NavPlace {
     case "integrations":
     case "memory":
       return "customize"
+    case "office":
+      return "office"
     case "usage":
     case "machines":
-    case "office":
       return "account"
   }
 }
@@ -67,7 +68,7 @@ export function placeOf(view: View): NavPlace {
 /** The tabs atop the page: the pages that share its sidebar row. */
 export function pageTabs(view: View): readonly Destination[] {
   const place = placeOf(view)
-  return place === "threads" || place === "account" ? [] : sections[place]
+  return place === "threads" || place === "office" || place === "account" ? [] : sections[place]
 }
 
 export interface NavInput {

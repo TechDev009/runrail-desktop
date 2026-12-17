@@ -3,7 +3,7 @@ import { confirmAction } from "../../app/actions"
 import { ACCENTS, PALETTES, newId, type Accent, type Palette, type Prefs, type ThemeProfile } from "../../app/persist"
 import { get, removeThemeProfile, saveThemeProfile, setActiveThemeProfile, toast } from "../../app/store"
 import { CURATED_THEME_FILES, DEFAULT_THEME_SEED, deriveThemeTokens, downloadThemeFile, normalizeSeedColor, profileFromThemeFile, readThemeFile, themeFileFor, type ThemeFile } from "../../app/themeProfiles"
-import { cx } from "../common"
+import { cx, Select } from "../common"
 
 /** Appearance controls for Settings: the theme and palette as small previews, the accent as color dots. */
 
@@ -210,7 +210,7 @@ export function ThemeProfiles({ profiles, activeId }: { readonly profiles: reado
           <div className="setting-hint">Create a named accent preset, keep it on this computer, and share it as a .rrtheme file.</div>
         </div>
         <div className="theme-profile-actions">
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => {
+          <button type="button" className="btn btn-sm btn-secondary" onClick={() => {
               if (profiles.length >= 50) {
                 setError("You can save up to 50 themes.")
                 return
@@ -218,7 +218,7 @@ export function ThemeProfiles({ profiles, activeId }: { readonly profiles: reado
               setError(undefined)
               setDraft(profileDraft())
             }}>New</button>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => input.current?.click()}>Import</button>
+          <button type="button" className="btn btn-sm btn-secondary" onClick={() => input.current?.click()}>Import</button>
           <input ref={input} type="file" accept=".rrtheme,application/json" className="theme-profile-file" onChange={importFile} aria-label="Import theme file" />
         </div>
       </div>
@@ -233,9 +233,9 @@ export function ThemeProfiles({ profiles, activeId }: { readonly profiles: reado
                 <span>{PALETTE_INFO[profile.palette].label} · {profile.seedColor}</span>
               </div>
               <div className="theme-profile-card-actions">
-                {activeId === profile.id ? <span className="theme-profile-active">Active</span> : <button type="button" className="btn btn-sm btn-ghost" onClick={() => setActiveThemeProfile(profile.id)}>Apply</button>}
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setDraft(profileDraft(profile))}>Edit</button>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => {
+                {activeId === profile.id ? <span className="theme-profile-active">Active</span> : <button type="button" className="btn btn-sm btn-secondary" onClick={() => setActiveThemeProfile(profile.id)}>Apply</button>}
+                <button type="button" className="btn btn-sm btn-secondary" onClick={() => setDraft(profileDraft(profile))}>Edit</button>
+                <button type="button" className="btn btn-sm btn-secondary" onClick={() => {
                     if (profiles.length >= 50) {
                       setError("You can save up to 50 themes.")
                       return
@@ -244,7 +244,7 @@ export function ThemeProfiles({ profiles, activeId }: { readonly profiles: reado
                     saveThemeProfile(duplicate, false)
                     toast("success", "Theme duplicated")
                   }}>Duplicate</button>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => downloadThemeFile(profile)}>Export</button>
+                <button type="button" className="btn btn-sm btn-secondary" onClick={() => downloadThemeFile(profile)}>Export</button>
                 <button type="button" className="btn btn-sm btn-danger" onClick={() => confirmAction({
                     title: `Delete ${profile.name}?`,
                     body: activeId === profile.id ? "The built-in palette and accent will be restored." : "This saved theme will be removed from this computer.",
@@ -280,7 +280,7 @@ export function ThemeProfiles({ profiles, activeId }: { readonly profiles: reado
                 setPendingImport(undefined)
                 toast("success", "Theme imported")
               }}>Save imported theme</button>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPendingImport(undefined)}>Cancel</button>
+            <button type="button" className="btn btn-sm btn-secondary" onClick={() => setPendingImport(undefined)}>Cancel</button>
           </div>
         </div>
       )}
@@ -297,7 +297,7 @@ export function ThemeProfiles({ profiles, activeId }: { readonly profiles: reado
                 <strong>{theme.name}</strong>
                 <span>{PALETTE_INFO[theme.basePalette].label} · {theme.seedColor}</span>
               </div>
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => {
+              <button type="button" className="btn btn-sm btn-secondary" onClick={() => {
                   if (get().themeProfiles.length >= 50) {
                     setError("You can save up to 50 themes.")
                     return
@@ -324,9 +324,9 @@ export function ThemeProfiles({ profiles, activeId }: { readonly profiles: reado
           </label>
           <label className="theme-profile-field">
             <span>Base palette</span>
-            <select className="select" value={draft.palette} onChange={(event) => update({ palette: event.target.value as Palette })}>
+            <Select className="grow" value={draft.palette} onChange={(next) => update({ palette: next as Palette })}>
               {PALETTES.map((palette) => <option key={palette} value={palette}>{PALETTE_INFO[palette].label}</option>)}
-            </select>
+            </Select>
           </label>
           <label className="theme-profile-field">
             <span>Seed color</span>
@@ -345,7 +345,7 @@ export function ThemeProfiles({ profiles, activeId }: { readonly profiles: reado
           {error !== undefined && <p id="theme-profile-error" className="setting-hint is-error" role="alert">{error}</p>}
           <div className="theme-profile-editor-actions">
             <button type="button" className="btn btn-sm btn-primary" onClick={save}>Save theme</button>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => {
+            <button type="button" className="btn btn-sm btn-secondary" onClick={() => {
                 setDraft(undefined)
                 setError(undefined)
               }}>Cancel</button>

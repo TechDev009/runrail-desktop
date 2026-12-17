@@ -244,7 +244,7 @@ function MemoryRow({ projectId, item, now }: { readonly projectId: string; reado
           </>
         ) : (
           <>
-            <Button size="sm" variant="ghost" onClick={() => setEditing(undefined)}>
+            <Button size="sm" onClick={() => setEditing(undefined)}>
               Cancel
             </Button>
             <Button size="sm" variant="primary" disabled={editing.trim().length === 0} onClick={() => void save()}>
@@ -289,7 +289,6 @@ function SourceDetail({ projectId, source, now, onRemoved }: { readonly projectI
           <span className="form-hint">Synced every hour while Runrail is open.</span>
           <span className="agents-spacer" />
           <Button
-            variant="ghost"
             icon={<Trash2 size={14} />}
             onClick={() =>
               confirmAction({

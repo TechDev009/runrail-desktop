@@ -55,7 +55,7 @@ export function ContinueOnDialog({ threadId }: { readonly threadId: string }) {
       width={500}
       footer={
         <>
-          <Button variant="ghost" onClick={closeDialog} data-autofocus="">
+          <Button onClick={closeDialog} data-autofocus="">
             Cancel
           </Button>
           <Button variant="primary" loading={busy} disabled={busy || loading || plan.ok !== true || chosen === undefined} onClick={() => void go()}>

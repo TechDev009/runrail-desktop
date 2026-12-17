@@ -168,7 +168,7 @@ export function ConnectionsPage() {
             <li className="conn-list-head">
               <span>On this computer, not turned on</span>
               {offered.length > 1 && (
-                <Button size="sm" variant="ghost" disabled={turning} onClick={() => turnOn(offered)}>
+                <Button size="sm" disabled={turning} onClick={() => turnOn(offered)}>
                   Turn on all
                 </Button>
               )}

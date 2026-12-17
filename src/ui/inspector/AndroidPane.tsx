@@ -61,7 +61,7 @@ export function AndroidPane() {
         <div className="pane-toolbar-spacer" />
         {serial !== undefined && <AppMenu serial={serial} />}
         {serial !== undefined && (
-          <Button size="sm" variant="ghost" icon={<Power size={12} />} loading={busy === device.avd} onClick={() => void shutdownEmulator(device)}>
+          <Button size="sm" icon={<Power size={12} />} loading={busy === device.avd} onClick={() => void shutdownEmulator(device)}>
             Shut down
           </Button>
         )}
@@ -133,7 +133,6 @@ function AppMenu({ serial }: { readonly serial: string }) {
           <Button
             ref={ref}
             size="sm"
-            variant="ghost"
             icon={<AppWindow size={12} />}
             className={cx(shown && "is-active")}
             onClick={() => {

@@ -23,7 +23,6 @@ export function TestingBar({ threadId, workspace }: { readonly threadId: string;
       <div className="testing-bar-row">
         <Button
           size="sm"
-          variant="ghost"
           disabled={status === "running"}
           onClick={() => void runTestingMode(threadId, workspace, "unit")}
         >

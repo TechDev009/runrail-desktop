@@ -1,6 +1,6 @@
 import { ArrowLeft, CircleCheck, CircleDashed, CircleX, TriangleAlert } from "lucide-react"
 import type { ReactNode } from "react"
-import { cx, Spinner } from "../common"
+import { Button, cx, Spinner } from "../common"
 import type { StatusTone } from "./text"
 
 /** Small pieces shared by the connection list, the connect dialog, and the sign-in sheet. */
@@ -59,9 +59,8 @@ export function Inline({ text }: { readonly text: string }) {
 
 export function BackButton({ onBack, disabled }: { readonly onBack: () => void; readonly disabled?: boolean }) {
   return (
-    <button type="button" className="conn-back" onClick={onBack} disabled={disabled}>
-      <ArrowLeft size={14} aria-hidden />
+    <Button size="sm" className="conn-back" onClick={onBack} disabled={disabled} icon={<ArrowLeft size={14} aria-hidden />}>
       All providers
-    </button>
+    </Button>
   )
 }

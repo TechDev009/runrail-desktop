@@ -71,7 +71,7 @@ export function ReviewDialog({ detail, refOf, onClose }: { readonly detail: Revi
         width={480}
         footer={
           <>
-            <Button variant="ghost" onClick={onClose}>
+            <Button onClick={onClose}>
               Cancel
             </Button>
             <Button
@@ -121,7 +121,7 @@ export function ReviewDialog({ detail, refOf, onClose }: { readonly detail: Revi
       width={520}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button onClick={onClose}>
             Cancel
           </Button>
           <Button variant="primary" loading={busy} disabled={problem !== undefined} onClick={() => void start()}>
@@ -227,7 +227,7 @@ function ReviewResult({
         <h2>Review by {tool}</h2>
         <span className="muted">{earlier > 0 ? `${String(earlier)} earlier` : ""}</span>
         <span className="reviews-bar-spacer" />
-        <Button size="sm" variant="ghost" icon={<MessagesSquare size={14} />} onClick={() => openThread(thread.id)}>
+        <Button size="sm" icon={<MessagesSquare size={14} />} onClick={() => openThread(thread.id)}>
           Open thread
         </Button>
       </header>
@@ -344,11 +344,11 @@ function FindingCard({
         )}
         <span className="reviews-bar-spacer" />
         {!dismissed && (
-          <Button size="sm" variant="ghost" icon={<Wrench size={14} />} onClick={onFix}>
+          <Button size="sm" icon={<Wrench size={14} />} onClick={onFix}>
             Fix in a new thread
           </Button>
         )}
-        <Button size="sm" variant="ghost" icon={dismissed ? undefined : <X size={14} />} onClick={() => onMark(dismissed ? undefined : "dismissed")}>
+        <Button size="sm" icon={dismissed ? undefined : <X size={14} />} onClick={() => onMark(dismissed ? undefined : "dismissed")}>
           {dismissed ? "Restore" : "Dismiss"}
         </Button>
       </div>
@@ -403,7 +403,7 @@ function PostDialog({ refOf, commit, findings, tool, onClose }: { readonly refOf
       width={620}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button onClick={onClose}>
             Cancel
           </Button>
           <Button variant="primary" icon={<Send size={14} />} loading={busy} disabled={post === undefined} onClick={() => void confirm()}>
@@ -503,7 +503,7 @@ export function MergeDialog({ detail, refOf, onClose }: { readonly detail: Revie
       width={520}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button onClick={onClose}>
             Cancel
           </Button>
           <Button variant="primary" icon={<GitMerge size={14} />} loading={busy} disabled={method === undefined || headCommit === undefined} onClick={() => void confirm()}>

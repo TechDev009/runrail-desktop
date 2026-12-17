@@ -79,17 +79,6 @@
   margin-bottom: var(--sp-16);
 }
 
-.custom-screen-project-picker select {
-  width: 100%;
-  height: var(--control-h);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  color: var(--text);
-  padding: 0 var(--sp-10);
-  font-size: var(--fs-sm);
-}
-
 .custom-screen-project-empty {
   color: var(--text-3);
   font-weight: 400;
@@ -109,8 +98,7 @@
   font: var(--fs-sm) / 1.55 var(--font-ui);
 }
 
-.custom-screen-prompt:focus-visible,
-.custom-screen-project-picker select:focus-visible {
+.custom-screen-prompt:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -196,8 +184,7 @@
   gap: var(--sp-6);
 }
 
-.custom-screen-name input,
-.custom-screen-icon select {
+.custom-screen-name input {
   height: var(--control-h-sm);
   min-width: 0;
   border: 1px solid var(--border);
@@ -212,7 +199,7 @@
   width: 150px;
 }
 
-.custom-screen-icon select {
+.custom-screen-icon .select {
   width: 104px;
 }
 

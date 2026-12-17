@@ -299,7 +299,7 @@ function FindCases({ projectId, existing, onSaved }: { readonly projectId: strin
             </ul>
             <div className="agents-row">
               {validating ? (
-                <Button variant="ghost" icon={<CircleStop size={14} />} onClick={() => (stopRef.current = true)}>
+                <Button icon={<CircleStop size={14} />} onClick={() => (stopRef.current = true)}>
                   Stop after this one
                 </Button>
               ) : (
@@ -502,7 +502,7 @@ function RunDetail({ runId, projectId, now }: { readonly runId: string; readonly
           {run.state === "running" ? `${String(done)} of ${String(run.jobs.length)} done` : run.state === "succeeded" ? "done" : run.state} · {duration((run.endedAt ?? now) - run.startedAt)}
         </p>
         {run.state === "running" && (
-          <Button size="sm" variant="ghost" icon={<CircleStop size={14} />} onClick={() => void stopEval(run.runId)}>
+          <Button size="sm" icon={<CircleStop size={14} />} onClick={() => void stopEval(run.runId)}>
             Stop eval
           </Button>
         )}

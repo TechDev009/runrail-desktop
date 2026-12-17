@@ -247,7 +247,6 @@ function InstallBar({ label, onInstall }: { readonly label: string; readonly onI
       <input className="input grow" autoFocus value={source} placeholder="Folder or .tar/.tgz archive path" aria-label={`${label} source`} onChange={(event) => setSource(event.target.value)} />
       <Button
         size="sm"
-        variant="ghost"
         icon={<FolderOpen size={14} />}
         onClick={() =>
           void getHost()
@@ -466,7 +465,7 @@ function Packages({ projectId, listing, query }: { readonly projectId: string; r
     <section className="ext-section">
       <div className="ext-toolbar">
         <p className="ext-lead">Packages bundle skills, prompts, agents, and plugins. Activation checks the lockfile and each package's digest.</p>
-        <Button size="sm" variant="ghost" icon={<ShieldCheck size={14} />} loading={verify.loading} disabled={listing.items.length === 0} onClick={() => void runVerify()}>
+        <Button size="sm" icon={<ShieldCheck size={14} />} loading={verify.loading} disabled={listing.items.length === 0} onClick={() => void runVerify()}>
           Verify all
         </Button>
         <InstallBar
@@ -514,7 +513,7 @@ function Packages({ projectId, listing, query }: { readonly projectId: string; r
                 </div>
                 <div className="ext-actions">
                   {working && <Spinner size={12} />}
-                  <Button size="sm" variant={item.active === true ? "ghost" : "secondary"} disabled={working || item.enabled !== true} onClick={() => void mutate(id, item.active === true ? "package.deactivate" : "package.activate", { id }, item.active === true ? `${id} deactivated` : `${id} activated`)}>
+                  <Button size="sm" variant={item.active === true ? "secondary" : "secondary"} disabled={working || item.enabled !== true} onClick={() => void mutate(id, item.active === true ? "package.deactivate" : "package.activate", { id }, item.active === true ? `${id} deactivated` : `${id} activated`)}>
                     {item.active === true ? "Deactivate" : "Activate"}
                   </Button>
                   <Toggle label={`${item.enabled === true ? "Disable" : "Enable"} ${id}`} checked={item.enabled === true} disabled={working} onChange={(enabled) =>

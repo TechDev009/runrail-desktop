@@ -203,7 +203,7 @@ function applyTheme(): void {
   root.dataset.material = glass && glassAvailable(platform) && dark === systemDark ? "desktop" : "app"
   root.dataset.palette = palette
   root.dataset.accent = profile === undefined ? prefs.accent : "custom"
-  const customProperties = ["--accent", "--accent-hover", "--accent-soft", "--accent-line", "--text-on-accent", "--link", "--link-line", "--focus", "--effort-fill", "--effort-stop-on", "--effort-ink"]
+  const customProperties = ["--accent", "--accent-hover", "--accent-soft", "--accent-line", "--text-on-accent", "--link", "--link-line", "--focus", "--effort-fill", "--effort-stop-on", "--effort-ink", "--btn-fill", "--btn-fill-hover"]
   for (const property of customProperties) root.style.removeProperty(property)
   if (profile !== undefined) {
     const tokens = deriveThemeTokens(profile.seedColor, dark)
@@ -218,6 +218,10 @@ function applyTheme(): void {
     root.style.setProperty("--effort-fill", tokens.effortFill)
     root.style.setProperty("--effort-stop-on", tokens.effortStopOn)
     root.style.setProperty("--effort-ink", tokens.effortInk)
+    // The light-theme shade carries white button text in either theme.
+    const solid = deriveThemeTokens(profile.seedColor, false)
+    root.style.setProperty("--btn-fill", solid.accent)
+    root.style.setProperty("--btn-fill-hover", solid.accentHover)
   }
   root.dataset.density = prefs.density
   root.dataset.textSize = prefs.textSize

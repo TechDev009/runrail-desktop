@@ -174,7 +174,7 @@ export function OtherToolsDialog({ section, projectId }: { readonly section: Oth
       footer={
         <>
           <span className="dialog-note">{chosen.length === 0 ? "Pick what to bring over." : `${String(chosen.length)} picked`}</span>
-          <Button variant="ghost" onClick={closeDialog} disabled={busy}>
+          <Button onClick={closeDialog} disabled={busy}>
             Cancel
           </Button>
           <Button variant="primary" disabled={chosen.length === 0} loading={busy} onClick={() => void run()}>

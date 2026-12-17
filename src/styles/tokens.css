@@ -315,6 +315,20 @@
   --radius-hair: 1px;
   --radius-xs: 4px;
   --radius-sm: 6px;
+  --radius-btn: 8px;
+  --btn-bg: color-mix(in srgb, var(--text) 8%, transparent);
+  --btn-bg-hover: color-mix(in srgb, var(--text) 13%, transparent);
+  --btn-border: color-mix(in srgb, var(--text) 13%, transparent);
+  --btn-border-hover: color-mix(in srgb, var(--text) 22%, transparent);
+  --btn-shine: inset 0 1px 0 color-mix(in srgb, var(--text) 7%, transparent);
+  /* Solid buttons: white text, so the fill is a deep shade of the accent. Mono takes blue. */
+  --btn-text: #ffffff;
+  --btn-fill: #0b63d1;
+  --btn-fill-hover: #0a56b8;
+  --btn-danger: #cf222e;
+  --btn-danger-hover: #a40e26;
+  --palette-btn: #0b63d1;
+  --palette-btn-hover: #0a56b8;
   --radius: 10px;
   --radius-lg: 14px;
   --radius-xl: 20px;
@@ -326,6 +340,8 @@
   --row-h: 31px;
   --control-h: 28px;
   --control-h-sm: 24px;
+  --btn-h: 32px;
+  --btn-h-sm: 28px;
   --header-h: 48px;
   /* A page's column (Extensions, Settings). */
   --page-w: 880px;
@@ -528,6 +544,8 @@
 
 /* Optional accents. Each keeps its label readable on its own color (WCAG AA). */
 :root[data-accent="blue"] {
+  --btn-fill: #0b63d1;
+  --btn-fill-hover: #0a56b8;
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -542,6 +560,8 @@
 }
 
 :root[data-accent="violet"] {
+  --btn-fill: #7446d4;
+  --btn-fill-hover: #6538c2;
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -556,6 +576,8 @@
 }
 
 :root[data-accent="orange"] {
+  --btn-fill: #b24a00;
+  --btn-fill-hover: #9a4000;
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -600,6 +622,8 @@
 }
 
 :root[data-accent="green"] {
+  --btn-fill: #1a7f37;
+  --btn-fill-hover: #166d2f;
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -624,6 +648,8 @@
 }
 
 :root[data-accent="teal"] {
+  --btn-fill: #0f766e;
+  --btn-fill-hover: #0c645d;
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -648,6 +674,8 @@
 }
 
 :root[data-accent="rose"] {
+  --btn-fill: #c0306a;
+  --btn-fill-hover: #a8285c;
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -672,6 +700,8 @@
 }
 
 :root[data-accent="amber"] {
+  --btn-fill: #8a5a00;
+  --btn-fill-hover: #774d00;
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -696,6 +726,8 @@
 }
 
 :root[data-accent="indigo"] {
+  --btn-fill: #4338ca;
+  --btn-fill-hover: #3a30b0;
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -720,6 +752,8 @@
 }
 
 :root[data-accent="cyan"] {
+  --btn-fill: #0e7490;
+  --btn-fill-hover: #0c637c;
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -745,6 +779,8 @@
 
 /* Theme: the palette's own accent, in either theme. */
 :root[data-accent="theme"] {
+  --btn-fill: var(--palette-btn);
+  --btn-fill-hover: var(--palette-btn-hover);
   --effort-fill: var(--accent);
   --effort-stop-on: rgba(255, 255, 255, 0.7);
   --effort-ink: var(--accent);
@@ -765,6 +801,8 @@
  */
 /* Sakura (light) and Yozakura (dark). */
 :root[data-palette="sakura"] {
+  --palette-btn: #b03866;
+  --palette-btn-hover: #982e57;
   --preview-dark-bg: var(--pv-sakura-dark-bg);
   --preview-light-bg: var(--pv-sakura-light-bg);
   --preview-dark-side: var(--pv-sakura-dark-side);
@@ -892,6 +930,8 @@
 
 /* Ume (light) and Yoru no ume (dark). */
 :root[data-palette="ume"] {
+  --palette-btn: #a6233f;
+  --palette-btn-hover: #8f1d36;
   --preview-dark-bg: var(--pv-ume-dark-bg);
   --preview-light-bg: var(--pv-ume-light-bg);
   --preview-dark-side: var(--pv-ume-dark-side);
@@ -1018,6 +1058,8 @@
 
 /* Fuji (light) and Fuji at night (dark). */
 :root[data-palette="fuji"] {
+  --palette-btn: #6a48c2;
+  --palette-btn-hover: #5a3cab;
   --preview-dark-bg: var(--pv-fuji-dark-bg);
   --preview-light-bg: var(--pv-fuji-light-bg);
   --preview-dark-side: var(--pv-fuji-dark-side);
@@ -1141,6 +1183,8 @@
 
 /* Ajisai (light) and Ajisai in rain (dark). */
 :root[data-palette="ajisai"] {
+  --palette-btn: #3f55c4;
+  --palette-btn-hover: #3448ad;
   --preview-dark-bg: var(--pv-ajisai-dark-bg);
   --preview-light-bg: var(--pv-ajisai-light-bg);
   --preview-dark-side: var(--pv-ajisai-dark-side);
@@ -1269,6 +1313,8 @@
 
 /* Tsubaki (light) and Tsubaki at dusk (dark). */
 :root[data-palette="tsubaki"] {
+  --palette-btn: #b01a30;
+  --palette-btn-hover: #981628;
   --preview-dark-bg: var(--pv-tsubaki-dark-bg);
   --preview-light-bg: var(--pv-tsubaki-light-bg);
   --preview-dark-side: var(--pv-tsubaki-dark-side);
@@ -1398,6 +1444,8 @@
 
 /* Matcha (light) and Matcha at night (dark). */
 :root[data-palette="matcha"] {
+  --palette-btn: #4a6f20;
+  --palette-btn-hover: #3e5e1a;
   --preview-dark-bg: var(--pv-matcha-dark-bg);
   --preview-light-bg: var(--pv-matcha-light-bg);
   --preview-dark-side: var(--pv-matcha-dark-side);
@@ -1529,6 +1577,8 @@
   --row-h: 25px;
   --control-h: 26px;
   --control-h-sm: 22px;
+  --btn-h: 30px;
+  --btn-h-sm: 26px;
   --header-h: 40px;
   --gap: 6px;
   --lh-msg: 1.55;

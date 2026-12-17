@@ -52,7 +52,7 @@ export function RememberCard({ threadId }: { readonly threadId: string }) {
                   <Button size="sm" variant="secondary" icon={<Check size={12} />} onClick={() => void keepSuggestion(threadId, index).catch((cause: unknown) => setError(toHostError(cause).message))}>
                     Keep
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setSuggestion(threadId, index, { state: "skipped" })}>
+                  <Button size="sm" onClick={() => setSuggestion(threadId, index, { state: "skipped" })}>
                     Skip
                   </Button>
                 </span>
@@ -64,9 +64,9 @@ export function RememberCard({ threadId }: { readonly threadId: string }) {
         </ul>
       )}
       {suggestions?.state === "ready" && suggestions.items.some((item) => item.state === "kept") && (
-        <button type="button" className="link-button remember-row" onClick={() => set({ view: { kind: "memory" } })}>
+        <Button size="sm" className="remember-row" onClick={() => set({ view: { kind: "memory" } })}>
           Open Memory
-        </button>
+        </Button>
       )}
       {error !== undefined && <p className="remember-row form-warning">{error}</p>}
     </section>

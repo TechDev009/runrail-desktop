@@ -204,12 +204,12 @@ export function PullRequestDetails({ threadId, pull, loading = false, card = fal
           </Button>
         )}
         {pull.url !== undefined && (
-          <Button size="sm" variant="ghost" icon={<Copy size={12} />} onClick={() => pull.url !== undefined && void navigator.clipboard.writeText(pull.url).then(() => toast("success", "Link copied"))}>
+          <Button size="sm" icon={<Copy size={12} />} onClick={() => pull.url !== undefined && void navigator.clipboard.writeText(pull.url).then(() => toast("success", "Link copied"))}>
             Copy link
           </Button>
         )}
         {!card && (
-          <Button size="sm" variant="ghost" icon={loading ? <Spinner size={12} /> : <RefreshCw size={12} />} onClick={() => void refreshPullRequests(threadId, "click")}>
+          <Button size="sm" icon={loading ? <Spinner size={12} /> : <RefreshCw size={12} />} onClick={() => void refreshPullRequests(threadId, "click")}>
             Refresh
           </Button>
         )}
@@ -324,7 +324,6 @@ function CiActions({ threadId, pull, onDialog }: { readonly threadId: string; re
       {merges && pull.draft !== true && !green && (
         <Button
           size="sm"
-          variant="ghost"
           icon={<GitMerge size={12} />}
           onClick={() => {
             // The confirmation opens over the window, so the popover makes way for it.
@@ -402,9 +401,9 @@ function ConnectGitHub({ threadId }: { readonly threadId: string }) {
             <p className="muted">Install the GitHub CLI (gh), sign in with gh auth login, then open this again.</p>
           )}
           {projectId !== undefined && (
-            <button type="button" className="link-button" onClick={() => openProjectSettings(projectId)}>
+            <Button size="sm" onClick={() => openProjectSettings(projectId)}>
               Project settings
-            </button>
+            </Button>
           )}
         </div>
       )}

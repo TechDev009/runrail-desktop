@@ -213,12 +213,12 @@ function ConnectorCard({ id, status }: { readonly id: ConnectorId; readonly stat
             </Button>
           )}
           {on && !viaGh && (
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setForm(true)}>
+            <Button size="sm" disabled={busy} onClick={() => setForm(true)}>
               {connected ? "Replace key" : "Add key"}
             </Button>
           )}
           {on && (
-            <Button size="sm" variant="ghost" disabled={busy} onClick={disconnect}>
+            <Button size="sm" disabled={busy} onClick={disconnect}>
               Disconnect
             </Button>
           )}
@@ -273,7 +273,7 @@ function KeyForm({
         <Button size="sm" variant="primary" type="submit" disabled={!ready || busy}>
           {busy ? "Connecting…" : "Connect"}
         </Button>
-        <Button size="sm" variant="ghost" onClick={onCancel}>
+        <Button size="sm" onClick={onCancel}>
           Cancel
         </Button>
       </div>

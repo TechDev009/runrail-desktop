@@ -317,7 +317,7 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
       {pickingHere && (
         <div className="browser-pick" role="status">
           <span>Click an element on the page to comment on it. Escape cancels.</span>
-          <Button size="sm" variant="ghost" onClick={() => void stopPicking()}>
+          <Button size="sm" onClick={() => void stopPicking()}>
             Cancel
           </Button>
         </div>

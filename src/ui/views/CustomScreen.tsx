@@ -4,7 +4,7 @@ import { DEFAULT_CUSTOM_SCREEN, MAX_CUSTOM_SCREEN_BYTES, type CustomScreenIcon }
 import { setCustomScreen, useApp } from "../../app/store"
 import { getHost } from "../../host"
 import { createCodeEditor } from "../inspector/codeEditor"
-import { Button } from "../common"
+import { Button, Select } from "../common"
 import { HarnessDesigner } from "./HarnessDesigner"
 import { pendingQuestionQueue } from "../../app/pendingQuestions"
 import "../../styles/custom-screen.css"
@@ -115,14 +115,14 @@ export function CustomScreenView() {
               </label>
               <label className="custom-screen-icon">
                 <span className="sr-only">Rail icon</span>
-                <select value={screen.icon} onChange={(event) => setCustomScreen({ icon: event.target.value as CustomScreenIcon })}>
+                <Select className="select-sm" value={screen.icon} onChange={(next) => setCustomScreen({ icon: next as CustomScreenIcon })}>
                   <option value="code">Code</option>
                   <option value="workflow">Workflow</option>
                   <option value="terminal">Terminal</option>
                   <option value="layout">Layout</option>
-                </select>
+                </Select>
               </label>
-              <Button size="sm" variant="ghost" icon={<RotateCcw size={14} />} onClick={reset}>Reset</Button>
+              <Button size="sm" icon={<RotateCcw size={14} />} onClick={reset}>Reset</Button>
               <Button size="sm" variant="primary" icon={<Play size={14} />} disabled={tooLarge} onClick={() => { setEditing(false); setError(undefined) }}>Run</Button>
             </>
           ) : (

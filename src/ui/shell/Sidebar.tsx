@@ -50,6 +50,7 @@ import { cx, IconButton, Menu, Resizer, StatusIcon, statusLabel, useTicker, type
 import { useStatuses } from "../hooks"
 import { shareOffered } from "../../app/workflows"
 import { openProjectSettings } from "./revealSetting"
+import { showList } from "../../app/office"
 import { SidebarAccount, SidebarNav } from "./SidebarNav"
 import { serviceLine } from "../../app/gitHosts"
 
@@ -548,7 +549,11 @@ const ThreadRow = memo(function ThreadRow({ thread, status, active, nested, proj
           }}
         />
       ) : (
-        <button type="button" className="thread-main" onClick={(event) => (event.metaKey || event.ctrlKey ? openToSide(thread.id) : selectThread(thread.id))} onDoubleClick={() => setRenaming(true)} title={project === undefined ? thread.title : `${thread.title}\n${project}`}>
+        <button type="button" className="thread-main" onClick={(event) => {
+          leaveOffice()
+          if (event.metaKey || event.ctrlKey) openToSide(thread.id)
+          else selectThread(thread.id)
+        }} onDoubleClick={() => setRenaming(true)} title={project === undefined ? thread.title : `${thread.title}\n${project}`}>
           <span className="thread-lead" aria-label={thread.unread === true ? "Unread" : undefined}>
             {thread.unread === true ? <span className="unread-dot" /> : thread.pinned === true ? <Pin size={12} className="muted" /> : null}
           </span>
@@ -602,6 +607,11 @@ function ServiceMark({ project }: { readonly project: Project }) {
 }
 
 /** Archiving ends a thread's terminals; when one runs a shell (a dev server, a watcher), it asks first. */
+/** From the floor, a thread in the list opens as a thread, and the app starts there next time. */
+function leaveOffice(): void {
+  if (get().view.kind === "office") showList()
+}
+
 function archiveOrRestore(thread: { readonly id: string; readonly title: string; readonly archived?: boolean }): void {
   if (thread.archived === true) return void archiveThread(thread.id, false)
   const shells = runningTerminalCount(thread.id)

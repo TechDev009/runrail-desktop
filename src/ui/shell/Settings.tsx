@@ -32,7 +32,7 @@ import { learnLevel } from "../../app/lessons"
 import { gameOn } from "../../app/play"
 import { useWords } from "../../app/platformWords"
 import { setOfficeMode } from "../../app/office"
-import { dictationAvailable, hostListens, readAloudAvailable, speak, systemVoices, useVoice, voiceEngine, type SystemVoice } from "../../app/voice"
+import { dictationAvailable, hostListens, readAloudAvailable, speak, startTalking, systemVoices, useVoice, voiceEngine, type SystemVoice } from "../../app/voice"
 import { ConnectionsPage } from "../connections/ConnectionsPage"
 import { ComputerSettings } from "./ComputerSettings"
 import { DIFF_LAYOUTS } from "../diff/DiffView"
@@ -275,7 +275,7 @@ function LearnRows() {
       </Row>
       {seen > 0 && (
         <Row id="lessons-seen" label="Lessons seen" hint={`Each lesson shows once at each level. ${plural(seen, "lesson")} seen so far.`}>
-          <Button size="sm" variant="ghost" onClick={resetLessons}>
+          <Button size="sm" onClick={resetLessons}>
             Show them again
           </Button>
         </Row>
@@ -442,7 +442,7 @@ function General() {
         <Row id="sound-volume" label="Volume" hint="Play a tone to hear it at this level.">
           <div className="tone-previews">
             {TONE_PREVIEWS.map(([tone, label]) => (
-              <Button key={tone} size="sm" variant="ghost" onClick={() => playTone(tone, prefs.volume)}>
+              <Button key={tone} size="sm" onClick={() => playTone(tone, prefs.volume)}>
                 {label}
               </Button>
             ))}
@@ -487,7 +487,7 @@ function General() {
         />
       </Row>
       <Row id="run-setup" label="Setup" hint="Walks through your coding tools, plan limits, how much agents do on their own, and what to bring over from other tools. Nothing changes until you pick it.">
-        <Button size="sm" variant="ghost" onClick={() => {
+        <Button size="sm" onClick={() => {
             set({ settings: false })
             setPrefs({ onboarded: false })
           }}>
@@ -611,7 +611,7 @@ function SystemNotificationsRow() {
   }
   return (
     <Row id="system-notifications" label={words.notifications} hint={hint}>
-      <Button size="sm" variant="ghost" disabled={status?.available !== true} onClick={() => void test()}>
+      <Button size="sm" disabled={status?.available !== true} onClick={() => void test()}>
         Send a test
       </Button>
       <Segmented
@@ -953,16 +953,16 @@ function WhisperModels({ selected, onSelect }: { readonly selected: string | und
                       <span className="progress-fill" style={{ width: `${String(Math.round((share ?? 0) * 100))}%` }} />
                     </span>
                     <span className="model-size">{update?.state === "verifying" ? "Checking…" : `${String(Math.round((share ?? 0) * 100))}%`}</span>
-                    <Button size="sm" variant="ghost" onClick={() => run(getHost().voiceModelCancel(model.id))}>
+                    <Button size="sm" onClick={() => run(getHost().voiceModelCancel(model.id))}>
                       Cancel
                     </Button>
                   </span>
                 ) : model.installed ? (
-                  <Button size="sm" variant="ghost" onClick={() => run(getHost().voiceModelRemove(model.id).then(setModels))}>
+                  <Button size="sm" onClick={() => run(getHost().voiceModelRemove(model.id).then(setModels))}>
                     Remove
                   </Button>
                 ) : (
-                  <Button size="sm" variant="ghost" onClick={() => run(getHost().voiceModelDownload(model.id).then(() => setModels((list) => list?.map((item) => (item.id === model.id ? { ...item, downloading: true } : item)))))}>
+                  <Button size="sm" onClick={() => run(getHost().voiceModelDownload(model.id).then(() => setModels((list) => list?.map((item) => (item.id === model.id ? { ...item, downloading: true } : item)))))}>
                     Download
                   </Button>
                 )}
@@ -988,6 +988,7 @@ function VoiceSection() {
   const matching = voices.filter((item) => item.lang.toLowerCase().startsWith(base)).sort((left, right) => left.name.localeCompare(right.name))
   const canDictate = dictationAvailable()
   const canRead = readAloudAvailable()
+  const activeThread = useApp((state) => state.layout.activeThreadId)
   const native = hostListens()
   return (
     <div className="settings-page">
@@ -1082,7 +1083,7 @@ function VoiceSection() {
         </Select>
       </Row>
       <Row id="voice-rate" label="Reading speed">
-        <Button size="sm" variant="ghost" disabled={!canRead} onClick={() => speak("This is how answers will sound when they are read aloud.", "voice-sample")}>
+        <Button size="sm" disabled={!canRead} onClick={() => speak("This is how answers will sound when they are read aloud.", "voice-sample")}>
           {speaking ? "Playing…" : "Play a sample"}
         </Button>
         <Select value={voice.rate} onChange={(next) => setVoice({ rate: Number(next) })} label="Reading speed" disabled={!canRead}>
@@ -1096,14 +1097,16 @@ function VoiceSection() {
       <h3>Talk mode</h3>
       <Row
         id="voice-talk"
-        label="Talk mode"
+        label="Talk in a thread"
         hint={
           <>
             In a thread, <AudioLines size={12} className="inline-icon" /> beside the microphone goes back and forth by voice: speak, it sends when you pause, reads the answer, and listens again. Escape or the button ends it, and so does leaving the thread. Approvals still wait for you.
           </>
         }
       >
-        <span className="setting-value">{canDictate && canRead ? "In the composer" : "Not available here"}</span>
+        <Button size="sm" disabled={!(canDictate && canRead) || activeThread === undefined} title={!(canDictate && canRead) ? "Needs dictation on and a voice to read answers" : activeThread === undefined ? "Open a thread first" : undefined} onClick={() => activeThread !== undefined && (set({ settings: false }), startTalking(activeThread))}>
+          Try it in this thread
+        </Button>
       </Row>
     </div>
   )
@@ -1203,7 +1206,7 @@ function TextEditor({ id, label, hint, value, max, placeholder, saving = false, 
               })),
             ]}
             trigger={({ toggle, ref, open }) => (
-              <Button ref={ref} size="sm" variant="ghost" icon={<Download size={12} />} className={cx(open && "is-active")} onClick={toggle}>
+              <Button ref={ref} size="sm" icon={<Download size={12} />} className={cx(open && "is-active")} onClick={toggle}>
                 Import from…
               </Button>
             )}
@@ -1211,7 +1214,7 @@ function TextEditor({ id, label, hint, value, max, placeholder, saving = false, 
         )}
         {extra}
         <span className="instructions-spacer" />
-        <Button size="sm" variant="ghost" disabled={!changed || saving} onClick={() => setDraft(value)}>
+        <Button size="sm" disabled={!changed || saving} onClick={() => setDraft(value)}>
           Discard
         </Button>
         <Button size="sm" variant="primary" disabled={!changed} loading={saving} kbd="mod+s" onClick={() => onSave(draft)}>
@@ -1324,7 +1327,7 @@ function ProjectInstructionsEditor({ project, sources }: { readonly project: { r
       sources={sources}
       extra={
         file.exists ? (
-          <Button size="sm" variant="ghost" icon={<FolderOpen size={12} />} onClick={() => void reveal(project.path, "AGENTS.md")}>
+          <Button size="sm" icon={<FolderOpen size={12} />} onClick={() => void reveal(project.path, "AGENTS.md")}>
             {words.showIn}
           </Button>
         ) : undefined
@@ -1462,7 +1465,7 @@ function GithubEventRelaySettings() {
         {error !== undefined && <p className="setting-hint is-error" role="alert">{error}</p>}
       </div>
       {status?.state === "paired" ? (
-        <Button size="sm" variant="ghost" disabled={busy} loading={busy} onClick={() => void unpair()}>Disconnect</Button>
+        <Button size="sm" disabled={busy} loading={busy} onClick={() => void unpair()}>Disconnect</Button>
       ) : (
         <Button size="sm" variant="secondary" disabled={busy || status?.state === "not-configured"} loading={busy} onClick={() => void pair()}>
           Connect GitHub App
@@ -1501,42 +1504,46 @@ function Projects() {
       {projects.length === 0 ? (
         <p className="setting-hint">No projects yet.</p>
       ) : (
-        <ul className="settings-list">
+        <ul className="settings-list project-cards">
           {projects.map((project) => {
             const count = threads.filter((thread) => thread.projectId === project.id && thread.archived !== true).length
             return (
-              <li key={project.id} className="settings-list-row project-row" data-setting={`project-${project.id}`}>
-                <FolderOpen size={14} className="muted" />
-                <span className="settings-list-text">
-                  <span className="settings-list-title">{project.name}</span>
-                  <span className="settings-list-hint" title={project.remote === undefined ? project.path : `${project.remote.host}:${project.path}`}>
-                    {project.remote === undefined ? compactPath(project.path) : `${project.remote.host}:${project.path}`} · {count === 0 ? "no threads yet" : plural(count, "thread")}
+              <li key={project.id} className="project-card" data-setting={`project-${project.id}`}>
+                <div className="project-card-head">
+                  <FolderOpen size={14} className="muted" />
+                  <span className="settings-list-text">
+                    <span className="settings-list-title">{project.name}</span>
+                    <span className="settings-list-hint" title={project.remote === undefined ? project.path : `${project.remote.host}:${project.path}`}>
+                      {project.remote === undefined ? compactPath(project.path) : `${project.remote.host}:${project.path}`} · {count === 0 ? "no threads yet" : plural(count, "thread")}
+                    </span>
                   </span>
+                  {project.remote === undefined && (
+                    <IconButton label={words.reveal} size="sm" onClick={() => void reveal(project.path)}>
+                      <FolderOpen size={14} />
+                    </IconButton>
+                  )}
+                  <IconButton
+                    label={`Remove ${project.name}`}
+                    size="sm"
+                    onClick={() =>
+                      confirmAction({
+                        title: `Remove ${project.name}?`,
+                        body: "The project and its threads leave the sidebar. Files on disk and engine history are not deleted.",
+                        confirm: "Remove",
+                        danger: true,
+                        onConfirm: () => void closeProject(project.id),
+                      })
+                    }
+                  >
+                    <Trash size={14} />
+                  </IconButton>
+                </div>
+                <div className="project-card-details">
                   <ProjectGitLine project={project} records={hosts.records} onChanged={hosts.reload} />
                   {/* Related folders and browser sign-ins are this Mac's; a remote project has neither. */}
                   {project.remote === undefined && <ProjectFolders project={project} />}
                   {project.remote === undefined && <ProjectSignIns project={project} />}
-                </span>
-                {project.remote === undefined && (
-                  <IconButton label={words.reveal} size="sm" onClick={() => void reveal(project.path)}>
-                    <FolderOpen size={14} />
-                  </IconButton>
-                )}
-                <IconButton
-                  label={`Remove ${project.name}`}
-                  size="sm"
-                  onClick={() =>
-                    confirmAction({
-                      title: `Remove ${project.name}?`,
-                      body: "The project and its threads leave the sidebar. Files on disk and engine history are not deleted.",
-                      confirm: "Remove",
-                      danger: true,
-                      onConfirm: () => void closeProject(project.id),
-                    })
-                  }
-                >
-                  <Trash size={14} />
-                </IconButton>
+                </div>
               </li>
             )
           })}
@@ -1566,7 +1573,7 @@ function ImportSection() {
             {section === "skills" ? "Skills…" : section === "servers" ? "MCP servers…" : "Subagents…"}
           </Button>
         ))}
-        <Button size="sm" variant="ghost" icon={<FileText size={14} />} onClick={() => set({ settings: "instructions" })}>
+        <Button size="sm" icon={<FileText size={14} />} onClick={() => set({ settings: "instructions" })}>
           Instructions
         </Button>
       </div>
@@ -1841,18 +1848,18 @@ function ScopedRulesEditor() {
           addRule({ tool: tool.trim(), match: match.trim(), policy })
         }}
       >
-        <select className="scoped-rules-select" aria-label="Rule policy" value={policy} onChange={(event) => setPolicy(event.target.value as PermissionPolicy)}>
+        <Select label="Rule policy" value={policy} onChange={(next) => setPolicy(next as PermissionPolicy)}>
           <option value="ask">Always ask</option>
           <option value="deny">Deny</option>
           <option value="allow">Allow</option>
-        </select>
-        <select className="scoped-rules-select" aria-label="Tool" value={tool} onChange={(event) => setTool(event.target.value)}>
+        </Select>
+        <Select label="Tool" value={tool} onChange={setTool}>
           {COMMON_RULE_TOOLS.map((item) => (
             <option key={item} value={item}>
               {item}
             </option>
           ))}
-        </select>
+        </Select>
         <input
           type="text"
           className="scoped-rules-input"

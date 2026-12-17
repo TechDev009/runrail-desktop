@@ -22,7 +22,6 @@ const ICONS: Readonly<Record<PinnedPlace, ReactNode>> = {
 const ACCOUNT_ICONS: Readonly<Partial<Record<View["kind"], ReactNode>>> = {
   usage: <Gauge size={14} />,
   machines: <Server size={14} />,
-  office: <Building2 size={14} />,
 }
 
 /** The rows pinned above the threads. */
@@ -35,6 +34,8 @@ export function SidebarNav() {
   return (
     <nav className="sidebar-nav" aria-label="Primary">
       <NavRow icon={<SquarePen size={16} />} label="New thread" keys="mod+n" {...(noProjects ? { note: "Open a project first" } : {})} onClick={() => startNewThread()} />
+      {/* Always here: choosing it turns Office mode on if it was off. */}
+      <NavRow icon={<Building2 size={16} />} label="Office" keys="mod+8" active={view.kind === "office"} onClick={showOffice} />
       <NavRow icon={<Search size={16} />} label="Search" keys="mod+k" onClick={() => set({ palette: true })} />
       {navItems({ view, reviewsWaiting, agentsWaiting, evalsRunning }).map((item) => (
         <NavRow key={item.place} icon={ICONS[item.place]} label={item.label} keys={item.keys} active={item.active} {...(item.badge === undefined ? {} : { badge: item.badge })} onClick={() => set({ view: item.view })} />
@@ -91,17 +92,16 @@ function NavRow({
 /** The sidebar's last row: the Runrail menu, plan usage, and settings. */
 export function SidebarAccount() {
   const view = useApp((state) => state.view)
-  const office = useApp((state) => state.prefs.officeMode !== "off")
   const unread = useInbox(unreadCount)
   const appItems = useMenuItems()
   const items: MenuEntry[] = [
-    ...navSections("account", office).map((section) => ({
+    ...navSections("account").map((section) => ({
       id: section.view.kind,
       label: section.label,
       icon: ACCOUNT_ICONS[section.view.kind],
       checked: section.view.kind === view.kind,
       hint: <Kbd keys={section.keys} />,
-      onSelect: () => (section.view.kind === "office" ? showOffice() : set({ view: section.view })),
+      onSelect: () => set({ view: section.view }),
     })),
     { separator: true, id: "separator-pages" },
     ...appItems,

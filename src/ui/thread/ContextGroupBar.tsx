@@ -2,7 +2,7 @@ import { FileCode, FileDiff, GitFork, Globe, Layers, MessageSquare, Pin, ShieldA
 import { clearContextGroup, promoteBuffer, unpinBuffer, useContextBuffers, type ContextBuffer, type ContextBufferKind } from "../../app/contextBuffers"
 import { openPanel } from "../../app/panels"
 import { compact } from "../../lib/format"
-import { cx } from "../common"
+import { Button, cx } from "../common"
 
 const EMPTY: readonly ContextBuffer[] = []
 
@@ -97,9 +97,9 @@ export function ContextGroupBar({ threadId }: { readonly threadId: string }) {
         })}
       </div>
       {buffers.length > 1 && (
-        <button type="button" className="context-group-clear" onClick={() => clearContextGroup(threadId)}>
+        <Button size="sm" onClick={() => clearContextGroup(threadId)}>
           Clear
-        </button>
+        </Button>
       )}
     </div>
   )

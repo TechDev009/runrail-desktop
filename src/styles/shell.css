@@ -67,15 +67,24 @@
   background: transparent;
 }
 
-/* Adjacent panes share one tint. Keep more of the native material visible behind navigation. */
+/* A flower palette is its own colour: the accent must not tint it, nor the material grey it. */
+:root[data-glass="on"][data-palette]:not([data-palette="default"]) .app {
+  --window-ink: var(--surface);
+}
+
+/* Adjacent panes share one tint. Navigation lets the native material through; the panes you read in barely do. */
 :root[data-glass="on"] .app:not(.is-narrow) :is(.sidebar, .settings-rail) {
-  background: color-mix(in srgb, var(--window-ink) 63%, transparent);
+  background: color-mix(in srgb, var(--window-ink) 72%, transparent);
   border-right-color: var(--window-line);
 }
 
 :root[data-glass="on"] .app > .main,
 :root[data-glass="on"] .app.is-settings .settings-main {
-  background: color-mix(in srgb, var(--window-ink) 88%, transparent);
+  background: color-mix(in srgb, var(--window-ink) 96%, transparent);
+}
+
+/* Not .settings-main: it is its own scroller. */
+:root[data-glass="on"] .app > .main {
   overflow: hidden;
 }
 
@@ -84,7 +93,7 @@
 }
 
 :root[data-glass="on"] .app > .inspector {
-  background: color-mix(in srgb, var(--window-ink) 85%, transparent);
+  background: color-mix(in srgb, var(--window-ink) 94%, transparent);
   border-left-color: var(--window-line);
   overflow: hidden;
 }
@@ -746,15 +755,6 @@
 .inbox-title {
   font-size: var(--fs-ui);
   font-weight: 600;
-}
-
-.inbox-action {
-  color: var(--text-3);
-  font-size: var(--fs-sm);
-}
-
-.inbox-action:hover {
-  color: var(--text);
 }
 
 .inbox-list {
@@ -3315,6 +3315,14 @@
   min-width: 0;
 }
 
+.remote-machines .settings-head-row {
+  align-items: center;
+}
+
+.remote-machines h3 {
+  margin: 0;
+}
+
 .remote-machines {
   display: flex;
   flex-direction: column;
@@ -4366,9 +4374,9 @@
   flex-wrap: wrap;
 }
 
-.scoped-rules-select,
+.scoped-rules-form .select,
 .scoped-rules-input {
-  height: 30px;
+  height: var(--btn-h);
   padding: 0 var(--sp-8);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);

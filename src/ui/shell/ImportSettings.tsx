@@ -84,7 +84,7 @@ export function ImportProviders() {
                 {candidate.models.length === 0 ? "" : ` · ${plural(candidate.models.length, "model")}`} · {action.detail}
               </span>
             </span>
-            <Button size="sm" variant={action.kind === "shell" ? "primary" : "ghost"} loading={adding === key} disabled={adding !== undefined} onClick={() => add(candidate)}>
+            <Button size="sm" variant={action.kind === "shell" ? "primary" : "secondary"} loading={adding === key} disabled={adding !== undefined} onClick={() => add(candidate)}>
               {action.label}
             </Button>
           </li>

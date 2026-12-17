@@ -3,7 +3,7 @@ import { memo, useEffect, useRef, useState, type ReactNode } from "react"
 import { lessonDismissed, lessonOpened, lessonSeen, lessonShown } from "../../app/learning"
 import { LESSON_VIEW_MS, lessonKey, lessonView, type Lesson, type LessonLevel } from "../../app/lessons"
 import { useApp } from "../../app/store"
-import { cx, IconButton } from "../common"
+import { Button, cx, IconButton } from "../common"
 
 /** The lesson table is plain text; backticks mark commands and file names. */
 export function withCode(text: string): ReactNode[] {
@@ -87,9 +87,9 @@ export const LessonCard = memo(function LessonCard({ threadId, anchor, lesson, l
       </div>
       <div className="lesson-actions">
         {(view.more || expanded) && (
-          <button type="button" className="lesson-more" aria-expanded={expanded} onClick={toggle}>
+          <Button size="sm" aria-expanded={expanded} onClick={toggle}>
             {expanded ? "Less" : "More"}
-          </button>
+          </Button>
         )}
         <IconButton label="Dismiss lesson" size="sm" onClick={dismiss}>
           <X size={14} />

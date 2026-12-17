@@ -1307,16 +1307,7 @@ button.crumb:hover {
 
 .task-stop {
   flex: none;
-  color: var(--red);
-  border-color: color-mix(in srgb, var(--red) 24%, var(--border));
-  background: color-mix(in srgb, var(--red) 6%, var(--surface-2));
   white-space: nowrap;
-}
-
-.task-stop:hover:not(:disabled) {
-  color: var(--red);
-  border-color: color-mix(in srgb, var(--red) 48%, var(--border));
-  background: color-mix(in srgb, var(--red) 12%, var(--surface-2));
 }
 
 .task-head {

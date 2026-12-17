@@ -106,7 +106,7 @@ function AgentForm({ workspace, initial, previous, onDone, onCancel }: { readonl
       )}
       <div className="entry-form-actions">
         <span className="entry-field-hint">Saved as .claude/agents/{draft.name.trim() || "name"}.md</span>
-        <Button size="sm" variant="ghost" type="button" onClick={onCancel} disabled={saving}>
+        <Button size="sm" type="button" onClick={onCancel} disabled={saving}>
           Cancel
         </Button>
         <Button size="sm" variant="primary" type="submit" loading={saving}>

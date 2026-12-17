@@ -42,7 +42,7 @@ export function ReportDialog() {
       width={600}
       footer={
         <>
-          <Button variant="ghost" onClick={closeDialog}>
+          <Button onClick={closeDialog}>
             Close
           </Button>
           <Button icon={copied ? <Check size={14} /> : <Copy size={14} />} disabled={text === undefined} onClick={copy}>

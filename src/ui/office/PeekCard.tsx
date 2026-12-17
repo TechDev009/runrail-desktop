@@ -147,7 +147,7 @@ export function PeekBody({ thread, projectName, runtime, onClose }: { readonly t
         </span>
         <span className="peek-time">{relativeTime(thread.updatedAt)}</span>
         <span className="peek-spacer" />
-        <Button size="sm" variant="ghost" onClick={() => expandPeek(threadId)}>
+        <Button size="sm" onClick={() => expandPeek(threadId)}>
           Open thread
         </Button>
         <button type="button" className="icon-btn icon-btn-sm" aria-label="Close" onClick={onClose}>

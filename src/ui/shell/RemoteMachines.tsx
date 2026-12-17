@@ -24,7 +24,7 @@ export function RemoteMachines() {
       <div className="settings-head-row">
         <h3>Remote machines</h3>
         {!adding && (
-          <Button size="sm" variant="ghost" icon={<Plus size={14} />} onClick={() => setAdding(true)}>
+          <Button size="sm" icon={<Plus size={14} />} onClick={() => setAdding(true)}>
             Add machine
           </Button>
         )}
@@ -70,7 +70,7 @@ function MachineRow({ machine, used }: { readonly machine: RemoteMachine; readon
           {status !== undefined && ` · ${status}`}
         </span>
       </span>
-      <Button size="sm" variant="ghost" loading={checking} disabled={checking} onClick={() => void check()}>
+      <Button size="sm" loading={checking} disabled={checking} onClick={() => void check()}>
         Check
       </Button>
       <IconButton
@@ -140,7 +140,7 @@ export function MachineForm({ onDone }: { readonly onDone: (machine?: RemoteMach
       </label>
       {error !== undefined && <div className="form-error">{error}</div>}
       <div className="remote-form-actions">
-        <Button size="sm" variant="ghost" onClick={() => onDone()}>
+        <Button size="sm" onClick={() => onDone()}>
           Cancel
         </Button>
         <Button size="sm" variant="primary" loading={saving} disabled={saving || host.trim().length === 0} onClick={() => void save()}>

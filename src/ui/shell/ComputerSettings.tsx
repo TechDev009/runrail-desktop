@@ -86,7 +86,7 @@ export function ComputerSettings() {
                   <span className="pill is-ok">On</span>
                 ) : (
                   <>
-                    <Button size="sm" variant="ghost" onClick={() => void getHost().computerOpenSettings(item.kind).catch(() => undefined)}>
+                    <Button size="sm" onClick={() => void getHost().computerOpenSettings(item.kind).catch(() => undefined)}>
                       Open System Settings
                     </Button>
                     <Button size="sm" onClick={() => void requestComputerAccess(item.kind).catch((error: unknown) => toast("error", toHostError(error).message))}>
@@ -122,7 +122,6 @@ export function ComputerSettings() {
             <Button
               ref={ref}
               size="sm"
-              variant="ghost"
               icon={<Plus size={12} />}
               className={cx(open && "is-active")}
               onClick={() => {
@@ -209,7 +208,7 @@ export function WaylandWindow({ access }: { readonly access: ComputerAccess }) {
             </span>
           </span>
           {shared ? (
-            <Button size="sm" variant="ghost" onClick={stop}>
+            <Button size="sm" onClick={stop}>
               Stop sharing
             </Button>
           ) : (

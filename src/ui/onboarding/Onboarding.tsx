@@ -339,11 +339,11 @@ export function Onboarding() {
         </div>
       </div>
       <div className="onboarding-foot">
-        <Button variant="ghost" className="onboarding-skip" onClick={finishOnboarding}>
+        <Button className="onboarding-skip" onClick={finishOnboarding}>
           {last ? "Skip" : "Skip setup"}
         </Button>
         {index > 0 && (
-          <Button variant="ghost" onClick={back} disabled={busy}>
+          <Button onClick={back} disabled={busy}>
             Back
           </Button>
         )}

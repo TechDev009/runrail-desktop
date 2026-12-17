@@ -9,7 +9,7 @@ import {
   type ContextBuffer,
 } from "../../app/contextBuffers"
 import { compact } from "../../lib/format"
-import { cx } from "../common"
+import { Button, cx } from "../common"
 
 const EMPTY: readonly ContextBuffer[] = []
 const EMPTY_DISMISSED: readonly string[] = []
@@ -48,14 +48,14 @@ export function BuffersPane({ threadId }: { readonly threadId: string }) {
           </span>
           <div className="buffers-budget-actions">
             {dismissed.length > 0 && (
-              <button type="button" className="btn-link" onClick={() => resetDismissedAutoBuffers(threadId)}>
-                <RotateCcw size={12} /> Restore {dismissed.length} dismissed
-              </button>
+              <Button size="sm" onClick={() => resetDismissedAutoBuffers(threadId)} icon={<RotateCcw size={12} />}>
+                Restore {dismissed.length} dismissed
+              </Button>
             )}
             {buffers.length > 0 && (
-              <button type="button" className="btn-link" onClick={() => clearContextGroup(threadId)}>
-                <Trash2 size={12} /> Clear all
-              </button>
+              <Button size="sm" onClick={() => clearContextGroup(threadId)} icon={<Trash2 size={12} />}>
+                Clear all
+              </Button>
             )}
           </div>
         </div>
@@ -94,13 +94,13 @@ export function BuffersPane({ threadId }: { readonly threadId: string }) {
                 <pre className="buffer-card-preview">{buf.content.slice(0, 260)}{buf.content.length > 260 ? "\n…" : ""}</pre>
                 <div className="buffer-card-actions">
                   {isAuto && (
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => promoteBuffer(threadId, buf.id)}>
-                      <Pin size={12} /> Pin permanently
-                    </button>
+                    <Button size="sm" onClick={() => promoteBuffer(threadId, buf.id)} icon={<Pin size={12} />}>
+                      Pin permanently
+                    </Button>
                   )}
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => unpinBuffer(threadId, buf.id)}>
+                  <Button size="sm" onClick={() => unpinBuffer(threadId, buf.id)}>
                     {isAuto ? "Dismiss" : "Unpin"}
-                  </button>
+                  </Button>
                 </div>
               </div>
             )

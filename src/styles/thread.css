@@ -3407,9 +3407,10 @@
   height: var(--control-h);
   padding: 0 var(--sp-10);
   border-radius: var(--radius-full);
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text-2);
+  border: 1px solid var(--btn-border);
+  background: var(--btn-bg);
+  box-shadow: var(--btn-shine);
+  color: var(--text);
   font-size: var(--fs-sm);
   white-space: nowrap;
 }
@@ -3420,8 +3421,8 @@
 }
 
 .starter:hover {
-  border-color: var(--border-strong);
-  background: var(--surface-hover);
+  border-color: var(--btn-border-hover);
+  background: var(--btn-bg-hover);
   color: var(--text);
 }
 
@@ -3526,16 +3527,19 @@ button.welcome-card:hover > svg {
   gap: var(--sp-6);
   height: var(--control-h-sm);
   padding: 0 var(--sp-8);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-2);
+  border: 1px solid var(--btn-border);
+  border-radius: var(--radius-btn);
+  background: var(--btn-bg);
+  box-shadow: var(--btn-shine);
+  color: var(--text);
   font-size: var(--fs-sm);
   white-space: nowrap;
   transition: border-color var(--t) var(--ease), color var(--t) var(--ease);
 }
 
 .welcome-chip:hover {
-  border-color: var(--border-strong);
+  border-color: var(--btn-border-hover);
+  background: var(--btn-bg-hover);
   color: var(--text);
 }
 
@@ -4712,19 +4716,6 @@ button.welcome-card:hover > svg {
   margin-top: 0;
 }
 
-.lesson-more {
-  height: var(--control-h-sm);
-  padding: 0 var(--sp-8);
-  border-radius: var(--radius-sm);
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-}
-
-.lesson-more:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-
 /* The bar above the composer: branch, changes, and the one git button. A card as wide as the
    composer, so it reads as part of it rather than a loose line of text. */
 .thread-bar {
@@ -5081,13 +5072,6 @@ button.welcome-card:hover > svg {
 
 .pr-connect p {
   margin: 0;
-}
-
-.link-button {
-  color: var(--accent, var(--text-2));
-  font-size: var(--fs-sm);
-  text-decoration: underline;
-  text-underline-offset: 2px;
 }
 
 @container thread-bar (max-width: 520px) {
@@ -5807,8 +5791,7 @@ button.welcome-card:hover > svg {
   flex-shrink: 0;
 }
 
-.context-buffer-remove,
-.context-group-clear {
+.context-buffer-remove {
   border: none;
   background: transparent;
   color: var(--text-3);
@@ -5819,8 +5802,7 @@ button.welcome-card:hover > svg {
   font-size: var(--fs-xs);
 }
 
-.context-buffer-remove:hover,
-.context-group-clear:hover {
+.context-buffer-remove:hover {
   color: var(--text);
 }
 

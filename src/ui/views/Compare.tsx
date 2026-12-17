@@ -232,7 +232,7 @@ function CandidateApproval({ threadId, item, items }: { readonly threadId: strin
         <>
           <pre className="candidate-approval-action">{what}</pre>
           <div className="candidate-approval-actions">
-            <Button size="sm" variant="ghost" loading={busy === "reject"} disabled={busy !== undefined} onClick={() => resolve(false)}>
+            <Button size="sm" loading={busy === "reject"} disabled={busy !== undefined} onClick={() => resolve(false)}>
               Deny
             </Button>
             <Button size="sm" variant="primary" loading={busy === "approve"} disabled={busy !== undefined} onClick={() => resolve(true)}>
@@ -384,16 +384,16 @@ function Candidate({
           )}
           <div className="pane-toolbar-spacer" />
           {checkState?.state === "done" && checkState.result.tail.length > 0 && (
-            <Button size="sm" variant="ghost" onClick={() => setLogOpen(!logOpen)}>
+            <Button size="sm" onClick={() => setLogOpen(!logOpen)}>
               {logOpen ? "Hide log" : "Log"}
             </Button>
           )}
           {checkState?.state === "running" ? (
-            <Button size="sm" variant="ghost" icon={<CircleStop size={12} />} onClick={() => void stopCheck(thread.id)}>
+            <Button size="sm" icon={<CircleStop size={12} />} onClick={() => void stopCheck(thread.id)}>
               Stop
             </Button>
           ) : (
-            <Button size="sm" variant="ghost" icon={<RefreshCw size={12} />} disabled={running} onClick={() => void runCheck(thread.id)}>
+            <Button size="sm" icon={<RefreshCw size={12} />} disabled={running} onClick={() => void runCheck(thread.id)}>
               {checkState === undefined ? "Check" : "Check again"}
             </Button>
           )}
@@ -430,7 +430,7 @@ function Candidate({
         ) : diff.error !== undefined ? (
           <div className="pane-note is-error">
             {diff.error}
-            <Button size="sm" variant="ghost" icon={<RefreshCw size={12} />} onClick={onReload}>
+            <Button size="sm" icon={<RefreshCw size={12} />} onClick={onReload}>
               Retry
             </Button>
           </div>
@@ -478,13 +478,13 @@ function Candidate({
       </div>
 
       <footer className="candidate-foot">
-        <Button size="sm" variant="ghost" icon={<ExternalLink size={12} />} onClick={() => openThread(thread.id)}>
+        <Button size="sm" icon={<ExternalLink size={12} />} onClick={() => openThread(thread.id)}>
           Open thread
         </Button>
         <div className="pane-toolbar-spacer" />
         <Button
           size="sm"
-          variant={appliedHere ? "ghost" : "primary"}
+          variant={appliedHere ? "secondary" : "primary"}
           icon={appliedHere ? <Check size={12} /> : <GitMerge size={12} />}
           loading={applying}
           disabled={busy || running || discarded || appliedHere || files.length === 0}

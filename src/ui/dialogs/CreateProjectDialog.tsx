@@ -113,7 +113,7 @@ export function CreateProjectDialog({ where: start = "local" }: { readonly where
       className="create-project"
       footer={
         <>
-          <Button variant="ghost" disabled={making} onClick={closeDialog}>
+          <Button disabled={making} onClick={closeDialog}>
             Cancel
           </Button>
           {where === "new" ? (
@@ -236,7 +236,6 @@ export function CreateProjectDialog({ where: start = "local" }: { readonly where
               <span>Already in Runrail as {existing.name}.</span>
               <Button
                 size="sm"
-                variant="ghost"
                 onClick={() => {
                   closeDialog()
                   startNewThread(existing.id)

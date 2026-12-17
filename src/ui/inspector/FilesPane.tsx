@@ -692,7 +692,7 @@ function FileEditor({ threadId, folder, workspace, path, content, hash, onSaved,
       <div className="file-editor-bar">
         <span className={cx("file-editor-state", dirty && "is-dirty")}>{saving ? "Saving…" : dirty ? "Edited" : "Saved"}</span>
         <div className="pane-toolbar-spacer" />
-        <Button size="sm" variant="ghost" onClick={() => discardThen(() => {
+        <Button size="sm" onClick={() => discardThen(() => {
           unsaved.delete(key)
           onDone()
         }, `Stop editing ${basename(path)}?`, "Discard changes")}>
@@ -710,10 +710,10 @@ function FileEditor({ threadId, folder, workspace, path, content, hash, onSaved,
             <Button size="sm" variant="secondary" onClick={() => discardThen(() => void reload(), "Load the new version?", "Load it")}>
               Load the new version
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => void navigator.clipboard.writeText(editor.current?.text() ?? "").then(() => toast("info", "Your version is on the clipboard."), () => toast("error", "Could not copy your version."))}>
+            <Button size="sm" onClick={() => void navigator.clipboard.writeText(editor.current?.text() ?? "").then(() => toast("info", "Your version is on the clipboard."), () => toast("error", "Could not copy your version."))}>
               Copy my version
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => confirmAction({ title: `Overwrite ${basename(path)}?`, body: "The change made since you opened it will be lost.", confirm: "Overwrite", danger: true, onConfirm: () => void overwrite() })}>
+            <Button size="sm" onClick={() => confirmAction({ title: `Overwrite ${basename(path)}?`, body: "The change made since you opened it will be lost.", confirm: "Overwrite", danger: true, onConfirm: () => void overwrite() })}>
               Overwrite it
             </Button>
           </div>

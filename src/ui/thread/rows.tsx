@@ -126,7 +126,7 @@ export const UserRow = memo(function UserRow({ item, threadId }: { readonly item
         <div className="user-state is-error" role="alert" title={item.errorCode}>
           <TriangleAlert size={12} /> {notSent(item)}
           {/* A message held for a used-up plan goes on its own when the limit resets; this sends it now regardless. */}
-          <Button size="sm" variant="ghost" icon={<RotateCcw size={12} />} onClick={() => retry(threadId, item.key, item.errorCode === PLAN_LIMIT_CODE)}>
+          <Button size="sm" icon={<RotateCcw size={12} />} onClick={() => retry(threadId, item.key, item.errorCode === PLAN_LIMIT_CODE)}>
             {item.errorCode === PLAN_LIMIT_CODE ? "Send anyway" : "Retry"}
           </Button>
         </div>
@@ -1177,7 +1177,7 @@ export const ApprovalCard = memo(function ApprovalCard({ item, threadId, gate, p
           <Button size="sm" loading={busy === "deny"} disabled={busy !== undefined} onClick={() => void decide(false)} {...(primary ? { kbd: "mod+shift+enter" } : {})}>
             {item.action === "plan" ? "Keep planning" : "Deny"}
           </Button>
-          <Button size="sm" variant="ghost" disabled={busy !== undefined} onClick={() => setFeedback("")}>
+          <Button size="sm" disabled={busy !== undefined} onClick={() => setFeedback("")}>
             Deny with feedback…
           </Button>
         </div>
@@ -1195,7 +1195,7 @@ export const ApprovalCard = memo(function ApprovalCard({ item, threadId, gate, p
               if (event.key === "Escape") setFeedback(undefined)
             }}
           />
-          <Button size="sm" variant="ghost" onClick={() => setFeedback(undefined)}>
+          <Button size="sm" onClick={() => setFeedback(undefined)}>
             Cancel
           </Button>
           <Button size="sm" variant="danger" disabled={feedback.trim().length === 0 || busy !== undefined} loading={busy === "deny"} onClick={() => void decide(false, feedback.trim())}>
@@ -1429,7 +1429,7 @@ function ClaudeSdkCard({ threadId }: { readonly threadId: string }) {
           <Button size="sm" variant="primary" icon={<Download size={12} />} loading={installing || busy} disabled={busy} onClick={() => answer(true)}>
             {installing ? "Downloading…" : error === undefined ? "Install and continue" : "Try again"}
           </Button>
-          <Button size="sm" variant="ghost" disabled={installing || busy} onClick={() => answer(false)}>
+          <Button size="sm" disabled={installing || busy} onClick={() => answer(false)}>
             Continue without it
           </Button>
           <span className="limit-always">You can install it later in Settings, Agent.</span>
@@ -1465,7 +1465,7 @@ function LimitCard({ item, threadId }: { readonly item: NoticeItem; readonly thr
             {resume !== undefined ? (
               <>
                 <span className="limit-when">Continues {clock(resume.at, now)}.</span>
-                <Button size="sm" variant="ghost" onClick={() => dropResume(threadId)}>
+                <Button size="sm" onClick={() => dropResume(threadId)}>
                   Don't continue
                 </Button>
               </>
@@ -1532,7 +1532,6 @@ function PlainNotice({ item, threadId }: { readonly item: NoticeItem; readonly t
       {item.code === "ENGINE_EXITED" && (
         <Button
           size="sm"
-          variant="ghost"
           loading={restarting}
           icon={<RotateCcw size={12} />}
           onClick={() => {
@@ -1574,7 +1573,7 @@ export const TurnEndRow = memo(function TurnEndRow({ item, threadId, changes, ch
         {run !== undefined && <span className="turn-end-model">{verb === undefined || changed ? " · " : ""}{runLabel(run)}</span>}
       </span>
       {changed && (
-        <Button size="sm" variant="ghost" onClick={() => openTurnReview(threadId, item.turnId)}>
+        <Button size="sm" onClick={() => openTurnReview(threadId, item.turnId)}>
           View changes
         </Button>
       )}

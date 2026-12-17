@@ -424,7 +424,7 @@ export function TerminalView({ threadId, terminalId }: { readonly threadId: stri
         {meta?.status === "closed" && (
           <div className="terminal-exit">
             <span>Process exited</span>
-            <Button size="sm" variant="ghost" icon={<RotateCcw size={12} />} onClick={() => void restart(threadId, terminalId)}>
+            <Button size="sm" icon={<RotateCcw size={12} />} onClick={() => void restart(threadId, terminalId)}>
               Restart
             </Button>
           </div>

@@ -87,7 +87,7 @@ test("binary and sensitive changes stay hidden, and absent changes never render 
 test("task stop is a styled button and stays a disabled button while stopping", () => {
   const row: TaskRow = { id: "agent", kind: "agent", status: "running", label: "Parser", entry: { id: "agent", kind: "agent", label: "Parser", status: "running", stoppable: true, hasOutput: false } }
   const html = renderToStaticMarkup(<TaskStopButton row={row} stopping={false} onStop={() => undefined} />)
-  expect(html).toContain("btn-secondary")
+  expect(html).toContain("btn-danger")
   expect(html).toContain("task-stop")
   expect(html).toContain("lucide-square")
   const stopping = renderToStaticMarkup(<TaskStopButton row={row} stopping onStop={() => undefined} />)

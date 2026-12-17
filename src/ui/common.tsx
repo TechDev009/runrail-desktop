@@ -11,7 +11,7 @@ export function cx(...parts: readonly (string | false | null | undefined)[]): st
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   readonly ref?: Ref<HTMLButtonElement>
-  readonly variant?: "primary" | "secondary" | "ghost" | "danger" | "subtle"
+  readonly variant?: "primary" | "secondary" | "danger"
   readonly size?: "sm" | "md"
   readonly loading?: boolean
   readonly icon?: ReactNode

@@ -123,7 +123,7 @@ export function MachinesView() {
             <div className="machines-label">
               <h2>Coding tools</h2>
               {rows !== undefined && <span className="machines-count">{rows.length}</span>}
-              <Button size="sm" variant="ghost" className="machines-refresh" icon={refreshing ? <Spinner size={12} /> : <RefreshCw size={14} />} disabled={refreshing} onClick={() => readTools(true)}>
+              <Button size="sm" className="machines-refresh" icon={refreshing ? <Spinner size={12} /> : <RefreshCw size={14} />} disabled={refreshing} onClick={() => readTools(true)}>
                 Refresh
               </Button>
             </div>
@@ -224,7 +224,7 @@ function MachineTile({ card, tailscale, onCheck }: { readonly card: MachineCard;
               {card.engine ?? "runrail"}
             </span>
             <span className="machine-when">{card.reach.state === "ok" || card.reach.state === "failed" ? `Checked ${timeAgo(card.reach.at)}` : ""}</span>
-            <Button size="sm" variant="ghost" loading={busy} disabled={busy} onClick={onCheck}>
+            <Button size="sm" loading={busy} disabled={busy} onClick={onCheck}>
               Check
             </Button>
           </>

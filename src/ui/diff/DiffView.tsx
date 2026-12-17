@@ -143,7 +143,7 @@ function CommentBox({ onSubmit, onCancel }: { readonly onSubmit: (text: string) 
         }}
       />
       <div className="diff-comment-actions">
-        <Button size="sm" variant="ghost" onClick={onCancel}>
+        <Button size="sm" onClick={onCancel}>
           Cancel
         </Button>
         <Button size="sm" variant="primary" disabled={text.trim().length === 0} onClick={() => onSubmit(text.trim())} kbd="mod+enter">

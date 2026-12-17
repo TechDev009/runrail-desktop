@@ -62,7 +62,7 @@ export function SimulatorPane() {
           <ExternalLink size={14} />
         </IconButton>
         {device.booted && (
-          <Button size="sm" variant="ghost" icon={<Power size={12} />} loading={busy === device.udid} onClick={() => void shutdownDevice(device.udid)}>
+          <Button size="sm" icon={<Power size={12} />} loading={busy === device.udid} onClick={() => void shutdownDevice(device.udid)}>
             Shut down
           </Button>
         )}
@@ -135,7 +135,6 @@ function AppMenu({ device }: { readonly device: SimulatorDevice }) {
           <Button
             ref={ref}
             size="sm"
-            variant="ghost"
             icon={<AppWindow size={12} />}
             className={cx(shown && "is-active")}
             onClick={() => {

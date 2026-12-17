@@ -205,7 +205,7 @@ function Form({ initial, previous, enabled, project, onDone, onCancel }: { reado
                   onChange={(event) => setValues({ ...values, [name]: event.target.value })}
                 />
                 {kept(name) && (
-                  <Button size="sm" variant="ghost" type="button" onClick={() => setForgotten(new Set([...forgotten, name]))}>
+                  <Button size="sm" type="button" onClick={() => setForgotten(new Set([...forgotten, name]))}>
                     Forget
                   </Button>
                 )}
@@ -235,7 +235,7 @@ function Form({ initial, previous, enabled, project, onDone, onCancel }: { reado
       )}
       <div className="entry-form-actions">
         <span className="entry-field-hint">You confirm the exact {draft.transport === "program" ? "command" : "address"} in the next step.</span>
-        <Button size="sm" variant="ghost" type="button" onClick={onCancel} disabled={saving}>
+        <Button size="sm" type="button" onClick={onCancel} disabled={saving}>
           Cancel
         </Button>
         <Button size="sm" variant="primary" type="submit" loading={saving}>
@@ -278,14 +278,14 @@ function SigningIn({ view, onOpen, onCancel }: { readonly view: SignInView; read
     <span className="entry-status" role="status">
       <Spinner size={12} /> {view.phase === "finishing" ? "Finishing the sign-in…" : view.phase === "browser" ? "Finish signing in on the page that opened in your browser." : "Starting the sign-in…"}
       {view.phase === "browser" && (
-        <button type="button" className="link-button" onClick={onOpen}>
+        <Button size="sm" onClick={onOpen}>
           Open the page again
-        </button>
+        </Button>
       )}
       {view.phase !== "finishing" && (
-        <button type="button" className="link-button" onClick={onCancel}>
+        <Button size="sm" onClick={onCancel}>
           Cancel
-        </button>
+        </Button>
       )}
     </span>
   )
@@ -351,7 +351,7 @@ function AppForm({ server, app, onSaved, onCancel }: { readonly server: McpServe
         </p>
       )}
       <div className="entry-form-actions">
-        <Button size="sm" variant="ghost" type="button" onClick={onCancel} disabled={saving}>
+        <Button size="sm" type="button" onClick={onCancel} disabled={saving}>
           Cancel
         </Button>
         <Button size="sm" variant="primary" type="submit" loading={saving}>
@@ -463,16 +463,14 @@ export function McpSection() {
         {nifra
           ? "In a Nifra project, Runrail also starts the nifra MCP server on your PATH for these threads; the thread header then shows Nifra. Nifra is made by the authors of Runrail. "
           : "Nifra's MCP server is off. "}
-        <button
-          type="button"
-          className="link-button"
+        <Button size="sm"
           onClick={() => {
             setApp({ settings: "general" })
             revealSetting("nifra")
           }}
         >
           {nifra ? "Turn it off" : "Turn it on"}
-        </button>
+        </Button>
       </p>
       {loading ? (
         <div className="pane-loading">
@@ -538,11 +536,11 @@ export function McpSection() {
                       )}
                     </span>
                     {server.url !== undefined && signsIn(server) && known !== undefined && entryOf(server)?.signedIn !== true && signing?.name !== server.name && (
-                      <Button size="sm" variant="ghost" icon={<KeyRound size={14} />} disabled={signing !== undefined} title="Sign in to this server in your browser" onClick={() => signIn({ ...server, url: server.url! })}>
+                      <Button size="sm" icon={<KeyRound size={14} />} disabled={signing !== undefined} title="Sign in to this server in your browser" onClick={() => signIn({ ...server, url: server.url! })}>
                         Sign in
                       </Button>
                     )}
-                    <Button size="sm" variant="ghost" disabled={project === undefined || checking !== undefined || (server.project !== undefined && server.project !== project.path)} title={project === undefined ? "Open a project to check a server" : server.project !== undefined && server.project !== project.path ? "Open its project to check it" : server.url === undefined ? "Start it once and list its tools" : "Connect once and list its tools"} onClick={() => check(server.name)}>
+                    <Button size="sm" disabled={project === undefined || checking !== undefined || (server.project !== undefined && server.project !== project.path)} title={project === undefined ? "Open a project to check a server" : server.project !== undefined && server.project !== project.path ? "Open its project to check it" : server.url === undefined ? "Start it once and list its tools" : "Connect once and list its tools"} onClick={() => check(server.name)}>
                       Check
                     </Button>
                     <Toggle

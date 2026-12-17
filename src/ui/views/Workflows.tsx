@@ -304,7 +304,6 @@ function WorkflowDetail({
           <span className="agents-spacer" />
           <Button
             size="sm"
-            variant="ghost"
             onClick={() =>
               confirmAction({
                 title: `Discard ${workflow.name}?`,
@@ -399,7 +398,6 @@ function WorkflowDetail({
           <div className="agents-row">
             {workflow !== undefined && !proposedWorkflow && (
               <Button
-                variant="ghost"
                 icon={<Trash2 size={14} />}
                 onClick={() =>
                   confirmAction({
@@ -416,7 +414,7 @@ function WorkflowDetail({
             )}
             <span className="agents-spacer" />
             {workflow !== undefined && dirty && (
-              <Button variant="ghost" onClick={() => setDraft(draftOf(workflow))}>
+              <Button onClick={() => setDraft(draftOf(workflow))}>
                 Revert
               </Button>
             )}
@@ -686,7 +684,7 @@ function Inspector({
       )}
       <Menu
         trigger={({ toggle, ref }) => (
-          <Button ref={ref} size="sm" variant="ghost" icon={<Plus size={14} />} onClick={toggle}>
+          <Button ref={ref} size="sm" icon={<Plus size={14} />} onClick={toggle}>
             Add a step {step === undefined ? "at the end" : "after this"}
           </Button>
         )}
@@ -834,11 +832,11 @@ function WebhookFields({ projectId, workflowId }: { readonly projectId: string; 
           )}
           {hook !== undefined && shown === undefined && <p className="form-hint">It has a link, made {timeAgo(hook.createdAt)}{hook.usedAt === undefined ? ", not called yet" : `, last called ${timeAgo(hook.usedAt)}`}. A new link ends this one.</p>}
           <div className="agents-row">
-            <Button size="sm" variant="ghost" icon={<Link size={14} />} disabled={busy} onClick={make}>
+            <Button size="sm" icon={<Link size={14} />} disabled={busy} onClick={make}>
               {hook === undefined ? "Make a link" : "Make a new link"}
             </Button>
             {hook !== undefined && (
-              <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} disabled={busy} onClick={() => void removeHook(hook.id)}>
+              <Button size="sm" icon={<Trash2 size={14} />} disabled={busy} onClick={() => void removeHook(hook.id)}>
                 Remove the link
               </Button>
             )}
@@ -1190,7 +1188,7 @@ function LiveRun({ run, workflow, now }: { readonly run: WorkflowRun; readonly w
           {run.worktree === undefined ? "" : ` · worktree ${run.worktree}`}
         </p>
         {active(run) && (
-          <Button size="sm" variant="ghost" icon={<CircleStop size={14} />} onClick={() => void stopWorkflowRun(run.runId).catch((error: unknown) => toast("error", `Could not stop the run: ${toHostError(error).message}`))}>
+          <Button size="sm" icon={<CircleStop size={14} />} onClick={() => void stopWorkflowRun(run.runId).catch((error: unknown) => toast("error", `Could not stop the run: ${toHostError(error).message}`))}>
             Stop run
           </Button>
         )}
@@ -1215,7 +1213,7 @@ function LiveRun({ run, workflow, now }: { readonly run: WorkflowRun; readonly w
             </>
           )}
           <div className="agents-row">
-            <Button variant="ghost" loading={busy === "no"} disabled={busy !== undefined} onClick={() => void answer(false)}>
+            <Button loading={busy === "no"} disabled={busy !== undefined} onClick={() => void answer(false)}>
               {run.waiting.kind === "slack" ? "Don't send" : "Decline"}
             </Button>
             <span className="agents-spacer" />
@@ -1234,9 +1232,9 @@ function LiveRun({ run, workflow, now }: { readonly run: WorkflowRun; readonly w
               {step.note !== undefined && <span className="muted">{step.note}</span>}
               <span className="agents-spacer" />
               {step.setupRuns.length > 0 && (
-                <button type="button" className="link-button" onClick={() => openStepThread(step.setupRuns)}>
-                  <MessagesSquare size={12} aria-hidden /> Thread
-                </button>
+                <Button size="sm" onClick={() => openStepThread(step.setupRuns)} icon={<MessagesSquare size={12} aria-hidden />}>
+                  Thread
+                </Button>
               )}
             </li>
           ))}

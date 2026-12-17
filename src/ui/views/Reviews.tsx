@@ -345,7 +345,7 @@ function Detail() {
         <span className="reviews-bar-spacer" />
         {state?.state === "error" && <span className="reviews-note is-error">Could not read it again: {state.message}</span>}
         {detail.url !== undefined && (
-          <Button size="sm" variant="ghost" icon={<ExternalLink size={14} />} onClick={() => detail.url !== undefined && void openUrl(detail.url)}>
+          <Button size="sm" icon={<ExternalLink size={14} />} onClick={() => detail.url !== undefined && void openUrl(detail.url)}>
             GitHub
           </Button>
         )}

@@ -25,15 +25,14 @@ describe("pinned rows", () => {
 
   test("tabs and the account menu reach every page with its registered shortcut", () => {
     const kinds = []
-    for (const place of ["inbox", "automations", "customize", "account"] as const) {
-      for (const { view, keys } of navSections(place, true)) {
+    for (const place of ["inbox", "automations", "customize", "account", "office"] as const) {
+      for (const { view, keys } of navSections(place)) {
         expect(placeOf(view)).toBe(place)
         expect(SHORTCUTS.some((shortcut) => shortcut.keys === keys)).toBe(true)
         kinds.push(view.kind)
       }
     }
     expect(kinds).toEqual(["today", "reviews", "workflows", "evals", "agents", "integrations", "memory", "usage", "machines", "office"])
-    expect(navSections("account", false).map(({ view }) => view.kind)).toEqual(["usage", "machines"])
   })
 
   test("marks the row a view belongs to, and none for threads or account pages", () => {

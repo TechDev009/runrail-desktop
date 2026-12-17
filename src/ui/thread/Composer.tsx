@@ -127,7 +127,7 @@ export function QueueCard({ threadId, queue, paused, attaching = false, canSteer
         <div className="queue-head is-paused">
           <TriangleAlert size={12} />
           <span className="queue-head-text">Queue paused. The last turn stopped or failed.</span>
-          <Button size="sm" variant="ghost" icon={<Play size={12} />} onClick={() => resumeQueue(threadId)}>
+          <Button size="sm" icon={<Play size={12} />} onClick={() => resumeQueue(threadId)}>
             Resume
           </Button>
         </div>
@@ -162,7 +162,6 @@ export function QueueCard({ threadId, queue, paused, attaching = false, canSteer
           {canSteer && (
             <Button
               size="sm"
-              variant="ghost"
               title="Send now and redirect the current turn"
               onClick={() => {
                 removeQueued(threadId, item.id)
@@ -243,7 +242,6 @@ function Strips({ threadId }: { readonly threadId: string }) {
         <span className="strip-text">{computing.app === undefined ? `Using apps on ${place}` : `Using ${computing.app} on ${place}`}</span>
         <Button
           size="sm"
-          variant="ghost"
           onClick={() => {
             setComputerUse(threadId, false)
             void cancel(threadId)
@@ -260,13 +258,12 @@ function Strips({ threadId }: { readonly threadId: string }) {
       <div key="background" className="strip is-background">
         <ListChecks size={14} />
         <span className="strip-text">{background.length === 1 ? "1 task running in the background" : `${String(background.length)} tasks running in the background`}</span>
-        <Button size="sm" variant="ghost" onClick={() => openPanel(threadId, "tasks")}>
+        <Button size="sm" onClick={() => openPanel(threadId, "tasks")}>
           View
         </Button>
         {stoppable > 0 && (
           <Button
             size="sm"
-            variant="ghost"
             loading={stopping}
             onClick={() => {
               setStopping(true)
@@ -288,13 +285,12 @@ function Strips({ threadId }: { readonly threadId: string }) {
         <TriangleAlert size={14} />
         <span>{startFailureText(runtime.engineError, runtime.lastError, worktree)}</span>
         {runtime.engineError === "WORKSPACE_MISSING" ? (
-          <Button size="sm" variant="ghost" onClick={() => void archiveWithUndo(threadId)}>
+          <Button size="sm" onClick={() => void archiveWithUndo(threadId)}>
             Archive
           </Button>
         ) : (
           <Button
             size="sm"
-            variant="ghost"
             loading={restarting}
             onClick={() => {
               setRestarting(true)
@@ -313,7 +309,7 @@ function Strips({ threadId }: { readonly threadId: string }) {
         <span className="strip-text">
           Goal · attempt {runtime.goal.iteration} of {runtime.goal.max} · <span className="muted">{firstLine(promptLabel(runtime.goal.objective), 80)}</span>
         </span>
-        <Button size="sm" variant="ghost" onClick={() => stopGoal(threadId)}>
+        <Button size="sm" onClick={() => stopGoal(threadId)}>
           Stop goal
         </Button>
       </div>,
@@ -335,7 +331,6 @@ function Strips({ threadId }: { readonly threadId: string }) {
         {!busy && (
           <Button
             size="sm"
-            variant="ghost"
             loading={restarting}
             onClick={() =>
               confirmAction({
@@ -1129,7 +1124,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
               <ModelPicker catalog={catalog} value={picker} problem={problem} busy={busy} openSignal={modelSignal} onPick={pickModel} onThinking={chooseThinking} onFastModeChange={chooseFastMode} />
               <MicButton draftKey={draftKey} {...(threadId === undefined ? {} : { threadId })} busy={busy} onSend={() => void submit("send", true)} onFocus={() => inputRef.current?.focus()} />
               {running && !empty && canSteer && (
-                <Button size="sm" variant="ghost" onClick={() => void submit("steer")} kbd={steerKey} title="Send now and redirect the current turn">
+                <Button size="sm" onClick={() => void submit("steer")} kbd={steerKey} title="Send now and redirect the current turn">
                   Steer
                 </Button>
               )}
@@ -1152,7 +1147,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
         <div className="composer-hint is-warn" role="status">
           <span className="composer-hint-warn">{hint}</span>
           {(problem === "connection-removed" || (problem === "no-model" && !connected)) && (
-            <Button size="sm" variant="ghost" onClick={() => connectModel(picker.backend === "native" ? {} : { tool: picker.backend })}>
+            <Button size="sm" onClick={() => connectModel(picker.backend === "native" ? {} : { tool: picker.backend })}>
               Connect
             </Button>
           )}

@@ -442,7 +442,6 @@ function SetupEditor({
         <div className="agents-row agents-editor-foot">
           {existing !== undefined && (
             <Button
-              variant="ghost"
               icon={<Trash2 size={14} />}
               onClick={() =>
                 confirmAction({
@@ -743,7 +742,7 @@ function Approval({ runId, stepId, plan }: { readonly runId: string; readonly st
         <textarea className="textarea" rows={2} value={note} placeholder="What to change in the plan" onChange={(event) => setNote(event.target.value)} />
       </label>
       <div className="agents-row">
-        <Button variant="ghost" loading={busy === "back"} disabled={busy !== undefined} onClick={() => void answer(false)}>
+        <Button loading={busy === "back"} disabled={busy !== undefined} onClick={() => void answer(false)}>
           {note.trim().length === 0 ? "Decline" : "Send back"}
         </Button>
         <span className="agents-spacer" />

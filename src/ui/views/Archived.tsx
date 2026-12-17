@@ -71,13 +71,13 @@ export function ArchivedView() {
                         </span>
                       </button>
                       <span className="archived-actions">
-                        <Button size="sm" variant="ghost" onClick={() => openThread(thread.id)}>
+                        <Button size="sm" onClick={() => openThread(thread.id)}>
                           Open
                         </Button>
                         <Button size="sm" icon={<ArchiveRestore size={14} />} onClick={() => restore(thread.id, thread.title)}>
                           Restore
                         </Button>
-                        <Button size="sm" variant="ghost" className="archived-delete" icon={<Trash size={14} />} aria-label={`Delete ${thread.title} forever`} onClick={() => confirmDeleteForever(thread.id)}>
+                        <Button size="sm" className="archived-delete" icon={<Trash size={14} />} aria-label={`Delete ${thread.title} forever`} onClick={() => confirmDeleteForever(thread.id)}>
                           Delete forever
                         </Button>
                       </span>

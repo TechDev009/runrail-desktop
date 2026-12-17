@@ -229,7 +229,7 @@ function TrayPanel() {
                         }
                       }}
                     />
-                    <Button size="sm" variant="ghost" onClick={() => setFeedback(undefined)}>
+                    <Button size="sm" onClick={() => setFeedback(undefined)}>
                       Cancel
                     </Button>
                     <Button size="sm" variant="danger" disabled={feedback.text.trim().length === 0} onClick={() => sendFeedback(item, feedback.text)}>
@@ -306,7 +306,7 @@ function Actions({ item, selected, busy, run }: { readonly item: WaitingItem; re
         <Button size="sm" tabIndex={tab} disabled={busy} onClick={() => run({ kind: "deny" })} {...(selected ? { kbd: "d" } : {})}>
           Deny
         </Button>
-        <Button size="sm" variant="ghost" tabIndex={tab} disabled={busy} onClick={() => run({ kind: "feedback" })} {...(selected ? { kbd: "shift+d" } : {})}>
+        <Button size="sm" tabIndex={tab} disabled={busy} onClick={() => run({ kind: "feedback" })} {...(selected ? { kbd: "shift+d" } : {})}>
           Deny with feedback…
         </Button>
       </div>
@@ -322,7 +322,7 @@ function Actions({ item, selected, busy, run }: { readonly item: WaitingItem; re
           Stop
         </Button>
       )}
-      <Button size="sm" variant="ghost" tabIndex={tab} onClick={() => run({ kind: "dismiss" })} {...(selected ? { kbd: "x" } : {})}>
+      <Button size="sm" tabIndex={tab} onClick={() => run({ kind: "dismiss" })} {...(selected ? { kbd: "x" } : {})}>
         Set aside
       </Button>
     </div>

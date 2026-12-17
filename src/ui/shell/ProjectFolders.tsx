@@ -4,6 +4,7 @@ import { MAX_PROJECT_FOLDERS, type Project } from "../../app/persist"
 import { setProjectFolders, toast } from "../../app/store"
 import { getHost, toHostError } from "../../host"
 import { basename, dirname } from "../../lib/format"
+import { Button } from "../common"
 
 /**
  * A project's related folders in Settings → Projects. Threads keep running in the
@@ -50,9 +51,9 @@ export function ProjectFolders({ project }: { readonly project: Project }) {
         </span>
       ))}
       {folders.length < MAX_PROJECT_FOLDERS && (
-        <button type="button" className="link-button project-folder-add" onClick={() => void add()} title="A folder the agent may also read and edit, such as another repository this project works with">
-          <Plus size={12} aria-hidden="true" /> Add folder
-        </button>
+        <Button size="sm" className="project-folder-add" onClick={() => void add()} title="A folder the agent may also read and edit, such as another repository this project works with" icon={<Plus size={12} aria-hidden="true" />}>
+          Add folder
+        </Button>
       )}
     </span>
   )

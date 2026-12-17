@@ -373,8 +373,7 @@ function run(id: ShortcutId): void {
       set({ view: { kind: "integrations" } })
       return
     case "go-office":
-      if (state.prefs.officeMode !== "off") showOffice()
-      else set({ view: { kind: "usage" } })
+      showOffice()
       return
   }
 }

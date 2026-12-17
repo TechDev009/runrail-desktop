@@ -210,7 +210,7 @@ export function ToolKeyStep({ connection, onBack }: { readonly connection: ToolC
         <Button type="submit" variant="primary" loading={busy === "typed"} disabled={busy !== undefined}>
           Save key
         </Button>
-        <Button variant="ghost" disabled={busy !== undefined} onClick={closeDialog}>
+        <Button disabled={busy !== undefined} onClick={closeDialog}>
           Add the key later
         </Button>
       </div>
@@ -350,7 +350,7 @@ export function ToolSignInStep({ connection, onBack }: { readonly connection: To
             Run in a terminal tab
           </Button>
         )}
-        <Button variant={(inApp && (run === 0 || stopped)) || (!inApp && line !== undefined && threadOpen) ? "ghost" : "primary"} onClick={closeDialog}>
+        <Button variant={(inApp && (run === 0 || stopped)) || (!inApp && line !== undefined && threadOpen) ? "secondary" : "primary"} onClick={closeDialog}>
           Sign in later
         </Button>
       </div>

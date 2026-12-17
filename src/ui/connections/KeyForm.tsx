@@ -155,7 +155,7 @@ export function KeyForm({ target, onDone, onBack, onModels }: { readonly target:
               <Button variant="primary" autoFocus onClick={() => onModels(createdId)}>
                 Choose models
               </Button>
-              <Button variant="ghost" onClick={onDone}>
+              <Button onClick={onDone}>
                 Keep every model
               </Button>
             </>
@@ -289,12 +289,12 @@ export function KeyForm({ target, onDone, onBack, onModels }: { readonly target:
           </Button>
         )}
         {check !== undefined && !refused && (
-          <Button variant="ghost" disabled={busy !== undefined} onClick={onDone}>
+          <Button disabled={busy !== undefined} onClick={onDone}>
             Keep it
           </Button>
         )}
         {check !== undefined && createdId !== undefined && (
-          <Button variant="ghost" loading={busy === "remove"} disabled={busy !== undefined} onClick={() => void remove()}>
+          <Button loading={busy === "remove"} disabled={busy !== undefined} onClick={() => void remove()}>
             Remove connection
           </Button>
         )}

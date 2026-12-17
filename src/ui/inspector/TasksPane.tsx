@@ -100,7 +100,7 @@ export function TasksPane({ threadId }: { readonly threadId: string }) {
         <span className="tasks-summary">{running.length === 0 ? "Nothing running" : `${String(running.length)} running`}</span>
         <div className="pane-toolbar-spacer" />
         {stoppable > 1 && (
-          <Button size="sm" variant="secondary" className="task-stop" icon={<Square size={12} />} onClick={stopAll}>
+          <Button size="sm" variant="danger" className="task-stop" icon={<Square size={12} />} onClick={stopAll}>
             Stop all
           </Button>
         )}
@@ -141,7 +141,7 @@ export function TasksPane({ threadId }: { readonly threadId: string }) {
                       <span className="task-label">localhost:{server.port}</span>
                       <span className="task-meta">{server.process}</span>
                     </span>
-                    <Button size="sm" variant="ghost" onClick={() => newPanelTab(threadId, "browser", `http://localhost:${String(server.port)}/`)}>
+                    <Button size="sm" onClick={() => newPanelTab(threadId, "browser", `http://localhost:${String(server.port)}/`)}>
                       Open
                     </Button>
                   </div>
@@ -286,7 +286,7 @@ function TaskDetail({ threadId, row, busy, stopping, onStop, onBack }: { readonl
 }
 
 export function TaskStopButton({ row, stopping, onStop }: { readonly row: TaskRow; readonly stopping: boolean; readonly onStop: () => void }) {
-  return <Button size="sm" variant="secondary" className="task-stop" icon={<Square size={12} />} loading={stopping} onClick={onStop} title={row.entry?.stoppable === true ? "Stop this task" : "Stops the turn this task belongs to"}>
+  return <Button size="sm" variant="danger" className="task-stop" icon={<Square size={12} />} loading={stopping} onClick={onStop} title={row.entry?.stoppable === true ? "Stop this task" : "Stops the turn this task belongs to"}>
     {stopping ? "Stopping..." : row.entry?.stoppable === true ? "Stop" : "Stop turn"}
   </Button>
 }
