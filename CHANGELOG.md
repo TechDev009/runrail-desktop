@@ -4,7 +4,29 @@ All notable changes to Runrail Desktop will be documented here.
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-15
+## [0.5.0] - 2026-12-17
+
+- One sidebar replaces the left rail: New thread, Office, Search, Inbox,
+  Automations and Customize sit above your threads, and Usage, Machines and
+  Settings are in the Runrail menu. Plan usage shows beside the menu, one ring
+  per connected account, and folds into one hover card when there is no room.
+  Choosing a thread from the list leaves the office for that thread. Office
+  mode is on for new installs.
+- Buttons share one look: the accent colour with white text. Segmented
+  controls, toggles, focused fields and highlighted menu rows follow the
+  accent too, and every dropdown, including the scoped approval rules, is the
+  same themed one.
+- Settings scrolls again when the sidebar is translucent. Projects are cards,
+  and Talk mode has a button to try it in the open thread. Flower palettes keep
+  their colour in the main pane; only the sidebar shows the window material.
+- Context Buffers: pin files and diffs, or let Runrail attach a compact fcg
+  skeleton of a file you open, and watch the budget in the Buffers pane.
+- Testing Mode runs the tests your changes affect and gates a turn on a
+  bounded verification step; browser previews can report what they checked.
+- Code Mode runs are audited, and its sandbox is isolated from the project.
+  The test runner and buffer prompts are hardened against injected text.
+- The Review pane shows how far a change reaches, and code views navigate
+  by symbol, through a bridge to the fcg code index.
 
 - Set global and project approval rules for Runrail's native engine. Allow
   a command for the session and revoke temporary rules from the thread.
