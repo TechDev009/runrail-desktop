@@ -13,12 +13,31 @@ describe("fcg security and performance gates", () => {
     expect(rustSource).toContain("MAX_FRAME_BYTES: usize = 4 * 1024 * 1024")
     expect(rustSource).toContain("FCG_FRAME_TOO_LARGE")
 
-    // Verify fcg commands are granted only to the main webview, never custom-screen or quick.
+    const lspRustSource = readFileSync(join(REPO_ROOT, "src-tauri/src/fcg_lsp.rs"), "utf8")
+    expect(lspRustSource).toContain("cmd.env_clear()")
+    expect(lspRustSource).toContain("SAFE_ENV_ALLOWLIST")
+    expect(lspRustSource).toContain("MAX_FRAME_BYTES")
+    expect(lspRustSource).toContain("FCG_FRAME_TOO_LARGE")
+
+    // Verify fcg and fcg_lsp commands are granted only to the main webview, never custom-screen or quick.
     const mainCap = JSON.parse(readFileSync(join(REPO_ROOT, "src-tauri/capabilities/default.json"), "utf8"))
     const customCap = JSON.parse(readFileSync(join(REPO_ROOT, "src-tauri/capabilities/custom-screen.json"), "utf8"))
     const quickCap = JSON.parse(readFileSync(join(REPO_ROOT, "src-tauri/capabilities/quick.json"), "utf8"))
 
-    for (const perm of ["allow-fcg-status", "allow-fcg-find", "allow-fcg-outline", "allow-fcg-impact", "allow-fcg-slice"]) {
+    for (const perm of [
+      "allow-fcg-status",
+      "allow-fcg-find",
+      "allow-fcg-outline",
+      "allow-fcg-impact",
+      "allow-fcg-slice",
+      "allow-fcg-lsp-status",
+      "allow-fcg-lsp-definition",
+      "allow-fcg-lsp-references",
+      "allow-fcg-lsp-hover",
+      "allow-fcg-lsp-diagnostics",
+      "allow-fcg-lsp-symbols",
+      "allow-fcg-lsp-calls",
+    ]) {
       expect(mainCap.permissions).toContain(perm)
       expect(customCap.permissions).not.toContain(perm)
       expect(quickCap.permissions).not.toContain(perm)

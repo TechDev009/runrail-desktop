@@ -5,6 +5,12 @@ import type {
   FcgAffectedResult,
   FcgFindResult,
   FcgImpactResult,
+  FcgLspCallEdge,
+  FcgLspDiagnostic,
+  FcgLspHover,
+  FcgLspLocation,
+  FcgLspStatus,
+  FcgLspSymbol,
   FcgOutlineResult,
   FcgSliceResult,
   FcgStatus,
@@ -211,6 +217,19 @@ export function createTauriHost(): Host {
       call<FcgSliceResult>("fcg_slice", { root, spans, ...(contextLines === undefined ? {} : { contextLines }), ...(maxTokens === undefined ? {} : { maxTokens }) }),
     fcgAffected: ({ root, targets, maxHops, maxTokens }) =>
       call<FcgAffectedResult>("fcg_affected", { root, ...(targets === undefined ? {} : { targets }), ...(maxHops === undefined ? {} : { maxHops }), ...(maxTokens === undefined ? {} : { maxTokens }) }),
+    fcgLspStatus: (root) => call<FcgLspStatus>("fcg_lsp_status", { root }),
+    fcgLspDefinition: ({ root, path, line, col, limit }) =>
+      call<readonly FcgLspLocation[]>("fcg_lsp_definition", { root, path, line, col, ...(limit === undefined ? {} : { limit }) }),
+    fcgLspReferences: ({ root, path, line, col, includeDeclaration, limit }) =>
+      call<readonly FcgLspLocation[]>("fcg_lsp_references", { root, path, line, col, ...(includeDeclaration === undefined ? {} : { includeDeclaration }), ...(limit === undefined ? {} : { limit }) }),
+    fcgLspHover: ({ root, path, line, col }) =>
+      call<FcgLspHover | null>("fcg_lsp_hover", { root, path, line, col }),
+    fcgLspDiagnostics: ({ root, path, severity, limit }) =>
+      call<readonly FcgLspDiagnostic[]>("fcg_lsp_diagnostics", { root, path, ...(severity === undefined ? {} : { severity }), ...(limit === undefined ? {} : { limit }) }),
+    fcgLspSymbols: ({ root, path, limit }) =>
+      call<readonly FcgLspSymbol[]>("fcg_lsp_symbols", { root, path, ...(limit === undefined ? {} : { limit }) }),
+    fcgLspCalls: ({ root, path, line, col, direction, limit }) =>
+      call<readonly FcgLspCallEdge[]>("fcg_lsp_calls", { root, path, line, col, ...(direction === undefined ? {} : { direction }), ...(limit === undefined ? {} : { limit }) }),
     contextPathIgnored: (root, path) => call<boolean>("context_path_ignored", { root, path }),
     testingReadConfig: (root) => call<TestingConfigResponse>("testing_read_config", { root }),
     testingRun: ({ root, profile, approvedHash, timeoutSecs }) =>

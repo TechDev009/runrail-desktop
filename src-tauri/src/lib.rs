@@ -23,6 +23,7 @@ mod connections;
 mod engine;
 mod error;
 mod fcg;
+mod fcg_lsp;
 mod http;
 mod instructions;
 mod login;
@@ -1872,6 +1873,153 @@ async fn fcg_affected(
 }
 
 #[tauri::command]
+async fn fcg_lsp_status(
+    state: tauri::State<'_, Arc<fcg_lsp::FcgLspPool>>,
+    root: String,
+) -> BridgeResult<serde_json::Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || pool.status(&root))
+        .await
+        .map_err(|_| BridgeError::new("FCG_LSP_TASK_FAILED", "fcg lsp status task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_lsp_definition(
+    state: tauri::State<'_, Arc<fcg_lsp::FcgLspPool>>,
+    root: String,
+    path: String,
+    line: u32,
+    col: u32,
+    limit: Option<u32>,
+) -> BridgeResult<serde_json::Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let args = serde_json::json!({
+            "path": path,
+            "line": line.max(1),
+            "col": col.max(1),
+            "limit": limit.unwrap_or(25).clamp(1, 200)
+        });
+        pool.call_method(&root, "lsp/definition", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_LSP_TASK_FAILED", "fcg lsp definition task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_lsp_references(
+    state: tauri::State<'_, Arc<fcg_lsp::FcgLspPool>>,
+    root: String,
+    path: String,
+    line: u32,
+    col: u32,
+    include_declaration: Option<bool>,
+    limit: Option<u32>,
+) -> BridgeResult<serde_json::Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let args = serde_json::json!({
+            "path": path,
+            "line": line.max(1),
+            "col": col.max(1),
+            "includeDeclaration": include_declaration.unwrap_or(true),
+            "limit": limit.unwrap_or(50).clamp(1, 500)
+        });
+        pool.call_method(&root, "lsp/references", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_LSP_TASK_FAILED", "fcg lsp references task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_lsp_hover(
+    state: tauri::State<'_, Arc<fcg_lsp::FcgLspPool>>,
+    root: String,
+    path: String,
+    line: u32,
+    col: u32,
+) -> BridgeResult<serde_json::Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let args = serde_json::json!({
+            "path": path,
+            "line": line.max(1),
+            "col": col.max(1)
+        });
+        pool.call_method(&root, "lsp/hover", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_LSP_TASK_FAILED", "fcg lsp hover task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_lsp_diagnostics(
+    state: tauri::State<'_, Arc<fcg_lsp::FcgLspPool>>,
+    root: String,
+    path: String,
+    severity: Option<String>,
+    limit: Option<u32>,
+) -> BridgeResult<serde_json::Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut args = serde_json::json!({
+            "path": path,
+            "limit": limit.unwrap_or(100).clamp(1, 500)
+        });
+        if let Some(sev) = severity {
+            args["severity"] = serde_json::Value::String(sev);
+        }
+        pool.call_method(&root, "lsp/diagnostics", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_LSP_TASK_FAILED", "fcg lsp diagnostics task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_lsp_symbols(
+    state: tauri::State<'_, Arc<fcg_lsp::FcgLspPool>>,
+    root: String,
+    path: String,
+    limit: Option<u32>,
+) -> BridgeResult<serde_json::Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let args = serde_json::json!({
+            "path": path,
+            "limit": limit.unwrap_or(100).clamp(1, 500)
+        });
+        pool.call_method(&root, "lsp/symbols", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_LSP_TASK_FAILED", "fcg lsp symbols task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_lsp_calls(
+    state: tauri::State<'_, Arc<fcg_lsp::FcgLspPool>>,
+    root: String,
+    path: String,
+    line: u32,
+    col: u32,
+    direction: Option<String>,
+    limit: Option<u32>,
+) -> BridgeResult<serde_json::Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let args = serde_json::json!({
+            "path": path,
+            "line": line.max(1),
+            "col": col.max(1),
+            "direction": direction.unwrap_or_else(|| "incoming".to_string()),
+            "limit": limit.unwrap_or(50).clamp(1, 200)
+        });
+        pool.call_method(&root, "lsp/call_hierarchy", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_LSP_TASK_FAILED", "fcg lsp calls task failed"))?
+}
+
+#[tauri::command]
 async fn context_path_ignored(root: String, path: String) -> BridgeResult<bool> {
     blocking(move || {
         let workspace = resolve_workspace(&root)?;
@@ -2012,6 +2160,7 @@ pub fn run() {
             }
             app.manage(preview::Previews::default());
             app.manage(Arc::new(fcg::FcgPool::default()));
+            app.manage(Arc::new(fcg_lsp::FcgLspPool::default()));
             app.manage(custom_screen::CustomScreen::default());
             let resolver = app.handle().clone();
             let assets: phone::Assets = Arc::new(move |path| resolver.asset_resolver().get(path.to_string()).map(|asset| (asset.bytes, asset.mime_type)));
@@ -2230,6 +2379,13 @@ pub fn run() {
             fcg_impact,
             fcg_slice,
             fcg_affected,
+            fcg_lsp_status,
+            fcg_lsp_definition,
+            fcg_lsp_references,
+            fcg_lsp_hover,
+            fcg_lsp_diagnostics,
+            fcg_lsp_symbols,
+            fcg_lsp_calls,
             context_path_ignored,
             testing_read_config,
             testing_run,
@@ -2261,6 +2417,9 @@ pub fn run() {
         if matches!(event, RunEvent::Exit) {
             if let Some(fcg_pool) = handle.try_state::<Arc<fcg::FcgPool>>() {
                 fcg_pool.shutdown_all();
+            }
+            if let Some(lsp_pool) = handle.try_state::<Arc<fcg_lsp::FcgLspPool>>() {
+                lsp_pool.shutdown_all();
             }
             if let Some(phone) = handle.try_state::<Arc<phone::Phone>>() {
                 phone.shutdown();

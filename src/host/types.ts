@@ -458,6 +458,13 @@ export interface Host {
   fcgImpact?(input: { root: string; target: string; direction?: "callers" | "callees" | "both"; hops?: number; includeTests?: boolean; maxTokens?: number }): Promise<FcgImpactResult>
   fcgSlice?(input: { root: string; spans: readonly string[]; contextLines?: number; maxTokens?: number }): Promise<FcgSliceResult>
   fcgAffected?(input: { root: string; targets?: readonly string[]; maxHops?: number; maxTokens?: number }): Promise<FcgAffectedResult>
+  fcgLspStatus?(root: string): Promise<FcgLspStatus>
+  fcgLspDefinition?(input: { root: string; path: string; line: number; col: number; limit?: number }): Promise<readonly FcgLspLocation[]>
+  fcgLspReferences?(input: { root: string; path: string; line: number; col: number; includeDeclaration?: boolean; limit?: number }): Promise<readonly FcgLspLocation[]>
+  fcgLspHover?(input: { root: string; path: string; line: number; col: number }): Promise<FcgLspHover | null>
+  fcgLspDiagnostics?(input: { root: string; path: string; severity?: string; limit?: number }): Promise<readonly FcgLspDiagnostic[]>
+  fcgLspSymbols?(input: { root: string; path: string; limit?: number }): Promise<readonly FcgLspSymbol[]>
+  fcgLspCalls?(input: { root: string; path: string; line: number; col: number; direction?: "incoming" | "outgoing"; limit?: number }): Promise<readonly FcgLspCallEdge[]>
   contextPathIgnored?(root: string, path: string): Promise<boolean>
   testingReadConfig?(root: string): Promise<TestingConfigResponse>
   testingRun?(input: { root: string; profile: "unit" | "typecheck" | "e2eSmoke"; approvedHash: string; timeoutSecs?: number }): Promise<TestingRunResponse>
@@ -962,6 +969,72 @@ export interface FcgAffectedResult {
   readonly affected_tests?: readonly (string | FcgAffectedTest)[]
   readonly tests?: readonly (string | FcgAffectedTest)[]
   readonly files?: readonly string[]
+}
+
+export interface FcgLspServerStatus {
+  readonly language: string
+  readonly server_name: string
+  readonly available: boolean
+  readonly running: boolean
+  readonly binary_path?: string
+  readonly server_version?: string
+  readonly install_hint?: string
+  readonly unhealthy: boolean
+}
+
+export interface FcgLspStatus {
+  readonly available: boolean
+  readonly installHint?: string
+  readonly workspace_root?: string
+  readonly active_servers?: number
+  readonly max_servers?: number
+  readonly servers: readonly FcgLspServerStatus[]
+}
+
+export interface FcgLspLocation {
+  readonly path: string
+  readonly line: number
+  readonly col: number
+  readonly end_line: number
+  readonly end_col: number
+  readonly external?: boolean
+}
+
+export interface FcgLspHover {
+  readonly contents: string
+  readonly line?: number
+  readonly end_line?: number
+}
+
+export interface FcgLspDiagnostic {
+  readonly path: string
+  readonly line: number
+  readonly col: number
+  readonly end_line: number
+  readonly end_col: number
+  readonly severity: string
+  readonly code?: string
+  readonly source?: string
+  readonly message: string
+}
+
+export interface FcgLspSymbol {
+  readonly name: string
+  readonly kind: string
+  readonly path: string
+  readonly line: number
+  readonly end_line: number
+  readonly detail?: string
+}
+
+export interface FcgLspCallEdge {
+  readonly name: string
+  readonly kind: string
+  readonly path: string
+  readonly line: number
+  readonly col: number
+  readonly call_sites: readonly number[]
+  readonly external?: boolean
 }
 
 export interface TestingConfig {
