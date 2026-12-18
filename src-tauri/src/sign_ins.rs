@@ -79,20 +79,12 @@ impl Saved {
         saved.usable().then_some(saved)
     }
 
-    fn is_loopback(&self) -> bool {
-        let host = self.domain.trim_start_matches('.').to_ascii_lowercase();
-        host == "localhost" || host.ends_with(".localhost") || host == "127.0.0.1" || host == "::1" || host == "[::1]"
-    }
-
     pub fn to_cookie(&self) -> Option<Cookie<'static>> {
         if !self.usable() {
             return None;
         }
-        let mut builder = Cookie::build((self.name.clone(), self.value.clone())).domain(self.domain.clone()).path(self.path.clone()).http_only(self.http_only);
-        // A cookie comes back Secure unless a local dev server, which has no TLS, set it without.
-        if self.secure || !self.is_loopback() {
-            builder = builder.secure(true);
-        }
+        // Always Secure: a sign-in is never handed back over plain http.
+        let mut builder = Cookie::build((self.name.clone(), self.value.clone())).domain(self.domain.clone()).path(self.path.clone()).secure(true).http_only(self.http_only);
         builder = match self.same_site.as_deref() {
             Some("strict") => builder.same_site(SameSite::Strict),
             Some("lax") => builder.same_site(SameSite::Lax),
@@ -346,13 +338,10 @@ mod tests {
     }
 
     #[test]
-    fn a_restored_cookie_is_secure_unless_it_is_a_local_dev_servers() {
-        let plain = |domain: &str| Saved { secure: false, ..cookie("a", domain, None) };
-        assert_eq!(plain("example.com").to_cookie().unwrap().secure(), Some(true));
-        assert_eq!(plain("192.168.1.5").to_cookie().unwrap().secure(), Some(true));
-        for local in ["localhost", ".localhost", "app.localhost", "127.0.0.1", "::1"] {
-            assert_ne!(plain(local).to_cookie().unwrap().secure(), Some(true), "{local}");
+    fn a_restored_cookie_is_always_secure() {
+        for domain in ["example.com", "192.168.1.5", "localhost"] {
+            let plain = Saved { secure: false, ..cookie("a", domain, None) };
+            assert_eq!(plain.to_cookie().unwrap().secure(), Some(true), "{domain}");
         }
-        assert_eq!(cookie("a", "localhost", None).to_cookie().unwrap().secure(), Some(true));
     }
 }
