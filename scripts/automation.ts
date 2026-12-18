@@ -28,6 +28,8 @@ export interface AutomationAnswer {
 
 export interface Automation {
   readonly port: number
+  /** The status of an eval sent with this Authorization header, or none when it is empty. */
+  readonly probe: (authorization: string) => Promise<number>
   /** Runs `source` as the body of an async function in the app's page. */
   readonly eval: (source: string) => Promise<AutomationAnswer>
   readonly dialog: (answer: "accept" | "decline") => Promise<AutomationAnswer>
@@ -39,14 +41,27 @@ export interface Automation {
   readonly previewKey: (tab: string, keys: string) => Promise<AutomationAnswer>
 }
 
+/** The file is the app's own, but it is read as untrusted: a port and a 64-digit hex token, nothing else. */
+function readInfo(infoPath: string): { readonly port: number; readonly token: string } {
+  const raw = JSON.parse(readFileSync(infoPath, "utf8")) as { readonly port?: unknown; readonly token?: unknown }
+  const { port, token } = raw
+  if (typeof port !== "number" || !Number.isInteger(port) || port < 1_024 || port > 65_535) throw new Error(`${infoPath} has no usable port`)
+  if (typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token)) throw new Error(`${infoPath} has no usable token`)
+  return { port, token }
+}
+
 export function automation(infoPath: string): Automation {
-  const info = JSON.parse(readFileSync(infoPath, "utf8")) as { readonly port: number; readonly token: string }
+  const info = readInfo(infoPath)
+  const origin = new URL("http://127.0.0.1")
+  origin.port = String(info.port)
+  const send = (method: string, path: string, headers: Record<string, string>, body?: string): Promise<Response> => fetch(new URL(path, origin), { method, headers, ...(body === undefined ? {} : { body }) })
   const request = async (method: string, path: string, body?: string): Promise<AutomationAnswer> => {
-    const response = await fetch(`http://127.0.0.1:${String(info.port)}${path}`, { method, headers: { authorization: `Bearer ${info.token}` }, ...(body === undefined ? {} : { body }) })
+    const response = await send(method, path, { authorization: `Bearer ${info.token}` }, body)
     return (await response.json()) as AutomationAnswer
   }
   return {
     port: info.port,
+    probe: async (authorization) => (await send("POST", "/eval", authorization === "" ? {} : { authorization }, "return 1")).status,
     eval: (source) => request("POST", "/eval", source),
     dialog: (answer) => request("POST", "/dialog", answer),
     dialogs: () => request("GET", "/dialogs"),

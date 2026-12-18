@@ -45,8 +45,15 @@ export function splitArgs(text: string): string[] {
   let current = ""
   let quote: '"' | "'" | undefined
   let started = false
+  // Inside double quotes a backslash escapes the next character, as in a shell.
+  let escaped = false
   for (const char of text) {
-    if (quote !== undefined) {
+    if (escaped) {
+      current += char
+      escaped = false
+    } else if (quote === '"' && char === "\\") {
+      escaped = true
+    } else if (quote !== undefined) {
       if (char === quote) quote = undefined
       else current += char
     } else if (char === '"' || char === "'") {
@@ -66,7 +73,7 @@ export function splitArgs(text: string): string[] {
 }
 
 export function joinArgs(args: readonly string[]): string {
-  return args.map((arg) => (/^[A-Za-z0-9_./:@=+,-]+$/.test(arg) ? arg : `"${arg.replace(/"/g, '\\"')}"`)).join(" ")
+  return args.map((arg) => (/^[A-Za-z0-9_./:@=+,-]+$/.test(arg) ? arg : `"${arg.replace(/["\\]/g, "\\$&")}"`)).join(" ")
 }
 
 /** Restarts what reads the list: each project's quiet engine, and every thread's engine. */

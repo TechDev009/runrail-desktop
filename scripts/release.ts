@@ -185,6 +185,16 @@ const SIGNING_ENVIRONMENT = [
   "TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PATH", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
 ] as const
 
+/** A message with every signing value in the environment taken out, for a log that outlives the run. */
+export function withoutSecrets(message: string, env: Readonly<Record<string, string | undefined>>): string {
+  let clean = message
+  for (const name of SIGNING_ENVIRONMENT) {
+    const value = env[name]
+    if (value !== undefined && value.length >= 4) clean = clean.split(value).join("[hidden]")
+  }
+  return clean
+}
+
 export function macBuildEnvironment(env: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> {
   const kept = { ...env }
   for (const name of SIGNING_ENVIRONMENT) delete kept[name]
@@ -441,7 +451,7 @@ if (import.meta.main) {
     else if (command === "feed") writeFeed(process.argv.slice(3))
     else throw new Error("usage: bun scripts/release.ts config|mac|manifest|feed")
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error))
+    console.error(withoutSecrets(error instanceof Error ? error.message : String(error), process.env))
     process.exit(1)
   }
 }

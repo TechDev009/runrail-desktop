@@ -94,7 +94,7 @@ describe("context ring", () => {
       ["threshold", { before: 168_000, after: 6_000 }],
       ["manual", undefined],
     ])
-    const copy = timeline.items.map((item) => (item.kind === "notice" ? renderToStaticMarkup(createElement(NoticeRow, { item, threadId: "t" })).replace(/<[^>]+>/g, "") : ""))
+    const copy = timeline.items.map((item) => (item.kind === "notice" ? renderToStaticMarkup(createElement(NoticeRow, { item, threadId: "t" })).replace(/<[^>]*>/g, "") : ""))
     expect(copy).toEqual(["Context compacted: 50K to 14K tokens.", "Context was nearly full, so it was compacted: 168K to 6K tokens.", "Context compacted to make room for more work."])
   })
 })
@@ -122,6 +122,8 @@ describe("MCP server form", () => {
     expect(splitArgs("  uvx   mcp-server-git  ")).toEqual(["uvx", "mcp-server-git"])
     const args = ["npx", "-y", "server", "/Users/me/My Notes"]
     expect(splitArgs(joinArgs(args))).toEqual(args)
+    const awkward = ["say", 'he said "hi"', "C:\\Users\\me\\My Notes", "back\\"]
+    expect(splitArgs(joinArgs(awkward))).toEqual(awkward)
   })
 
   test("a draft becomes a server, or says what is wrong with it", () => {

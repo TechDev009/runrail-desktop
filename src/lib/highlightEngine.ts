@@ -20,7 +20,7 @@ function core(): Promise<HighlighterCore> {
 }
 
 async function ensure(lang: string): Promise<HighlighterCore | undefined> {
-  const loader = LANGS[lang]
+  const loader = Object.prototype.hasOwnProperty.call(LANGS, lang) ? LANGS[lang] : undefined
   if (loader === undefined) return undefined
   const instance = await core()
   let ready = loaded.get(lang)

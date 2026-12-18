@@ -2484,7 +2484,7 @@ mod tests {
         let created = supervisor.renderer_rpc(SYSTEM_ENGINE_ID, "account.create", account.clone()).expect("account is created");
         assert_ne!(created["status"], "ready", "no key yet: {created}");
         let stored = supervisor.store_secret("relay", Zeroizing::new(format!("  {CANARY}\n"))).expect("secret is stored");
-        assert_eq!(stored["status"], "ready", "{stored}");
+        assert_eq!(stored["status"], "ready", "the stored secret did not make the account ready");
         let listed = supervisor.renderer_rpc(SYSTEM_ENGINE_ID, "account.list", json!({})).unwrap();
         let fetched = supervisor.renderer_rpc(SYSTEM_ENGINE_ID, "account.get", json!({ "accountId": "relay" })).unwrap();
         for answer in [&created, &stored, &listed, &fetched] {

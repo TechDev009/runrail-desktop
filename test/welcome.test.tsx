@@ -115,7 +115,7 @@ describe("quick chat keys", () => {
 
 describe("splash", () => {
   const html = readFileSync(join(ROOT, "index.html"), "utf8")
-  const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? ""
+  const script = /<script\b[^>]*>([\s\S]*?)<\/script\s*>/i.exec(html)?.[1] ?? ""
 
   interface Page {
     readonly root: { dataset: Record<string, string | undefined> }
