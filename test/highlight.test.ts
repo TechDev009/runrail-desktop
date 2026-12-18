@@ -49,6 +49,8 @@ describe("syntax highlighting off the window's thread", () => {
 
   test("an unknown language or an oversized block is left plain, without starting work", async () => {
     expect(langFor("no-such-language")).toBeUndefined()
+    expect(langFor("constructor")).toBeUndefined()
+    expect(langFor("__proto__")).toBeUndefined()
     expect(await highlightHtml("x", "no-such-language")).toBeUndefined()
     expect(await highlightHtml("x".repeat(200 * 1024 + 1), "ts")).toBeUndefined()
     expect(highlightedHtml("x", "no-such-language")).toBeUndefined()
