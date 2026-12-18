@@ -9,6 +9,7 @@ import type {
   FcgLspDiagnostic,
   FcgLspHover,
   FcgLspLocation,
+  FcgLspRenamePreview,
   FcgLspStatus,
   FcgLspSymbol,
   FcgOutlineResult,
@@ -230,6 +231,8 @@ export function createTauriHost(): Host {
       call<readonly FcgLspSymbol[]>("fcg_lsp_symbols", { root, path, ...(limit === undefined ? {} : { limit }) }),
     fcgLspCalls: ({ root, path, line, col, direction, limit }) =>
       call<readonly FcgLspCallEdge[]>("fcg_lsp_calls", { root, path, line, col, ...(direction === undefined ? {} : { direction }), ...(limit === undefined ? {} : { limit }) }),
+    fcgLspRenamePreview: ({ root, path, line, col, newName }) =>
+      call<FcgLspRenamePreview>("fcg_lsp_rename_preview", { root, path, line, col, newName }),
     contextPathIgnored: (root, path) => call<boolean>("context_path_ignored", { root, path }),
     testingReadConfig: (root) => call<TestingConfigResponse>("testing_read_config", { root }),
     testingRun: ({ root, profile, approvedHash, timeoutSecs }) =>

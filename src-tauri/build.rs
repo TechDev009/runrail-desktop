@@ -160,6 +160,7 @@ const COMMANDS: &[&str] = &[
     "fcg_lsp_diagnostics",
     "fcg_lsp_symbols",
     "fcg_lsp_calls",
+    "fcg_lsp_rename_preview",
     "context_path_ignored",
     "testing_read_config",
     "testing_run",

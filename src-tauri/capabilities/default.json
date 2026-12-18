@@ -164,6 +164,7 @@
     "allow-fcg-lsp-diagnostics",
     "allow-fcg-lsp-symbols",
     "allow-fcg-lsp-calls",
+    "allow-fcg-lsp-rename-preview",
     "allow-context-path-ignored",
     "allow-testing-read-config",
     "allow-testing-run"

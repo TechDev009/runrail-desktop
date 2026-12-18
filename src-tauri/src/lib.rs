@@ -2020,6 +2020,29 @@ async fn fcg_lsp_calls(
 }
 
 #[tauri::command]
+async fn fcg_lsp_rename_preview(
+    state: tauri::State<'_, Arc<fcg_lsp::FcgLspPool>>,
+    root: String,
+    path: String,
+    line: u32,
+    col: u32,
+    new_name: String,
+) -> BridgeResult<serde_json::Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let args = serde_json::json!({
+            "path": path,
+            "line": line.max(1),
+            "col": col.max(1),
+            "newName": new_name
+        });
+        pool.call_method(&root, "lsp/renamePreview", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_LSP_TASK_FAILED", "fcg lsp rename preview task failed"))?
+}
+
+#[tauri::command]
 async fn context_path_ignored(root: String, path: String) -> BridgeResult<bool> {
     blocking(move || {
         let workspace = resolve_workspace(&root)?;
@@ -2386,6 +2409,7 @@ pub fn run() {
             fcg_lsp_diagnostics,
             fcg_lsp_symbols,
             fcg_lsp_calls,
+            fcg_lsp_rename_preview,
             context_path_ignored,
             testing_read_config,
             testing_run,

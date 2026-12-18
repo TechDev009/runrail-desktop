@@ -37,6 +37,7 @@ describe("fcg security and performance gates", () => {
       "allow-fcg-lsp-diagnostics",
       "allow-fcg-lsp-symbols",
       "allow-fcg-lsp-calls",
+      "allow-fcg-lsp-rename-preview",
     ]) {
       expect(mainCap.permissions).toContain(perm)
       expect(customCap.permissions).not.toContain(perm)

@@ -465,6 +465,7 @@ export interface Host {
   fcgLspDiagnostics?(input: { root: string; path: string; severity?: string; limit?: number }): Promise<readonly FcgLspDiagnostic[]>
   fcgLspSymbols?(input: { root: string; path: string; limit?: number }): Promise<readonly FcgLspSymbol[]>
   fcgLspCalls?(input: { root: string; path: string; line: number; col: number; direction?: "incoming" | "outgoing"; limit?: number }): Promise<readonly FcgLspCallEdge[]>
+  fcgLspRenamePreview?(input: { root: string; path: string; line: number; col: number; newName: string }): Promise<FcgLspRenamePreview>
   contextPathIgnored?(root: string, path: string): Promise<boolean>
   testingReadConfig?(root: string): Promise<TestingConfigResponse>
   testingRun?(input: { root: string; profile: "unit" | "typecheck" | "e2eSmoke"; approvedHash: string; timeoutSecs?: number }): Promise<TestingRunResponse>
@@ -1035,6 +1036,22 @@ export interface FcgLspCallEdge {
   readonly col: number
   readonly call_sites: readonly number[]
   readonly external?: boolean
+}
+
+export interface FcgLspRenameFilePreview {
+  readonly path: string
+  readonly edit_count: number
+  readonly old_hash: string
+  readonly new_hash: string
+  readonly diff: string
+}
+
+export interface FcgLspRenamePreview {
+  readonly new_name: string
+  readonly applied: boolean
+  readonly total_files: number
+  readonly total_edits: number
+  readonly files: readonly FcgLspRenameFilePreview[]
 }
 
 export interface TestingConfig {
