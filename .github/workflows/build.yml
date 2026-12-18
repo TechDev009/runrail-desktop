@@ -53,6 +53,7 @@ jobs:
 
       - name: Check the tag matches the app version and the changelog
         if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: runrail-desktop
         env:
           TAG: ${{ github.ref_name }}
           UPDATER_PUBKEY: ${{ vars.RUNRAIL_UPDATER_PUBKEY }}

@@ -1,5 +1,5 @@
 import type { HighlighterCore, ThemedToken } from "shiki/core"
-import { LANGS, THEME } from "./highlightLangs"
+import { loaderFor, THEME } from "./highlightLangs"
 
 /**
  * Shiki with its JavaScript regex engine (no WebAssembly, no eval). It runs in the highlighting
@@ -20,7 +20,7 @@ function core(): Promise<HighlighterCore> {
 }
 
 async function ensure(lang: string): Promise<HighlighterCore | undefined> {
-  const loader = Object.prototype.hasOwnProperty.call(LANGS, lang) ? LANGS[lang] : undefined
+  const loader = loaderFor(lang)
   if (loader === undefined) return undefined
   const instance = await core()
   let ready = loaded.get(lang)

@@ -5,7 +5,7 @@
 
 type Loader = () => Promise<{ default: unknown }>
 
-export const LANGS: Record<string, Loader> = {
+const LANGS: Record<string, Loader> = {
   typescript: () => import("shiki/langs/typescript.mjs"),
   tsx: () => import("shiki/langs/tsx.mjs"),
   javascript: () => import("shiki/langs/javascript.mjs"),
@@ -71,6 +71,13 @@ const ALIASES: Record<string, string> = {
   json5: "jsonc",
 }
 
+/** A Map, so a name like "constructor" is not found on the prototype chain. */
+const LOADERS: ReadonlyMap<string, Loader> = new Map(Object.entries(LANGS))
+
+export function loaderFor(lang: string): Loader | undefined {
+  return LOADERS.get(lang)
+}
+
 export const MAX_CODE = 200 * 1024
 export const THEME = "runrail"
 
@@ -81,5 +88,5 @@ export function langFor(value: string | undefined): string | undefined {
   if (name === "dockerfile") return "dockerfile"
   const extension = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : name
   const resolved = ALIASES[extension] ?? extension
-  return resolved in LANGS ? resolved : undefined
+  return LOADERS.has(resolved) ? resolved : undefined
 }
