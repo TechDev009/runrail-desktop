@@ -94,7 +94,7 @@ describe("context ring", () => {
       ["threshold", { before: 168_000, after: 6_000 }],
       ["manual", undefined],
     ])
-    const copy = timeline.items.map((item) => (item.kind === "notice" ? renderToStaticMarkup(createElement(NoticeRow, { item, threadId: "t" })).replace(/<[^>]*>/g, "") : ""))
+    const copy = timeline.items.map((item) => (item.kind === "notice" ? textOf(renderToStaticMarkup(createElement(NoticeRow, { item, threadId: "t" }))) : ""))
     expect(copy).toEqual(["Context compacted: 50K to 14K tokens.", "Context was nearly full, so it was compacted: 168K to 6K tokens.", "Context compacted to make room for more work."])
   })
 })
@@ -115,6 +115,18 @@ describe("plan limits", () => {
     expect(cleanLimits({ codex: { windows: [window("weekly", 12)], at: "now" } })).toEqual({})
   })
 })
+
+/** The text of some markup: everything outside its tags. */
+function textOf(markup: string): string {
+  let text = ""
+  let inTag = false
+  for (const char of markup) {
+    if (char === "<") inTag = true
+    else if (char === ">") inTag = false
+    else if (!inTag) text += char
+  }
+  return text
+}
 
 describe("MCP server form", () => {
   test("a command line splits like a shell's plain words and quotes, and joins back", () => {

@@ -314,13 +314,31 @@ function hostTriple(): string {
   return process.arch === "arm64" ? "aarch64-apple-darwin" : "x86_64-apple-darwin"
 }
 
+/** A failure names the tool from this list, never from the arguments, which can carry credentials. */
+const TOOL_NAMES: Readonly<Record<string, string>> = {
+  codesign: "codesign",
+  ditto: "ditto",
+  hdiutil: "hdiutil",
+  plutil: "plutil",
+  spctl: "spctl",
+  tar: "tar",
+  "bun run": "bun run",
+  "xcrun notarytool": "xcrun notarytool",
+  "xcrun stapler": "xcrun stapler",
+}
+
+function toolName(command: readonly string[]): string {
+  const [file = "", first = ""] = command
+  return TOOL_NAMES[`${file} ${first}`] ?? TOOL_NAMES[file] ?? "a command"
+}
+
 function run(command: readonly string[], options: { cwd?: string; env?: Record<string, string | undefined>; capture?: boolean } = {}): { stdout: string; stderr: string } {
   const [file = "", ...args] = command
   const result = spawnSync(file, args, { cwd: options.cwd, env: options.env ?? process.env, encoding: "utf8", stdio: options.capture === true ? "pipe" : "inherit", maxBuffer: 64 * 1024 * 1024 })
   if (result.error !== undefined) throw result.error
   if (result.status !== 0) {
     const detail = options.capture === true ? `: ${`${result.stderr}${result.stdout}`.trim().slice(-2_000)}` : ""
-    throw new Error(`${command.slice(0, 2).join(" ")} failed (exit ${String(result.status)})${detail}`)
+    throw new Error(`${toolName(command)} failed (exit ${String(result.status)})${detail}`)
   }
   return { stdout: result.stdout ?? "", stderr: result.stderr ?? "" }
 }
