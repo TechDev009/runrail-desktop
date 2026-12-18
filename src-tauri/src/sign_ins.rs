@@ -83,7 +83,8 @@ impl Saved {
         if !self.usable() {
             return None;
         }
-        let mut builder = Cookie::build((self.name.clone(), self.value.clone())).domain(self.domain.clone()).path(self.path.clone()).secure(self.secure).http_only(self.http_only);
+        // Always Secure: a sign-in is never handed back over plain http.
+        let mut builder = Cookie::build((self.name.clone(), self.value.clone())).domain(self.domain.clone()).path(self.path.clone()).secure(true).http_only(self.http_only);
         builder = match self.same_site.as_deref() {
             Some("strict") => builder.same_site(SameSite::Strict),
             Some("lax") => builder.same_site(SameSite::Lax),
@@ -334,5 +335,13 @@ mod tests {
         assert!(Saved { value: "a\nb".into(), ..cookie("a", "x", None) }.to_cookie().is_none());
         // A cookie WebKit returns without a domain is not kept.
         assert!(Saved::from_cookie(&Cookie::new("a", "b")).is_none());
+    }
+
+    #[test]
+    fn a_restored_cookie_is_always_secure() {
+        for domain in ["example.com", "192.168.1.5", "localhost"] {
+            let plain = Saved { secure: false, ..cookie("a", domain, None) };
+            assert_eq!(plain.to_cookie().unwrap().secure(), Some(true), "{domain}");
+        }
     }
 }

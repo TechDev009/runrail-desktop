@@ -50,6 +50,6 @@ export function ciFixMessage(input: { readonly owner: string; readonly repo: str
 
 /** The pull request a CI message was about, read back for the bubble. */
 export function ciLogsOf(text: string): { readonly number: number } | undefined {
-  const match = new RegExp(`\\n\\n${OPEN.replace(/[[\]#]/g, "\\$&")}(\\d{1,10}) in `).exec(text)
+  const match = new RegExp(`\\n\\n${OPEN.replace(/[\\[\]#]/g, "\\$&")}(\\d{1,10}) in `).exec(text)
   return match === null ? undefined : { number: Number(match[1]) }
 }

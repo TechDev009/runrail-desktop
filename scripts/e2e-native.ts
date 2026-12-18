@@ -423,8 +423,8 @@ async function main(): Promise<number> {
       await sleep(1000)
       await loaded()
       for (const header of ["Bearer wrong", ""]) {
-        const response = await fetch(`http://127.0.0.1:${String(automationClient.port)}/eval`, { method: "POST", headers: header === "" ? {} : { authorization: header }, body: "return 1" })
-        expect(response.status === 401, `a request with ${header === "" ? "no token" : "a wrong token"} got ${String(response.status)}`)
+        const status = await automationClient.probe(header)
+        expect(status === 401, `a request with ${header === "" ? "no token" : "a wrong token"} got ${String(status)}`)
       }
       return "page loaded; wrong and missing tokens get 401"
     })
@@ -973,7 +973,8 @@ async function previewChecks(client: Automation, page: PageRunner, url: string):
       await sleep(250)
     }
   }
-  const frameBox = (selector: string) => `(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.max(0, Math.round(box.left)), y: Math.max(0, Math.round(box.top)), width: Math.round(box.width), height: Math.round(box.height) } })()`
+  // A fixed string: nothing is spliced into the page script.
+  const BROWSER_FRAME_BOX = `(() => { const box = document.querySelector(".browser-frame").getBoundingClientRect(); return { x: Math.max(0, Math.round(box.left)), y: Math.max(0, Math.round(box.top)), width: Math.round(box.width), height: Math.round(box.height) } })()`
 
   let tab = ""
   let threadId = ""
@@ -990,7 +991,7 @@ async function previewChecks(client: Automation, page: PageRunner, url: string):
       const tab = newPanelTab(thread.id, "browser", ${JSON.stringify(url)}, { show: true })
       await until(() => usePreviews.getState()[tab]?.title === "e2e page", 30000, "the page to load")
       await frame(300)
-      return { tab, threadId: thread.id, box: ${frameBox(".browser-frame")} }`)
+      return { tab, threadId: thread.id, box: ${BROWSER_FRAME_BOX} }`)
     tab = opened.tab
     threadId = opened.threadId
     await settle({ [tab]: opened.box })
@@ -1001,22 +1002,22 @@ async function previewChecks(client: Automation, page: PageRunner, url: string):
       const pointer = (type, clientX) => handle.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: "mouse", isPrimary: true, clientX, clientY: box.top + box.height / 2, button: 0, buttons: type === "pointerup" ? 0 : 1 }))
       pointer("pointerdown", x); pointer("pointermove", x - 120); pointer("pointerup", x - 120)
       await frame(400)
-      return ${frameBox(".browser-frame")}`)
+      return ${BROWSER_FRAME_BOX}`)
     expect(handle.width >= opened.box.width + 100, `the panel did not widen: ${boxText(handle)}`)
     const widened = await settle({ [tab]: handle })
     const before = await page<{ readonly width: number; readonly height: number }>(`return { width: innerWidth, height: innerHeight }`)
     expect((await client.windowSize(before.width - 160, before.height - 100)).ok, "the window was not resized")
-    const smaller = await page<Box>(`await until(() => innerWidth <= ${String(before.width - 150)}, 10000, "the smaller window"); await frame(400); return ${frameBox(".browser-frame")}`)
+    const smaller = await page<Box>(`await until(() => innerWidth <= ${String(before.width - 150)}, 10000, "the smaller window"); await frame(400); return ${BROWSER_FRAME_BOX}`)
     await settle({ [tab]: smaller })
     expect((await client.windowSize(before.width, before.height)).ok, "the window was not resized back")
-    const back = await page<Box>(`await until(() => innerWidth >= ${String(before.width - 1)}, 10000, "the window back"); await frame(400); return ${frameBox(".browser-frame")}`)
+    const back = await page<Box>(`await until(() => innerWidth >= ${String(before.width - 1)}, 10000, "the window back"); await frame(400); return ${BROWSER_FRAME_BOX}`)
     await settle({ [tab]: back })
     return `${boxText(opened.box)}; panel dragged ${boxText(widened[tab] ?? handle)}; window -160x-100 ${boxText(smaller)}; back ${boxText(back)}`
   })
   if (tab === "") return
 
   await check("previews hide with their tab, show again, and three artboards sit side by side at their own widths", async () => {
-    const box = await page<Box>(`return ${frameBox(".browser-frame")}`)
+    const box = await page<Box>(`return ${BROWSER_FRAME_BOX}`)
     await page(`
       const { newPanelTab } = await import("/src/app/panels.ts")
       newPanelTab(${JSON.stringify(threadId)}, "files", undefined, { show: true })
@@ -1116,7 +1117,7 @@ async function previewChecks(client: Automation, page: PageRunner, url: string):
       const box = await page<Box>(`
         window.__e2eDown = 0
         window.addEventListener("mousedown", () => { window.__e2eDown += 1 }, true)
-        return ${frameBox(".browser-frame")}`)
+        return ${BROWSER_FRAME_BOX}`)
       const window = xdotool("search", "--onlyvisible", "--name", "^Runrail$").trim().split("\n")[0] ?? ""
       expect(window !== "", "the app's window was not found")
       const geometry = Object.fromEntries(xdotool("getwindowgeometry", "--shell", window).trim().split("\n").map((line) => line.split("=")))
@@ -1184,7 +1185,7 @@ async function previewChecks(client: Automation, page: PageRunner, url: string):
         expect(opened.length === 1 && opened[0] === "palette true", `Cmd+K in the preview gave ${JSON.stringify(opened)}`)
         // The palette covers the preview, which hides until it closes.
         await page(`const { set } = await import("/src/app/store.ts"); set({ palette: false }); await frame(300); return true`)
-        await settle({ [tab]: await page<Box>(`return ${frameBox(".browser-frame")}`) })
+        await settle({ [tab]: await page<Box>(`return ${BROWSER_FRAME_BOX}`) })
         await press("mod+b")
         await changes(3)
         await press("mod+b")

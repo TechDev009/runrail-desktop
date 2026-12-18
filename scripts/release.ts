@@ -185,6 +185,16 @@ const SIGNING_ENVIRONMENT = [
   "TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PATH", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
 ] as const
 
+/** A message with every signing value in the environment taken out, for a log that outlives the run. */
+export function withoutSecrets(message: string, env: Readonly<Record<string, string | undefined>>): string {
+  let clean = message
+  for (const name of SIGNING_ENVIRONMENT) {
+    const value = env[name]
+    if (value !== undefined && value.length >= 4) clean = clean.split(value).join("[hidden]")
+  }
+  return clean
+}
+
 export function macBuildEnvironment(env: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> {
   const kept = { ...env }
   for (const name of SIGNING_ENVIRONMENT) delete kept[name]
@@ -304,13 +314,31 @@ function hostTriple(): string {
   return process.arch === "arm64" ? "aarch64-apple-darwin" : "x86_64-apple-darwin"
 }
 
+/** A failure names the tool from this list, never from the arguments, which can carry credentials. */
+const TOOL_NAMES: Readonly<Record<string, string>> = {
+  codesign: "codesign",
+  ditto: "ditto",
+  hdiutil: "hdiutil",
+  plutil: "plutil",
+  spctl: "spctl",
+  tar: "tar",
+  "bun run": "bun run",
+  "xcrun notarytool": "xcrun notarytool",
+  "xcrun stapler": "xcrun stapler",
+}
+
+function toolName(command: readonly string[]): string {
+  const [file = "", first = ""] = command
+  return TOOL_NAMES[`${file} ${first}`] ?? TOOL_NAMES[file] ?? "a command"
+}
+
 function run(command: readonly string[], options: { cwd?: string; env?: Record<string, string | undefined>; capture?: boolean } = {}): { stdout: string; stderr: string } {
   const [file = "", ...args] = command
   const result = spawnSync(file, args, { cwd: options.cwd, env: options.env ?? process.env, encoding: "utf8", stdio: options.capture === true ? "pipe" : "inherit", maxBuffer: 64 * 1024 * 1024 })
   if (result.error !== undefined) throw result.error
   if (result.status !== 0) {
     const detail = options.capture === true ? `: ${`${result.stderr}${result.stdout}`.trim().slice(-2_000)}` : ""
-    throw new Error(`${command.slice(0, 2).join(" ")} failed (exit ${String(result.status)})${detail}`)
+    throw new Error(`${toolName(command)} failed (exit ${String(result.status)})${detail}`)
   }
   return { stdout: result.stdout ?? "", stderr: result.stderr ?? "" }
 }
@@ -441,7 +469,7 @@ if (import.meta.main) {
     else if (command === "feed") writeFeed(process.argv.slice(3))
     else throw new Error("usage: bun scripts/release.ts config|mac|manifest|feed")
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error))
+    console.error(withoutSecrets(error instanceof Error ? error.message : String(error), process.env))
     process.exit(1)
   }
 }

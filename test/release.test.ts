@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { githubReleasePlatforms, grantedEntitlements, linuxPlatforms, macBuildEnvironment, macOptions, macReleaseConfig, macSignCommands, notaryCredentials, releaseConfig, updateManifest } from "../scripts/release"
+import { githubReleasePlatforms, grantedEntitlements, linuxPlatforms, macBuildEnvironment, macOptions, macReleaseConfig, macSignCommands, notaryCredentials, releaseConfig, updateManifest, withoutSecrets } from "../scripts/release"
 
 const dirs: string[] = []
 afterAll(() => {
@@ -148,4 +148,10 @@ test("an unsigned bundle is not offered, and a release feed needs a real reposit
   expect(() => githubReleasePlatforms(["A_0.1.0_amd64.deb", "A_0.1.0_amd64.deb.sig", "B_0.1.0_amd64.deb", "B_0.1.0_amd64.deb.sig"], () => "s", "o/r", "v0.1.0")).toThrow("two bundles for linux-x86_64-deb")
   expect(() => githubReleasePlatforms([], () => "s", "https://github.com/o/r", "v0.1.0")).toThrow("owner/name")
   expect(() => githubReleasePlatforms([], () => "s", "o/r", "0.1.0")).toThrow("v<semver>")
+})
+
+test("a failure message leaves out every signing value in the environment", () => {
+  const env = { APPLE_API_KEY: "ABC123DEF4", APPLE_API_ISSUER: "69a6de70-0000-0000-0000-000000000000", HOME: "/Users/me" }
+  expect(withoutSecrets("notarytool failed with ABC123DEF4 for 69a6de70-0000-0000-0000-000000000000 in /Users/me", env)).toBe("notarytool failed with [hidden] for [hidden] in /Users/me")
+  expect(withoutSecrets("nothing to hide", {})).toBe("nothing to hide")
 })

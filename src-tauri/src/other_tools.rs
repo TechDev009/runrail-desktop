@@ -613,8 +613,8 @@ mod tests {
 
         let found = scan(&home, Some(&project.to_string_lossy())).unwrap();
         let json = serde_json::to_string(&found).unwrap();
-        for secret in ["ghp_secret_value_never_returned", "sk-literal-secret", "secret-team"] {
-            assert!(!json.contains(secret), "{secret} leaked");
+        for (index, secret) in ["ghp_secret_value_never_returned", "sk-literal-secret", "secret-team"].into_iter().enumerate() {
+            assert!(!json.contains(secret), "secret {index} leaked");
         }
 
         assert_eq!(found.instructions.iter().map(|item| (item.tool, item.scope)).collect::<Vec<_>>(), vec![("claude-code", Scope::Global), ("gemini", Scope::Project)]);

@@ -1161,5 +1161,5 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
 
 /** A file named in a message. A path with a space is quoted, so the model reads all of it as one path. */
 export function mentionOf(path: string): string {
-  return /\s/.test(path) ? `@"${path.replace(/"/g, '\\"')}"` : `@${path}`
+  return /\s/.test(path) ? `@${JSON.stringify(path)}` : `@${path}`
 }
