@@ -91,7 +91,7 @@ export function Sidebar() {
   return (
     <aside className="sidebar" style={{ width }} aria-label={workspaceMode === "ide" ? "IDE Explorer" : "Projects and threads"}>
       <div className="sidebar-top" data-tauri-drag-region>
-        <ModeSwitch compact={width < 232} />
+        <ModeSwitch />
         <IconButton label="Hide sidebar" kbd="mod+b" size="sm" onClick={() => setLayout({ sidebarOpen: false })}>
           <PanelLeftClose size={16} />
         </IconButton>

@@ -95,7 +95,7 @@ objc2-avf-audio = "0.3"
 objc2-foundation = "0.3"
 # A browser preview's screenshot: WebKit's snapshot of the view, encoded as JPEG; and, for the
 # debug-only automation socket, a key pressed in a preview. Already in the dependency tree through wry.
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSBitmapImageRep", "NSEvent", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem", "NSResponder", "NSRunningApplication", "NSWindow", "NSWorkspace", "libc"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSBitmapImageRep", "NSButton", "NSControl", "NSEvent", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem", "NSResponder", "NSRunningApplication", "NSView", "NSWindow", "NSWorkspace", "libc"] }
 # Computer use: the windows on screen and the input posted to them. Already in the
 # dependency tree.
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFCGTypes"] }

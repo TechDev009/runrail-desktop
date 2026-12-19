@@ -34,7 +34,7 @@ export function SidebarReveal() {
       <IconButton label="Show sidebar" kbd="mod+b" size="sm" onClick={() => setLayout({ sidebarOpen: true })}>
         <PanelLeft size={16} />
       </IconButton>
-      <ModeSwitch compact />
+      <ModeSwitch />
       <IconButton label="New thread" kbd="mod+n" size="sm" onClick={() => startNewThread()}>
         <SquarePen size={16} />
       </IconButton>

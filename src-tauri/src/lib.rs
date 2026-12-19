@@ -51,6 +51,8 @@ mod skills;
 mod store;
 mod tailscale;
 mod test_runner;
+#[cfg(target_os = "macos")]
+mod titlebar;
 mod update;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod voice;
@@ -2489,6 +2491,8 @@ pub fn run() {
             });
             if let Some(window) = app.get_webview_window("main") {
                 restore_window(&window, &app_data);
+                #[cfg(target_os = "macos")]
+                titlebar::position_traffic_lights(&window);
                 #[cfg(target_os = "linux")]
                 preview_gtk::install(&window);
             }
@@ -2538,6 +2542,8 @@ pub fn run() {
                 background::hide(app.handle());
             } else if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
+                #[cfg(target_os = "macos")]
+                titlebar::position_traffic_lights(&window);
             }
             Ok(())
         })
@@ -2549,6 +2555,12 @@ pub fn run() {
                     let _ = window.hide();
                 }
                 return;
+            }
+            #[cfg(target_os = "macos")]
+            if matches!(event, tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(true)) {
+                if let Some(wv) = window.app_handle().get_webview_window("main") {
+                    titlebar::position_traffic_lights(&wv);
+                }
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 // Pending work keeps the app in the menu bar; only Quit stops it.
