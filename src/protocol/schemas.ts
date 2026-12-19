@@ -823,14 +823,34 @@ export const PullRequestEntrySchema = z.looseObject({
 })
 export type PullRequestEntry = z.infer<typeof PullRequestEntrySchema>
 
+export const IssueCommentSchema = z.looseObject({
+  author: z.string().max(64).optional(),
+  body: z.string().max(8_000),
+  createdAt: z.number().optional(),
+  url: z.string().max(2048).optional(),
+})
+export type IssueComment = z.infer<typeof IssueCommentSchema>
+
+export const IssueLabelSchema = z.looseObject({
+  name: z.string().min(1).max(50),
+  color: z.string().max(16).optional(),
+  description: z.string().max(256).optional(),
+})
+export type IssueLabelEntry = z.infer<typeof IssueLabelSchema>
+
 export const IssueEntrySchema = z.looseObject({
   number: z.number().int().positive(),
   url: z.string().max(2048).optional(),
   title: z.string().min(1).max(256),
+  state: z.enum(["open", "closed"]).optional().catch(undefined),
   author: z.string().max(64).optional(),
   labels: z.array(z.string().max(50)).max(20).catch([]),
+  assignees: z.array(z.string().max(64)).max(20).optional().catch(undefined),
+  commentsCount: z.number().int().nonnegative().optional().catch(undefined),
   updatedAt: z.number().optional(),
+  closedAt: z.number().optional(),
   body: z.string().max(8_000).optional(),
+  comments: z.array(IssueCommentSchema).max(50).optional().catch(undefined),
 })
 export type IssueEntry = z.infer<typeof IssueEntrySchema>
 
@@ -841,6 +861,23 @@ export const IssueListSchema = z.looseObject({
 })
 
 export const IssueViewSchema = z.looseObject({ owner: z.string().max(100), repo: z.string().max(100), issue: IssueEntrySchema })
+
+export const IssueMetaSchema = z.looseObject({
+  owner: z.string().max(100),
+  repo: z.string().max(100),
+  labels: z.array(IssueLabelSchema).max(100).catch([]),
+  assignees: z.array(z.string().max(64)).max(100).catch([]),
+})
+export type IssueMeta = z.infer<typeof IssueMetaSchema>
+
+export const IssueWriteResultSchema = z.looseObject({
+  owner: z.string().max(100).optional(),
+  repo: z.string().max(100).optional(),
+  number: z.number().int().positive().optional(),
+  url: z.string().max(2048).optional(),
+  state: z.enum(["open", "closed"]).optional().catch(undefined),
+})
+export type IssueWriteResult = z.infer<typeof IssueWriteResultSchema>
 
 /** `.runrail/worktree.json` as the engine read it, and the hash a person approves. */
 export const WorktreeScriptsSchema = z.looseObject({
@@ -1189,8 +1226,8 @@ export const SetupRunSchema = z.looseObject({
     ])
     .optional(),
   error: z.looseObject({ code: z.string().max(64), message: z.string().max(500) }).optional(),
-  /** The workflow run whose step this is. */
-  owner: z.looseObject({ kind: z.literal("workflow"), runId: z.string().max(80), name: z.string().max(80) }).optional().catch(undefined),
+  /** The workflow or bot run whose step this is. */
+  owner: z.looseObject({ kind: z.enum(["workflow", "bot"]), runId: z.string().max(80), name: z.string().max(80) }).optional().catch(undefined),
 })
 export type SetupRun = z.infer<typeof SetupRunSchema>
 export const SetupRunListSchema = z.looseObject({ runs: z.array(SetupRunSchema).max(64) })
@@ -1564,3 +1601,116 @@ export const GithubRelayEventSchema = z.looseObject({
 export type GithubRelayEvent = z.infer<typeof GithubRelayEventSchema>
 
 export const GithubRelayEventsSchema = z.looseObject({ events: z.array(z.unknown()).max(100) })
+
+// Bots --------------------------------------------------------------------------------
+
+export const BotTriggerKindSchema = z.enum(["manual", "schedule", "github-issue-opened", "pr-opened", "pr-review-requested", "webhook"])
+export type BotTriggerKind = z.infer<typeof BotTriggerKindSchema>
+
+export const BotTriggerSchema = z.discriminatedUnion("kind", [
+  z.looseObject({ kind: z.literal("manual") }),
+  z.looseObject({ kind: z.literal("schedule"), schedule: ScheduleSchema }),
+  z.looseObject({ kind: z.literal("github-issue-opened"), labels: z.array(z.string().max(64)).max(10).optional().catch(undefined) }),
+  z.looseObject({ kind: z.literal("pr-opened") }),
+  z.looseObject({ kind: z.literal("pr-review-requested") }),
+  z.looseObject({ kind: z.literal("webhook") }),
+])
+export type BotTrigger = z.infer<typeof BotTriggerSchema>
+
+export const BotBudgetSchema = z.looseObject({
+  maxMinutes: z.number().int().min(1).max(240),
+  maxRunsPerHour: z.number().int().min(1).max(60),
+})
+export type BotBudget = z.infer<typeof BotBudgetSchema>
+
+export const BotRunRecordSchema = z.looseObject({
+  runId: z.string().max(128),
+  trigger: BotTriggerKindSchema.catch("manual"),
+  ref: z.string().max(128).optional().catch(undefined),
+  state: RunState,
+  startedAt: z.number(),
+  endedAt: z.number().optional(),
+  error: z.string().max(64).optional().catch(undefined),
+})
+export type BotRunRecord = z.infer<typeof BotRunRecordSchema>
+
+export const BotSchema = z.looseObject({
+  id: z.string().min(1).max(64),
+  name: z.string().min(1).max(80),
+  description: z.string().max(500).optional(),
+  state: z.enum(["on", "off"]),
+  trigger: BotTriggerSchema,
+  role: SetupRoleSchema,
+  where: z.enum(["worktree", "checkout"]),
+  readOnly: z.literal(true).optional().catch(undefined),
+  budget: BotBudgetSchema,
+  project: z.string().max(256).optional(),
+  root: z.string().max(1_024).optional(),
+  memoryScope: z.string().min(1).max(80),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+  enabledAt: z.number().optional(),
+  firedAt: z.number().optional(),
+  runs: z
+    .array(z.unknown())
+    .max(30)
+    .catch([])
+    .transform((items) => parseList(BotRunRecordSchema, items, 30)),
+})
+export type BotInfo = z.infer<typeof BotSchema>
+
+export const BotListSchema = z.looseObject({
+  bots: z.array(z.unknown()).max(128).transform((items) => parseList(BotSchema, items, 128)),
+})
+
+export const BotDetailSchema = z.looseObject({
+  bot: BotSchema,
+  soul: z.string().max(16_000),
+})
+export type BotDetail = z.infer<typeof BotDetailSchema>
+
+export const BotEnableSchema = z.looseObject({ bot: BotSchema })
+
+export const BotSoulSchema = z.looseObject({
+  id: z.string().min(1).max(64),
+  soul: z.string().max(16_000),
+})
+
+export const BotTemplateSchema = z.looseObject({
+  id: z.string().min(1).max(64),
+  name: z.string().min(1).max(80),
+  description: z.string().max(500),
+  trigger: BotTriggerSchema,
+  role: SetupRoleSchema,
+  where: z.enum(["worktree", "checkout"]),
+  readOnly: z.literal(true).optional().catch(undefined),
+  budget: BotBudgetSchema,
+  soul: z.string().max(16_000),
+})
+export type BotTemplate = z.infer<typeof BotTemplateSchema>
+
+export const BotTemplatesSchema = z.looseObject({
+  templates: z.array(z.unknown()).max(32).transform((items) => parseList(BotTemplateSchema, items, 32)),
+})
+
+export const BotRunStatusSchema = z.looseObject({
+  runId: z.string().max(128),
+  botId: z.string().max(64),
+  botName: z.string().max(80),
+  memoryScope: z.string().max(80),
+  trigger: BotTriggerKindSchema.catch("manual"),
+  ref: z.string().max(128).optional().catch(undefined),
+  state: RunState,
+  startedAt: z.number(),
+  endedAt: z.number().optional(),
+  worktree: z.string().max(64).optional(),
+  setupRunId: z.string().max(80).optional(),
+  error: z.looseObject({ code: z.string().max(64), message: z.string().max(500) }).optional(),
+})
+export type BotRunStatus = z.infer<typeof BotRunStatusSchema>
+
+export const BotRunListSchema = z.looseObject({
+  runs: z.array(z.unknown()).max(64).transform((items) => parseList(BotRunStatusSchema, items, 64)),
+})
+
+export const BotDeleteSchema = z.looseObject({ deleted: z.boolean() })

@@ -129,7 +129,7 @@
   background: var(--accent-soft);
   border: 0;
   border-radius: var(--radius-xs);
-  cursor: pointer;
+  cursor: default;
 }
 
 .evals-job:disabled {

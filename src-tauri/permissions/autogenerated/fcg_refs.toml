@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fcg-refs"
+description = "Enables the fcg_refs command without any pre-configured scope."
+commands.allow = ["fcg_refs"]
+
+[[permission]]
+identifier = "deny-fcg-refs"
+description = "Denies the fcg_refs command without any pre-configured scope."
+commands.deny = ["fcg_refs"]

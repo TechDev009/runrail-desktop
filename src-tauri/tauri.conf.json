@@ -45,7 +45,8 @@
     "active": true,
     "targets": "all",
     "externalBin": [
-      "binaries/runrail"
+      "binaries/runrail",
+      "binaries/runraild"
     ],
     "macOS": {
       "minimumSystemVersion": "13.0"

@@ -3475,7 +3475,7 @@
   border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--surface-2);
-  cursor: pointer;
+  cursor: default;
   transition:
     border-color 140ms var(--ease),
     background 140ms var(--ease),
@@ -3691,7 +3691,7 @@
   font: inherit;
   font-size: var(--fs-xs);
   font-weight: 500;
-  cursor: pointer;
+  cursor: default;
   transition:
     color var(--t-fast) var(--ease),
     border-color var(--t-fast) var(--ease);
@@ -4003,7 +4003,7 @@
   padding: var(--sp-2) var(--sp-4);
   color: var(--text-2);
   font-size: var(--fs-sm);
-  cursor: pointer;
+  cursor: default;
 }
 
 .import-select-all:hover {
@@ -4081,7 +4081,7 @@
 }
 
 .advanced-details > summary {
-  cursor: pointer;
+  cursor: default;
   color: var(--text-2);
   font-size: var(--fs-sm);
   padding: var(--sp-6) 0;
@@ -4122,7 +4122,7 @@
   align-items: center;
   gap: var(--sp-8);
   min-width: 0;
-  cursor: pointer;
+  cursor: default;
 }
 
 .model-pick input:disabled + .model-name {
@@ -4182,7 +4182,7 @@
   gap: var(--sp-6);
   font-size: var(--fs-sm);
   color: var(--text-2);
-  cursor: pointer;
+  cursor: default;
 }
 
 /* Every folder's sessions: a folder's line, then its sessions. */
@@ -4353,7 +4353,7 @@
   background: var(--surface-2);
   color: var(--text);
   font-size: var(--fs-xs);
-  cursor: pointer;
+  cursor: default;
   transition: border-color var(--t-fast), opacity var(--t-fast);
 }
 

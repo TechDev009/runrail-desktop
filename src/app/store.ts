@@ -117,6 +117,7 @@ export interface GitView {
 export type View =
   | { readonly kind: "thread" }
   | { readonly kind: "reviews" }
+  | { readonly kind: "issues" }
   /** Setups and their runs; `runId` opens one run. */
   | { readonly kind: "agents"; readonly runId?: string }
   | { readonly kind: "evals"; readonly runId?: string }
@@ -128,6 +129,8 @@ export type View =
   | { readonly kind: "machines" }
   /** Workflows: a project's, one workflow, one of its runs. */
   | { readonly kind: "workflows"; readonly projectId?: string; readonly workflowId?: string; readonly runId?: string }
+  /** Local-first persistent bots; `botId` opens one bot. */
+  | { readonly kind: "bots"; readonly botId?: string }
   /** Integrations: connectors, MCP servers, who may use what, plugins and skills. */
   | { readonly kind: "integrations"; readonly section?: "connectors" | "mcp" | "grants" | "extensions" }
   | { readonly kind: "compare"; readonly groupId: string }

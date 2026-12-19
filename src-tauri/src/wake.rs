@@ -110,6 +110,7 @@ pub fn plist(label: &str, engine: &Path, app: &Path, path_env: &str) -> String {
 fn domain() -> String {
     // SAFETY: getuid has no preconditions and cannot fail.
     #[cfg(unix)]
+    #[allow(unsafe_code)]
     let uid = unsafe { libc::getuid() };
     // Only launchd reads it; elsewhere `status` answers Unavailable, so nothing is set.
     #[cfg(not(unix))]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fcg-review"
+description = "Enables the fcg_review command without any pre-configured scope."
+commands.allow = ["fcg_review"]
+
+[[permission]]
+identifier = "deny-fcg-review"
+description = "Denies the fcg_review command without any pre-configured scope."
+commands.deny = ["fcg_review"]

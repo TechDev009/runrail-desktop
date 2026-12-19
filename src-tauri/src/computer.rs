@@ -419,7 +419,9 @@ fn describe(app: &AllowedApp, window: &Window, size: (u32, u32)) -> String {
     format!("{} ({}){}: {} by {} pixels. x and y for the other computer tools are pixels in this image.", app.name, app.bundle_id, title, size.0, size.1)
 }
 
-fn answer(result: Result<(String, Option<(String, u32, u32)>), Refusal>) -> Value {
+type ActionOutput = Result<(String, Option<(String, u32, u32)>), Refusal>;
+
+fn answer(result: ActionOutput) -> Value {
     match result {
         Ok((text, None)) => json!({ "ok": true, "result": { "text": text } }),
         Ok((text, Some((data, _, _)))) => json!({ "ok": true, "result": { "text": text, "image": { "mediaType": "image/jpeg", "dataBase64": data } } }),
@@ -503,7 +505,7 @@ pub fn picture(_window: &Window) -> Result<(String, u32, u32), String> {
 }
 
 #[cfg(target_os = "macos")]
-fn run(own: &str, action: &str, params: &Value) -> Result<(String, Option<(String, u32, u32)>), Refusal> {
+fn run(own: &str, action: &str, params: &Value) -> ActionOutput {
     use std::time::Duration;
     let action = parse_action(action, params)?;
     let apps = allowed();
@@ -514,7 +516,7 @@ fn run(own: &str, action: &str, params: &Value) -> Result<(String, Option<(Strin
         }
         let mut text = String::new();
         if !apps.is_empty() {
-            let running = mac::running_apps(own);
+            let running = running_apps(own);
             let lines: Vec<String> = apps.iter().map(|app| format!("- {} ({}){}", app.name, app.bundle_id, if running.iter().any(|entry| entry.bundle_id == app.bundle_id) { "" } else { ", not running" })).collect();
             text = format!("Apps you may use, as the person allowed them:\n{}", lines.join("\n"));
         }
@@ -538,7 +540,7 @@ fn run(own: &str, action: &str, params: &Value) -> Result<(String, Option<(Strin
     if never(&app.bundle_id) || app.bundle_id.eq_ignore_ascii_case(own) {
         return Err(refuse("COMPUTER_DENIED", "agents may not use this app"));
     }
-    let access = mac::access();
+    let access = access();
     if !access.screen {
         return Err(refuse("COMPUTER_PERMISSION", "Runrail needs Screen Recording access to see apps. The person grants it in System Settings, Privacy & Security, then reopens Runrail."));
     }
@@ -595,7 +597,7 @@ fn run(own: &str, action: &str, params: &Value) -> Result<(String, Option<(Strin
 
 /// One request on a booted simulator the person lets agents use: `simctl` captures it, `idb` sends input.
 #[cfg(target_os = "macos")]
-fn simulator_run(device: &crate::simulator::Device, action: &Action) -> Result<(String, Option<(String, u32, u32)>), Refusal> {
+fn simulator_run(device: &crate::simulator::Device, action: &Action) -> ActionOutput {
     use crate::simulator;
     let failed = |message: String| refuse("COMPUTER_FAILED", message);
     let side = MAX_SIDE as u32;
@@ -694,7 +696,7 @@ fn emulator_named(apps: &[AllowedApp], named: &str) -> Option<crate::android::De
 }
 
 /// One request on a running emulator the person lets agents use, all through `adb`.
-fn emulator_run(device: &crate::android::Device, action: &Action) -> Result<(String, Option<(String, u32, u32)>), Refusal> {
+fn emulator_run(device: &crate::android::Device, action: &Action) -> ActionOutput {
     use crate::android;
     let failed = |error: BridgeError| refuse("COMPUTER_FAILED", error.message);
     let outside = || refuse("COMPUTER_DENIED", "that point is outside the emulator's screen; take a new screenshot");
@@ -816,11 +818,14 @@ mod mac {
         fn AXIsProcessTrustedWithOptions(options: *const c_void) -> bool;
     }
 
+    #[allow(unsafe_code)]
     pub fn access() -> Access {
+        // SAFETY: `AXIsProcessTrusted` has no preconditions and takes no arguments.
         Access { supported: true, screen: CGPreflightScreenCaptureAccess(), accessibility: unsafe { AXIsProcessTrusted() }, ..Access::default() }
     }
 
     /// Shows the system's own request, which lists Runrail in System Settings for the person to turn on.
+    #[allow(unsafe_code)]
     pub fn request_access(kind: &str) -> Access {
         match kind {
             "screen" => {
@@ -830,6 +835,7 @@ mod mac {
                 let key = NSString::from_str("AXTrustedCheckOptionPrompt");
                 let yes = NSNumber::new_bool(true);
                 let options: Retained<NSDictionary<NSString, NSNumber>> = NSDictionary::from_slices(&[&*key], &[&*yes]);
+                // SAFETY: `options` is a valid retained `NSDictionary` toll-free bridged to `CFDictionaryRef`.
                 let _ = unsafe { AXIsProcessTrustedWithOptions(Retained::as_ptr(&options).cast()) };
             }
             _ => {}
@@ -851,7 +857,7 @@ mod mac {
             let name = app.localizedName().map(|name| name.to_string()).unwrap_or_else(|| bundle_id.clone());
             apps.push(RunningApp { never: never(&bundle_id), bundle_id, name });
         }
-        apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        apps.sort_by_key(|app| app.name.to_lowercase());
         apps
     }
 
@@ -916,13 +922,15 @@ mod mac {
         let Some(list) = CGWindowListCopyWindowInfo(CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements, kCGNullWindowID) else {
             return Vec::new();
         };
-        // Safety: a CFArray of CFDictionary is toll-free bridged to NSArray of NSDictionary, and `list` outlives the borrow.
+        // SAFETY: a CFArray of CFDictionary is toll-free bridged to NSArray of NSDictionary, and `list` outlives the borrow.
+        #[allow(unsafe_code)]
         let array: &NSArray<NSDictionary<NSString, AnyObject>> = unsafe { &*(objc2_core_foundation::CFRetained::as_ptr(&list).as_ptr() as *const NSArray<NSDictionary<NSString, AnyObject>>) };
         let mut windows = Vec::new();
         for entry in array.iter() {
             let bounds = entry.objectForKey(&NSString::from_str("kCGWindowBounds")).and_then(|value| value.downcast::<NSDictionary>().ok());
             let Some(bounds) = bounds else { continue };
-            // Safety: the bounds dictionary holds NSString keys and NSNumber values.
+            // SAFETY: the bounds dictionary holds NSString keys and NSNumber values.
+            #[allow(unsafe_code)]
             let bounds: &NSDictionary<NSString, AnyObject> = unsafe { &*(Retained::as_ptr(&bounds) as *const NSDictionary<NSString, AnyObject>) };
             let (Some(id), Some(pid), Some(x), Some(y), Some(width), Some(height)) = (number(&entry, "kCGWindowNumber"), number(&entry, "kCGWindowOwnerPID"), number(bounds, "X"), number(bounds, "Y"), number(bounds, "Width"), number(bounds, "Height")) else {
                 continue;
@@ -973,7 +981,8 @@ mod mac {
                     for down in [true, false] {
                         let event = CGEvent::new_keyboard_event(None, 0, down);
                         CGEvent::set_flags(event.as_deref(), CGEventFlags::empty());
-                        // Safety: `units` lives through the call and its length is passed with it.
+                        // SAFETY: `units` lives through the call and its length is passed with it.
+                        #[allow(unsafe_code)]
                         unsafe { CGEvent::keyboard_set_unicode_string(event.as_deref(), units.len() as _, units.as_ptr()) };
                         post(event);
                     }

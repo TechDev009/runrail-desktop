@@ -10,19 +10,15 @@ export function useTimelineScroll(threadId: string, loaded: boolean, lastUser: s
   const [detached, setDetached] = useState(false)
   const [readingTurn, setReadingTurn] = useState<string>()
   const following = useRef(true)
-  const frame = useRef<number | undefined>(undefined)
   const previousTop = useRef(0)
-
-  const cancel = useCallback(() => {
-    if (frame.current !== undefined) cancelAnimationFrame(frame.current)
-    frame.current = undefined
-  }, [])
+  const pinning = useRef(false)
+  const userScrolled = useRef(false)
 
   const pause = useCallback(() => {
-    cancel()
     following.current = false
+    userScrolled.current = false
     setDetached(true)
-  }, [cancel])
+  }, [])
 
   useLayoutEffect(() => {
     if (!detached) setReadingTurn(undefined)
@@ -32,17 +28,24 @@ export function useTimelineScroll(threadId: string, loaded: boolean, lastUser: s
   const alignEnd = useCallback(() => {
     const el = scrollRef.current
     if (!el) return
-    el.scrollTop = el.scrollHeight
+    const target = Math.max(0, el.scrollHeight - el.clientHeight)
+    if (Math.abs(el.scrollTop - target) <= 0.5) {
+      previousTop.current = el.scrollTop
+      return
+    }
+    pinning.current = true
+    el.scrollTop = target
     previousTop.current = el.scrollTop
+    pinning.current = false
   }, [])
 
   const jump = useCallback(() => {
-    cancel()
     following.current = true
+    userScrolled.current = false
     setDetached(false)
     setReadingTurn(undefined)
     alignEnd()
-  }, [cancel, alignEnd])
+  }, [alignEnd])
 
   useLayoutEffect(jump, [jump, threadId, loaded, lastUser, populated])
   // Returning to live output can replace many rows with one summary in this commit.
@@ -53,54 +56,44 @@ export function useTimelineScroll(threadId: string, loaded: boolean, lastUser: s
   useLayoutEffect(() => {
     const el = scrollRef.current
     if (!el) return
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce)")
-    let lastTime = 0
-    const advance = (now: number) => {
-      frame.current = undefined
-      if (!following.current) return
-      const top = el.scrollTop
-      const gap = el.scrollHeight - el.clientHeight - top
-      if (gap <= 1) return
-      if (top < previousTop.current - 1) {
-        pause()
-        return
-      }
-      const step = followStep(gap, lastTime ? now - lastTime : 16, el.clientHeight, motion.matches)
-      lastTime = now
-      el.scrollTop = top + step
-      previousTop.current = el.scrollTop
-      if (step < gap && el.scrollTop > top) frame.current = requestAnimationFrame(advance)
-    }
-    const resize = () => {
-      if (!following.current || frame.current !== undefined) return
-      lastTime = 0
-      frame.current = requestAnimationFrame(advance)
+    const syncToBottom = () => {
+      if (!following.current || userScrolled.current) return
+      alignEnd()
     }
     const scroll = () => {
+      if (pinning.current) return
       const top = el.scrollTop
-      const end = el.scrollHeight - el.clientHeight - top <= 1
+      const gap = el.scrollHeight - el.clientHeight - top
+      const end = gap <= 2
       if (end && !following.current) {
         following.current = true
+        userScrolled.current = false
         setDetached(false)
-      } else if (!end && following.current && top < previousTop.current) pause()
+      } else if (!end && following.current && (userScrolled.current || top < previousTop.current - 4)) {
+        pause()
+      }
       previousTop.current = top
     }
     const wheel = (event: WheelEvent) => {
-      if (event.deltaY < 0 && el.scrollTop > 0 && !event.ctrlKey) pause()
+      if (event.deltaY < 0 && el.scrollTop > 0 && !event.ctrlKey) {
+        userScrolled.current = true
+        pause()
+      } else if (event.deltaY > 0) {
+        userScrolled.current = false
+      }
     }
-    // The canvas grows with measured rows, while the viewport changes with the composer.
-    const observer = new ResizeObserver(resize)
+    // Pin directly when the canvas or viewport resizes while following, with no competing rAF chase loop.
+    const observer = new ResizeObserver(syncToBottom)
     observer.observe(el)
     if (el.firstElementChild) observer.observe(el.firstElementChild)
-    el.addEventListener("scroll", scroll)
+    el.addEventListener("scroll", scroll, { passive: true })
     el.addEventListener("wheel", wheel, { passive: true })
     return () => {
-      cancel()
       observer.disconnect()
       el.removeEventListener("scroll", scroll)
       el.removeEventListener("wheel", wheel)
     }
-  }, [cancel, pause, populated, threadId])
+  }, [alignEnd, pause, populated, threadId])
 
   return { scrollRef, detached, readingTurn, pause, jump }
 }

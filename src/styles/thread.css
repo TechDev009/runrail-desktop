@@ -545,6 +545,7 @@
   overflow-y: auto;
   overflow-x: hidden;
   overflow-anchor: none;
+  overscroll-behavior-y: contain;
   padding: var(--sp-12) 0 var(--sp-24);
 }
 
@@ -1229,7 +1230,7 @@
 
 .tool-files .chip {
   font-family: var(--font-mono);
-  cursor: pointer;
+  cursor: default;
 }
 
 .tool-files .chip:hover {
@@ -1627,7 +1628,7 @@
   background: var(--surface);
   color: var(--text);
   text-align: left;
-  cursor: pointer;
+  cursor: default;
 }
 
 .question-option:hover:not(:disabled) {
@@ -2448,7 +2449,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-8);
+  flex-wrap: nowrap;
+  gap: var(--sp-6);
   padding: var(--sp-4) var(--sp-10) var(--sp-10);
   min-width: 0;
 }
@@ -2457,17 +2459,18 @@
 .composer-send {
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: var(--sp-4);
   min-width: 0;
 }
 
 .composer-tools {
-  flex: 1 1 auto;
-  flex-wrap: wrap;
+  flex: 0 1 auto;
+  overflow: hidden;
 }
 
 .composer-send {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   justify-content: flex-end;
 }
 
@@ -3409,7 +3412,7 @@
   border-radius: var(--radius-full);
   border: 1px solid var(--btn-border);
   background: var(--btn-bg);
-  box-shadow: var(--btn-shine);
+  box-shadow: none;
   color: var(--text);
   font-size: var(--fs-sm);
   white-space: nowrap;
@@ -3530,7 +3533,7 @@ button.welcome-card:hover > svg {
   border: 1px solid var(--btn-border);
   border-radius: var(--radius-btn);
   background: var(--btn-bg);
-  box-shadow: var(--btn-shine);
+  box-shadow: none;
   color: var(--text);
   font-size: var(--fs-sm);
   white-space: nowrap;
@@ -4087,7 +4090,7 @@ button.welcome-card:hover > svg {
   border-radius: var(--radius-full);
   background: var(--segment-track);
   box-shadow: inset 0 0 0 1px var(--border-subtle);
-  cursor: pointer;
+  cursor: default;
   touch-action: none;
 }
 
@@ -5053,7 +5056,7 @@ button.welcome-card:hover > svg {
   align-items: center;
   gap: var(--sp-6);
   color: var(--text-2);
-  cursor: pointer;
+  cursor: default;
 }
 
 .row-pr {
@@ -5379,7 +5382,7 @@ button.welcome-card:hover > svg {
   gap: var(--sp-4);
   color: var(--text-3);
   font-size: var(--fs-sm);
-  cursor: pointer;
+  cursor: default;
 }
 
 /* The Claude Agent SDK card borrows the limit card: a question, not a fault. */
@@ -5406,7 +5409,7 @@ button.welcome-card:hover > svg {
   background: transparent;
   padding: var(--sp-2) var(--sp-4);
   border-radius: var(--radius-sm);
-  cursor: pointer;
+  cursor: default;
   transition: background-color var(--t-fast);
 }
 
@@ -5542,7 +5545,7 @@ button.welcome-card:hover > svg {
   color: var(--text);
   font-size: var(--fs-sm);
   line-height: 1.4;
-  cursor: pointer;
+  cursor: default;
   transition: border-color var(--t-fast), background-color var(--t-fast);
   border-color: color-mix(in srgb, var(--purple) 24%, transparent);
 }
@@ -5682,7 +5685,7 @@ button.welcome-card:hover > svg {
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-3);
-  cursor: pointer;
+  cursor: default;
   flex: none;
 }
 
@@ -5795,7 +5798,7 @@ button.welcome-card:hover > svg {
   border: none;
   background: transparent;
   color: var(--text-3);
-  cursor: pointer;
+  cursor: default;
   padding: 0;
   display: inline-flex;
   align-items: center;

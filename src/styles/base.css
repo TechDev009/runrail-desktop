@@ -32,7 +32,7 @@ body {
   cursor: default;
 }
 
-:root:not([data-theme="light"]) body {
+:root:not([data-platform="macos"]):not([data-theme="light"]) body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -97,16 +97,17 @@ button {
   border: 0;
   padding: 0;
   margin: 0;
-  cursor: pointer;
+  cursor: default;
   text-align: inherit;
 }
 
 button:disabled {
-  cursor: not-allowed;
+  cursor: default;
 }
 
 a {
   color: var(--link);
+  cursor: pointer;
   text-decoration: underline;
   text-decoration-color: var(--link-line);
   text-decoration-thickness: 1px;
@@ -125,10 +126,10 @@ img {
 svg {
   flex: none;
 }
-/* One 1px line at every size: the default stroke scales with the icon and lands between pixels.
-   An icon given a heavier stroke on purpose keeps it. */
+/* Optical 1.5px stroke matches SF Symbols weight without scaling unevenly across icon sizes.
+   An icon given a custom stroke weight keeps it. */
 .lucide[stroke-width="2"] {
-  stroke-width: 1px;
+  stroke-width: 1.5px;
 }
 
 .lucide[stroke-width="2"] > * {
@@ -207,15 +208,19 @@ select:focus-visible {
   background: var(--selection);
 }
 
-/* Scrollbars: thin and quiet, visible on hover. */
+/* Scrollbars: overlay-quiet until hovered, matching native macOS scroll behavior. */
 * {
   scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+*:hover {
   scrollbar-color: var(--border-strong) transparent;
 }
 
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
 }
 
 ::-webkit-scrollbar-track {
@@ -223,7 +228,7 @@ select:focus-visible {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border);
+  background: transparent;
   border: 3px solid transparent;
   border-radius: var(--radius-full);
   background-clip: padding-box;
@@ -275,7 +280,7 @@ select:focus-visible {
 
 /* ---------- Buttons ---------- */
 
-/* The one button: solid accent with white text; danger takes the red. */
+/* Native macOS button hierarchy: neutral push buttons for secondary actions, solid accent for primary, red for danger. */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -283,16 +288,18 @@ select:focus-visible {
   gap: var(--sp-6);
   height: var(--btn-h);
   padding: 0 var(--sp-14);
+  border: 1px solid transparent;
   border-radius: var(--radius-btn);
   background: var(--btn-fill);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--btn-text) 18%, transparent);
+  box-shadow: none;
   color: var(--btn-text);
   font-size: var(--fs-ui);
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
   transition:
     background var(--t-fast) var(--ease),
-    transform var(--t-fast) var(--ease);
+    border-color var(--t-fast) var(--ease),
+    filter var(--t-fast) var(--ease);
 }
 
 .btn:hover:not(:disabled) {
@@ -300,7 +307,24 @@ select:focus-visible {
 }
 
 .btn:active:not(:disabled) {
-  transform: translateY(1px);
+  filter: brightness(0.93);
+}
+
+.btn-secondary {
+  background: var(--btn-bg);
+  border-color: var(--btn-border);
+  box-shadow: none;
+  color: var(--text);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--btn-bg-hover);
+  border-color: var(--btn-border-hover);
+}
+
+.btn-secondary:active:not(:disabled) {
+  background: var(--surface-active);
+  filter: none;
 }
 
 .btn-sm {
@@ -318,7 +342,7 @@ select:focus-visible {
   margin-left: var(--sp-2);
 }
 
-.btn .kbd {
+.btn:not(.btn-secondary) .kbd {
   background: color-mix(in srgb, var(--btn-text) 18%, transparent);
   border-color: transparent;
   color: inherit;
@@ -378,6 +402,7 @@ select:focus-visible {
 .link,
 .link-button {
   color: var(--link);
+  cursor: pointer;
   font-size: inherit;
   padding: 0;
   text-decoration: underline;
@@ -504,7 +529,7 @@ select:focus-visible {
 .select[aria-expanded="true"],
 .textarea:focus {
   border-color: var(--btn-fill);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--btn-fill) 28%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--btn-fill) 22%, transparent);
   outline: none;
 }
 
@@ -512,7 +537,7 @@ select:focus-visible {
 .select:disabled,
 .textarea:disabled {
   opacity: 0.55;
-  cursor: not-allowed;
+  cursor: default;
 }
 
 .select {
@@ -522,7 +547,7 @@ select:focus-visible {
   width: auto;
   padding-right: var(--sp-8);
   text-align: left;
-  cursor: pointer;
+  cursor: default;
 }
 
 .select.grow {
@@ -572,7 +597,7 @@ select:focus-visible {
 }
 
 .select-option {
-  cursor: pointer;
+  cursor: default;
 }
 
 .select-option[aria-disabled="true"] {
@@ -790,7 +815,7 @@ select:focus-visible {
   bottom: 2px;
   left: 0;
   border-radius: var(--radius-full);
-  background: var(--btn-fill);
+  background: var(--segment-thumb);
   box-shadow: var(--segment-shadow);
   transition:
     transform var(--t) var(--ease),
@@ -832,12 +857,12 @@ select:focus-visible {
 }
 
 .segment.is-active {
-  color: var(--btn-text);
+  color: var(--text);
 }
 
 /* Before the pill is measured (first paint), the choice still shows. */
 .segmented:not(.has-thumb) .segment.is-active {
-  background: var(--btn-fill);
+  background: var(--segment-thumb);
   box-shadow: var(--segment-shadow);
 }
 
@@ -992,7 +1017,7 @@ select:focus-visible {
   border-radius: var(--radius);
   border: 1px solid var(--border-strong);
   background: var(--surface-2);
-  box-shadow: var(--shadow-3);
+  box-shadow: var(--card-edge), var(--shadow-3);
   overflow-y: auto;
   animation: pop-in var(--t) var(--ease);
 }

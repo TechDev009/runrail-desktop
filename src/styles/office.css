@@ -1278,7 +1278,7 @@
   background: var(--surface);
   color: var(--text);
   font-size: var(--fs-sm);
-  cursor: pointer;
+  cursor: default;
 }
 
 .level-chip:hover {
@@ -1917,7 +1917,7 @@
   border-radius: 50%;
   background: var(--accent);
   color: var(--text-on-accent);
-  cursor: pointer;
+  cursor: default;
 }
 
 .peek-send:disabled {

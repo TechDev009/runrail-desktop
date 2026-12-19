@@ -3,6 +3,10 @@
 //! none; the Rust bindings need newer headers than Ubuntu 22.04 has. Only exported functions of
 //! PipeWire's stable 0.3 API are called, and the one format object it needs is written here.
 
+// SAFETY: This module is a direct C FFI binding layer over PipeWire 0.3 (`libpipewire-0.3.so.0`)
+// loaded via `dlopen`/`dlsym`; every individual FFI block documents its invariants inline.
+#![allow(unsafe_code)]
+
 use std::ffi::{c_char, c_int, c_void};
 use std::os::fd::{IntoRawFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering};
@@ -200,7 +204,7 @@ impl Frames {
         let failed = |what: &str| format!("PipeWire could not {what}.");
         let latest = Arc::new(Mutex::new(None));
         let closed = Arc::new(AtomicBool::new(false));
-        let inner = Box::into_raw(Box::new(Inner { stream: AtomicPtr::new(std::ptr::null_mut()), format: AtomicU32::new(0), size: Mutex::new((0, 0)), latest: latest.clone(), closed: closed.clone() }));
+        let inner = Box::into_raw(Box::new(Inner { stream: AtomicPtr::new(std::ptr::null_mut()), format: AtomicU32::new(0), size: Mutex::new((0, 0)), latest: Arc::clone(&latest), closed: Arc::clone(&closed) }));
         let hook = Box::new([0usize; 16]);
         let format = format_offer();
         // Safety: PipeWire objects are made and connected before the loop thread runs, and every

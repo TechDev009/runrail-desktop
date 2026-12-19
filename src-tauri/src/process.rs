@@ -33,8 +33,8 @@ pub fn run(mut command: Command, input: Option<Vec<u8>>, timeout: Duration) -> R
         });
         receiver
     };
-    let stdout = read(child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
-    let stderr = read(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
+    let stdout = read(child.stdout.take().map(|pipe| -> Box<dyn Read + Send> { Box::new(pipe) }));
+    let stderr = read(child.stderr.take().map(|pipe| -> Box<dyn Read + Send> { Box::new(pipe) }));
     let started = Instant::now();
     let status = loop {
         match child.try_wait() {

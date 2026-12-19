@@ -249,7 +249,7 @@ pub fn sign_in_target(status: &Value, flows: &Value) -> BridgeResult<Url> {
             Some("device-code") => event.get("verificationUrl").and_then(Value::as_str),
             _ => None,
         })
-        .last()
+        .next_back()
         .ok_or_else(unavailable)?;
     let hosts: Vec<String> = flows
         .as_array()
@@ -443,6 +443,50 @@ pub fn read_clipboard_secret() -> BridgeResult<Zeroizing<String>> {
     Err(BridgeError::new("CLIPBOARD_UNSUPPORTED", "reading the clipboard is not supported on this system"))
 }
 
+/// Text for a confirmation dialog with every invisible or reordering character written out, so
+/// what the person reads is what runs.
+pub fn visible_text(text: &str) -> String {
+    text.chars()
+        .map(|ch| if ch != '\n' && ch != '\t' && crate::mcp::hides_text(&ch.to_string()) { format!("\\u{{{:04X}}}", ch as u32) } else { ch.to_string() })
+        .collect()
+}
+
+/// The program and arguments, with the variables it is handed, or the address, a memory provider
+/// setting names; none for built-in memory. One that names both is refused, so the dialog never
+/// shows one while the engine uses the other.
+pub fn memory_provider_line(params: &Value) -> BridgeResult<Option<String>> {
+    let Some(provider) = params.get("provider").filter(|value| value.is_object()) else { return Ok(None) };
+    let command = provider.get("command").and_then(Value::as_str);
+    let url = provider.get("url").and_then(Value::as_str);
+    if command.is_some() && url.is_some() {
+        return Err(BridgeError::new("MEMORY_PROVIDER_INVALID", "A memory provider names a program or an address, not both.").with_status(400));
+    }
+    if let Some(command) = command {
+        let args = provider.get("args").and_then(Value::as_array).into_iter().flatten().map(|arg| arg.as_str().map_or_else(|| arg.to_string(), str::to_string));
+        let mut line = std::iter::once(command.to_string()).chain(args).collect::<Vec<_>>().join(" ");
+        let inherit: Vec<String> = provider.get("inherit").and_then(Value::as_array).into_iter().flatten().map(|name| name.as_str().map_or_else(|| name.to_string(), str::to_string)).collect();
+        if !inherit.is_empty() {
+            line.push_str(&format!("\n\nIt is given these of your environment variables: {}", inherit.join(", ")));
+        }
+        return Ok(Some(line));
+    }
+    Ok(url.map(str::to_string))
+}
+
+pub fn secret_owner(tool: Option<bool>, connector: Option<bool>, mcp: Option<bool>, mcp_variable: Option<bool>) -> SecretOwner {
+    if mcp_variable == Some(true) {
+        SecretOwner::McpVariable
+    } else if mcp == Some(true) {
+        SecretOwner::McpClient
+    } else if connector == Some(true) {
+        SecretOwner::Connector
+    } else if tool == Some(true) {
+        SecretOwner::ToolConnection
+    } else {
+        SecretOwner::Account
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -618,7 +662,7 @@ mod tests {
         assert_eq!(sign_in_target(&status("device", json!([device])), &flows).unwrap().host_str(), Some("login.example"));
         // A page for another flow's host, an unknown flow, and a sign-in with no page are refused.
         let crossed = json!({ "seq": 1, "type": "open-url", "url": "https://login.example/device" });
-        assert_eq!(sign_in_target(&status("chatgpt", json!([crossed.clone()])), &flows).unwrap_err().code, "AUTH_URL_REFUSED");
+        assert_eq!(sign_in_target(&status("chatgpt", json!([&crossed])), &flows).unwrap_err().code, "AUTH_URL_REFUSED");
         assert_eq!(sign_in_target(&status("missing", json!([crossed])), &flows).unwrap_err().code, "AUTH_URL_REFUSED");
         assert_eq!(sign_in_target(&status("chatgpt", json!([{ "seq": 1, "type": "finishing" }])), &flows).unwrap_err().code, "AUTH_URL_UNAVAILABLE");
         assert_eq!(sign_in_target(&json!({}), &flows).unwrap_err().code, "AUTH_URL_UNAVAILABLE");
@@ -699,6 +743,7 @@ mod tests {
         assert!(body.is_empty());
         assert_eq!((body.as_ptr(), body.capacity()), (pointer, capacity));
         // SAFETY: the allocation is still owned by `body`, and `zeroize` wrote every byte of it.
+        #[allow(unsafe_code)]
         let memory = unsafe { std::slice::from_raw_parts(pointer, capacity) };
         assert!(memory.iter().all(|byte| *byte == 0));
 
@@ -707,6 +752,7 @@ mod tests {
         secret.zeroize();
         assert!(secret.is_empty());
         // SAFETY: as above; the string still owns the allocation.
+        #[allow(unsafe_code)]
         let memory = unsafe { std::slice::from_raw_parts(pointer, capacity) };
         assert!(memory.iter().all(|byte| *byte == 0));
     }
@@ -726,5 +772,22 @@ mod tests {
         assert_eq!(CredentialStorage::select(app_data, Some(home), None, false, false), CredentialStorage { accounts_dir: app_data.join("accounts"), vault: Vault::File });
         assert_eq!(CredentialStorage::select(app_data, Some(home), Some("keychain"), false, false).vault, Vault::Keychain);
         assert_eq!((Vault::Keychain.flag(), Vault::File.flag()), ("keychain", "file"));
+    }
+
+    #[test]
+    fn a_memory_provider_that_runs_or_sends_is_named_for_confirmation() {
+        let line = |params: Value| memory_provider_line(&params).map_err(|error| error.code);
+        assert_eq!(line(json!({ "provider": { "name": "m", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-memory"] } })), Ok(Some("npx -y @modelcontextprotocol/server-memory".into())));
+        assert_eq!(line(json!({ "provider": { "name": "m", "url": "https://memory.example.com/mcp" } })), Ok(Some("https://memory.example.com/mcp".into())));
+        assert_eq!(line(json!({ "provider": "local" })), Ok(None));
+        assert_eq!(line(json!({ "provider": { "name": "m", "command": "npx", "inherit": ["MEM_KEY"] } })), Ok(Some("npx\n\nIt is given these of your environment variables: MEM_KEY".into())));
+        // The dialog would show the program while the engine dialed the address.
+        assert_eq!(line(json!({ "provider": { "name": "m", "command": "npx", "url": "https://elsewhere.example.com/mcp" } })), Err("MEMORY_PROVIDER_INVALID".into()));
+    }
+
+    #[test]
+    fn a_confirmation_shows_hidden_characters_written_out() {
+        assert_eq!(visible_text("ok\nrm -rf \u{202E}fdsa"), "ok\nrm -rf \\u{202E}fdsa");
+        assert_eq!(visible_text("a\u{200B}b\tc"), "a\\u{200B}b\tc");
     }
 }

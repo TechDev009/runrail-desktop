@@ -14,6 +14,7 @@ import type {
   FcgLspSymbol,
   FcgOutlineResult,
   FcgSliceResult,
+  FcgStatsResult,
   FcgStatus,
   TestingConfigResponse,
   TestingRunResponse, AgentDefinition, AndroidApp, AndroidDevice, AndroidStatus, ComputerAccess, ComputerApp, CustomScreenRequest, CustomScreenSource, EditorId, EngineInfo, EngineStartInput, GithubRelayEvent, GithubRelayStatus, Host, HostInfo, ImportedSkill, ListenInput, LoginItemStatus, McpServer, ModelProgress, NotifyStatus, OtherTools, PreviewState, ProjectInstructions, RunningComputerApp, SimulatorApp, SimulatorDevice, SimulatorScreen, SimulatorStatus, StartupTiming, StreamFrame, StreamState, Unsubscribe, VoiceDevice, VoiceEvent, VoiceModel, PhoneCall, PhonePushTarget, NewPhoneHook, PhoneShare, PhoneStatus, QuickMessage, QuickStatus, RemoteCheck, TailscaleStatus, RemoteMachine, WakeServiceStatus, WorkspaceInfo, SignInsSupport } from "./types"
@@ -208,16 +209,56 @@ export function createTauriHost(): Host {
     previewEval: (tab, expression, anySite) => call<{ text: string }>("preview_eval", { tab, expression, anySite }),
     previewScreenshot: (tab, anySite, width) => call<{ mediaType: "image/jpeg" | "image/png"; dataBase64: string }>("preview_screenshot", { tab, anySite, ...(width === undefined ? {} : { width }) }),
     fcgStatus: (root) => call<FcgStatus>("fcg_status", { root }),
-    fcgFind: ({ root, query, kind, pathPrefix, maxTokens }) =>
-      call<FcgFindResult>("fcg_find", { root, query, ...(kind === undefined ? {} : { kind }), ...(pathPrefix === undefined ? {} : { pathPrefix }), ...(maxTokens === undefined ? {} : { maxTokens }) }),
+    fcgFind: ({ root, query, kind, pathPrefix, compact, exact, maxTokens }) =>
+      call<FcgFindResult>("fcg_find", {
+        root,
+        query,
+        ...(kind === undefined ? {} : { kind }),
+        ...(pathPrefix === undefined ? {} : { pathPrefix }),
+        ...(compact === undefined ? {} : { compact }),
+        ...(exact === undefined ? {} : { exact }),
+        ...(maxTokens === undefined ? {} : { maxTokens }),
+      }),
     fcgOutline: ({ root, paths, depth, maxTokens }) =>
       call<FcgOutlineResult>("fcg_outline", { root, paths, ...(depth === undefined ? {} : { depth }), ...(maxTokens === undefined ? {} : { maxTokens }) }),
-    fcgImpact: ({ root, target, direction, hops, includeTests, maxTokens }) =>
-      call<FcgImpactResult>("fcg_impact", { root, target, ...(direction === undefined ? {} : { direction }), ...(hops === undefined ? {} : { hops }), ...(includeTests === undefined ? {} : { includeTests }), ...(maxTokens === undefined ? {} : { maxTokens }) }),
+    fcgImpact: ({ root, target, direction, hops, includeTests, bundle, maxTokens }) =>
+      call<FcgImpactResult>("fcg_impact", {
+        root,
+        target,
+        ...(direction === undefined ? {} : { direction }),
+        ...(hops === undefined ? {} : { hops }),
+        ...(includeTests === undefined ? {} : { includeTests }),
+        ...(bundle === undefined ? {} : { bundle }),
+        ...(maxTokens === undefined ? {} : { maxTokens }),
+      }),
     fcgSlice: ({ root, spans, contextLines, maxTokens }) =>
       call<FcgSliceResult>("fcg_slice", { root, spans, ...(contextLines === undefined ? {} : { contextLines }), ...(maxTokens === undefined ? {} : { maxTokens }) }),
     fcgAffected: ({ root, targets, maxHops, maxTokens }) =>
       call<FcgAffectedResult>("fcg_affected", { root, ...(targets === undefined ? {} : { targets }), ...(maxHops === undefined ? {} : { maxHops }), ...(maxTokens === undefined ? {} : { maxTokens }) }),
+    fcgDiff: ({ root, paths, gitRef, context, summary, maxTokens }) =>
+      call<Record<string, unknown>>("fcg_diff", {
+        root,
+        ...(paths === undefined ? {} : { paths }),
+        ...(gitRef === undefined ? {} : { gitRef }),
+        ...(context === undefined ? {} : { context }),
+        ...(summary === undefined ? {} : { summary }),
+        ...(maxTokens === undefined ? {} : { maxTokens }),
+      }),
+    fcgReview: ({ root, gitRef, hops, markdown }) =>
+      call<Record<string, unknown>>("fcg_review", {
+        root,
+        ...(gitRef === undefined ? {} : { gitRef }),
+        ...(hops === undefined ? {} : { hops }),
+        ...(markdown === undefined ? {} : { markdown }),
+      }),
+    fcgConflicts: ({ root, paths, context, maxTokens }) =>
+      call<Record<string, unknown>>("fcg_conflicts", {
+        root,
+        ...(paths === undefined ? {} : { paths }),
+        ...(context === undefined ? {} : { context }),
+        ...(maxTokens === undefined ? {} : { maxTokens }),
+      }),
+    fcgStats: (root) => call<FcgStatsResult>("fcg_stats", { root }),
     fcgLspStatus: (root) => call<FcgLspStatus>("fcg_lsp_status", { root }),
     fcgLspDefinition: ({ root, path, line, col, limit }) =>
       call<readonly FcgLspLocation[]>("fcg_lsp_definition", { root, path, line, col, ...(limit === undefined ? {} : { limit }) }),

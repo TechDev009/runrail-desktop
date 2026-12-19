@@ -3,6 +3,7 @@ import { Children, isValidElement, useCallback, useEffect, useId, useLayoutEffec
 import { createPortal } from "react-dom"
 import { create } from "zustand"
 import type { ThreadStatus } from "../app/persist"
+import { inTauri, nativeItems, openNativeMenu } from "../lib/contextMenu"
 import { shortcut } from "../lib/format"
 
 export function cx(...parts: readonly (string | false | null | undefined)[]): string {
@@ -319,7 +320,19 @@ function place(rect: { readonly top: number; readonly bottom: number }, side: Si
   return actual === "top" ? { top: rect.top - 6, maxHeight: above, side: actual } : { top: rect.bottom + 6, maxHeight: below, side: actual }
 }
 
-/** A popover menu anchored to a trigger; arrow keys move, Enter selects, Escape closes. */
+function canUseNativeMenu(items: readonly MenuEntry[]): boolean {
+  if (!inTauri() || items.length === 0) return false
+  let actionable = 0
+  for (const item of items) {
+    if ("separator" in item) continue
+    if ("heading" in item) return false
+    if (typeof item.label !== "string" || item.description !== undefined || item.hint !== undefined) return false
+    actionable += 1
+  }
+  return actionable > 0
+}
+
+/** A popover menu anchored to a trigger; in Tauri plain-text menus open a native system menu. */
 export function Menu({
   trigger,
   items,
@@ -395,9 +408,19 @@ export function Menu({
     }
   }
 
+  const toggle = (): void => {
+    if (canUseNativeMenu(items)) {
+      const rect = anchor.current?.getBoundingClientRect()
+      const at = rect === undefined ? undefined : { x: rect.left, y: side === "top" ? rect.top - 4 : rect.bottom + 4 }
+      openNativeMenu(nativeItems(items), at)
+      return
+    }
+    setOpen((value) => !value)
+  }
+
   return (
     <>
-      {trigger({ open, toggle: () => setOpen((value) => !value), ref: anchor })}
+      {trigger({ open, toggle, ref: anchor })}
       {open &&
         position !== undefined &&
         createPortal(

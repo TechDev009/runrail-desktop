@@ -1,5 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { Check, ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleX, ExternalLink, FileDiff, GitBranch, GitMerge, GitPullRequest, LoaderCircle, MessagesSquare, RefreshCw, ScanSearch, Search, Users } from "lucide-react"
+import { Check, ChevronDown, ChevronRight, ChevronsUpDown, CircleCheck, CircleDashed, CircleX, ExternalLink, FileDiff, FolderGit2, GitBranch, GitMerge, GitPullRequest, LoaderCircle, MessagesSquare, RefreshCw, ScanSearch, Search, Users } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { openUrl } from "../../app/actions"
 import {
@@ -34,8 +34,9 @@ import {
 import { send } from "../../app/engines"
 import { openThread, useApp } from "../../app/store"
 import { relativeTime, timeAgo } from "../../lib/format"
+import type { Project } from "../../app/persist"
 import type { ReviewDetail, ReviewEntry } from "../../protocol/schemas"
-import { Button, CopyButton, cx, EmptyState, IconButton, Menu, Spinner, Tabs, useTicker, type MenuEntry } from "../common"
+import { Button, CopyButton, cx, EmptyState, IconButton, Menu, Select, Spinner, Tabs, useTicker, type MenuEntry } from "../common"
 import { patchHeight, patchShape, PatchView, type PatchShape } from "../diff/DiffView"
 import { Markdown } from "../thread/Markdown"
 import { useListOffset } from "../virtual"
@@ -68,10 +69,22 @@ export function ReviewsView() {
   )
 }
 
+function entryMatchesProject(entry: ReviewEntry, project: Project): boolean {
+  const full = `${entry.owner}/${entry.repo}`.toLowerCase()
+  const connected = project.connectedTo
+  if (connected?.path !== undefined && connected.path.toLowerCase() === full) return true
+  if (connected?.upstream !== undefined && connected.upstream.toLowerCase() === full) return true
+  return entry.repo.toLowerCase() === project.name.toLowerCase()
+}
+
 function ReviewList() {
   const connection = useReviews((state) => state.connection)
   const query = useReviews((state) => state.query)
   const readAt = useReviews((state) => state.readAt)
+  const projects = useApp((state) => state.projects)
+  const gitProjects = useMemo(() => projects.filter((project) => project.git), [projects])
+  const [projectFilterId, setProjectFilterId] = useState<string>("all")
+  const projectFilter = useMemo(() => (projectFilterId === "all" ? undefined : gitProjects.find((project) => project.id === projectFilterId)), [gitProjects, projectFilterId])
   const now = useTicker(true, 30_000)
   const [busy, setBusy] = useState(false)
   const link = parsePullRequestLink(query)
@@ -97,6 +110,20 @@ function ReviewList() {
           {busy ? <Spinner size={14} /> : <RefreshCw size={14} />}
         </IconButton>
       </div>
+      {gitProjects.length > 0 && (
+        <label className="agents-project-row" title="Filter pull requests by project">
+          <FolderGit2 size={14} aria-hidden />
+          <Select plain className="agents-project-select" label="Project" value={projectFilterId} onChange={setProjectFilterId}>
+            <option value="all">All projects</option>
+            {gitProjects.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+              </option>
+            ))}
+          </Select>
+          <ChevronsUpDown size={12} className="agents-project-chevron" aria-hidden />
+        </label>
+      )}
       <form
         className="reviews-search"
         onSubmit={(event) => {
@@ -123,7 +150,7 @@ function ReviewList() {
         ) : connection.state !== "ready" ? (
           <div className="reviews-note">Connect GitHub to see your pull requests here.</div>
         ) : (
-          REVIEW_GROUPS.map((group) => <Group key={group.id} id={group.id} label={group.label} empty={group.empty} />)
+          REVIEW_GROUPS.map((group) => <Group key={group.id} id={group.id} label={group.label} empty={group.empty} projectFilter={projectFilter} />)
         )}
       </div>
       {connection.state === "ready" && (
@@ -135,18 +162,20 @@ function ReviewList() {
   )
 }
 
-function Group({ id, label, empty }: { readonly id: ReviewGroup; readonly label: string; readonly empty: string }) {
+function Group({ id, label, empty, projectFilter }: { readonly id: ReviewGroup; readonly label: string; readonly empty: string; readonly projectFilter?: Project | undefined }) {
   const group = useReviews((state) => state.groups[id])
   const selected = useReviews((state) => state.selected)
   const [open, setOpen] = useState(true)
   const now = useTicker(true, 60_000)
+  const visibleEntries = useMemo(() => (projectFilter === undefined ? group.entries : group.entries.filter((entry) => entryMatchesProject(entry, projectFilter))), [group.entries, projectFilter])
+  const displayCount = projectFilter === undefined ? group.total : visibleEntries.length
   return (
     <section className="reviews-group" aria-label={label}>
       <div className="reviews-group-head">
         <button type="button" className="reviews-group-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           <span>{label}</span>
-          {group.state === "ready" && <span className="reviews-count">{group.total}</span>}
+          {group.state === "ready" && <span className="reviews-count">{displayCount}</span>}
           {group.state === "loading" && <Spinner size={12} />}
         </button>
         {id === "team" && <TeamFilter />}
@@ -154,14 +183,14 @@ function Group({ id, label, empty }: { readonly id: ReviewGroup; readonly label:
       {open &&
         (group.state === "error" ? (
           <div className="reviews-note is-error">{group.message ?? "Could not read this list."}</div>
-        ) : group.state === "ready" && group.entries.length === 0 ? (
-          <div className="reviews-note">{empty}</div>
+        ) : group.state === "ready" && visibleEntries.length === 0 ? (
+          <div className="reviews-note">{projectFilter === undefined ? empty : `No pull requests in ${projectFilter.name}`}</div>
         ) : (
           <ul className="reviews-rows">
-            {group.entries.map((entry) => (
+            {visibleEntries.map((entry) => (
               <Row key={reviewKey(entry)} entry={entry} active={selected !== undefined && reviewKey(selected) === reviewKey(entry)} now={now} />
             ))}
-            {group.state === "ready" && group.total > group.entries.length && <li className="reviews-more">{group.total - group.entries.length} more on GitHub; search to narrow</li>}
+            {projectFilter === undefined && group.state === "ready" && group.total > group.entries.length && <li className="reviews-more">{group.total - group.entries.length} more on GitHub; search to narrow</li>}
           </ul>
         ))}
     </section>

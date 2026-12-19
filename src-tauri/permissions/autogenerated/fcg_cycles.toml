@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fcg-cycles"
+description = "Enables the fcg_cycles command without any pre-configured scope."
+commands.allow = ["fcg_cycles"]
+
+[[permission]]
+identifier = "deny-fcg-cycles"
+description = "Denies the fcg_cycles command without any pre-configured scope."
+commands.deny = ["fcg_cycles"]

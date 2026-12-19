@@ -285,7 +285,7 @@ pub fn parse_apps(value: &Value) -> Vec<SimApp> {
             SimApp { bundle_id: bundle_id.clone(), name: clean(name, 100) }
         })
         .collect();
-    apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    apps.sort_by_key(|app| app.name.to_lowercase());
     apps
 }
 

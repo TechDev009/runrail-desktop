@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fcg-lsp-calls"
+description = "Enables the fcg_lsp_calls command without any pre-configured scope."
+commands.allow = ["fcg_lsp_calls"]
+
+[[permission]]
+identifier = "deny-fcg-lsp-calls"
+description = "Denies the fcg_lsp_calls command without any pre-configured scope."
+commands.deny = ["fcg_lsp_calls"]

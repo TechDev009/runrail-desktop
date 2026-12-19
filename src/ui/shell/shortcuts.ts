@@ -29,8 +29,10 @@ export type ShortcutId =
   | "go-today"
   | "go-machines"
   | "go-reviews"
+  | "go-issues"
   | "go-agents"
   | "go-workflows"
+  | "go-bots"
   | "go-evals"
   | "go-memory"
   | "go-usage"
@@ -55,8 +57,10 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "go-today", keys: "mod+shift+t", label: "Today", group: "Go to" },
   { id: "go-machines", keys: "mod+shift+e", label: "Machines", group: "Go to" },
   { id: "go-reviews", keys: "mod+2", label: "Reviews", group: "Go to" },
+  { id: "go-issues", keys: "mod+shift+i", label: "Issues", group: "Go to" },
   { id: "go-agents", keys: "mod+3", label: "Agents", group: "Go to" },
   { id: "go-workflows", keys: "mod+4", label: "Workflows", group: "Go to" },
+  { id: "go-bots", keys: "mod+9", label: "Bots", group: "Go to" },
   { id: "go-evals", keys: "mod+5", label: "Evals", group: "Go to" },
   { id: "go-memory", keys: "mod+7", label: "Memory", group: "Go to" },
   { id: "go-usage", keys: "mod+0", label: "Usage history", group: "Go to" },

@@ -21,6 +21,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "sidecar": "bun scripts/sidecar.ts",
+    "runraild": "bun scripts/runraild.ts",
     "e2e:native": "bun scripts/e2e-native.ts",
     "release:config": "bun scripts/release.ts config",
     "release:mac": "bun scripts/release.ts mac",

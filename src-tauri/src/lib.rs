@@ -9,56 +9,52 @@
 //! The generic `control_rpc` channel refuses anything that names or carries a credential, and
 //! no command returns one.
 
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
 mod agents;
 mod android;
-mod approvals;
-mod background;
-mod computer;
-mod custom_screen;
-mod sign_ins;
-mod simulator;
 #[cfg(debug_assertions)]
 mod automation;
+mod background;
+mod computer;
 mod connections;
+mod custom_screen;
+mod daemon_client;
+mod desktop;
 mod engine;
 mod error;
 mod fcg;
-mod fcg_lsp;
-mod http;
-mod instructions;
-mod login;
 mod github_relay;
 mod github_reviews;
+mod http;
 mod mcp;
 mod notify;
 #[cfg(target_os = "linux")]
 mod open_in;
 mod other_tools;
-mod power;
-mod preview;
-#[cfg(target_os = "linux")]
-mod preview_gtk;
 mod pages;
 mod phone;
-mod quick;
+mod preview;
 mod preview_agent;
+#[cfg(target_os = "linux")]
+mod preview_gtk;
 mod process;
+mod quick;
 mod remote;
 mod report;
 #[cfg(target_os = "macos")]
 mod responsibility;
 mod shells;
+mod sign_ins;
+mod simulator;
 mod skills;
-mod starters;
-mod startup;
-mod test_runner;
-mod tailscale;
 mod store;
+mod tailscale;
+mod test_runner;
 mod update;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod voice;
 mod wake;
-mod window_state;
 mod workspace;
 
 use std::path::{Path, PathBuf};
@@ -73,12 +69,14 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use zeroize::Zeroizing;
 
 use connections::CredentialStorage;
+use desktop::{login, power, startup, window_state};
 use engine::{EngineInfo, EngineStartInput, Supervisor};
 use error::{BridgeError, BridgeResult};
-use workspace::{canonical_workspace, inspect, resolve_workspace, WorkspaceInfo};
+use workspace::{approvals, canonical_workspace, inspect, instructions, resolve_workspace, starters, WorkspaceInfo};
 
 struct HostState {
     supervisor: Arc<Supervisor>,
+    daemon: Arc<daemon_client::DaemonBridge>,
     startup: startup::Startup,
     keep_awake: power::KeepAwake,
     background: background::Background,
@@ -103,25 +101,42 @@ where
 
 #[tauri::command]
 async fn engine_start(state: State<'_, HostState>, input: EngineStartInput) -> BridgeResult<EngineInfo> {
-    let supervisor = state.supervisor.clone();
-    blocking(move || supervisor.start(input)).await
+    let daemon = Arc::clone(&state.daemon);
+    let supervisor = Arc::clone(&state.supervisor);
+    blocking(move || {
+        if let Some(result) = daemon.try_start_engine(&input) {
+            return result;
+        }
+        supervisor.start(input)
+    })
+    .await
 }
 
 #[tauri::command]
 async fn engine_stop(state: State<'_, HostState>, engine_id: String) -> BridgeResult<()> {
-    let supervisor = state.supervisor.clone();
-    blocking(move || supervisor.stop(&engine_id)).await
+    let daemon = Arc::clone(&state.daemon);
+    let supervisor = Arc::clone(&state.supervisor);
+    blocking(move || {
+        if daemon.owns_engine(&engine_id) {
+            daemon.stop_engine(&engine_id)
+        } else {
+            supervisor.stop(&engine_id)
+        }
+    })
+    .await
 }
 
 #[tauri::command]
 async fn engine_list(state: State<'_, HostState>) -> BridgeResult<Vec<EngineInfo>> {
-    let supervisor = state.supervisor.clone();
-    blocking(move || supervisor.list()).await
+    let daemon = Arc::clone(&state.daemon);
+    let supervisor = Arc::clone(&state.supervisor);
+    blocking(move || Ok(daemon.merge_list(supervisor.list()?))).await
 }
 
 #[tauri::command]
 async fn control_rpc(app: tauri::AppHandle, state: State<'_, HostState>, engine_id: String, method: String, params: Value) -> BridgeResult<Value> {
-    let supervisor = state.supervisor.clone();
+    let daemon = Arc::clone(&state.daemon);
+    let supervisor = Arc::clone(&state.supervisor);
     blocking(move || {
         if engine_id == connections::SYSTEM_ENGINE_ID && method == "git.pr.review.threads" {
             connections::guard_renderer_rpc(&engine_id, &method, &params)?;
@@ -137,10 +152,15 @@ async fn control_rpc(app: tauri::AppHandle, state: State<'_, HostState>, engine_
         if method == "memory.settings.set" {
             confirm_memory_provider(&app, &params)?;
         }
-        if let Some(prompt) = pull_request_write(&method, &params) {
+        if let Some(prompt) = github_reviews::pull_request_write(&method, &params) {
             confirm_write(&app, &prompt?)?;
         }
-        supervisor.renderer_rpc(&engine_id, &method, params)
+        if daemon.owns_engine(&engine_id) {
+            connections::guard_renderer_rpc(&engine_id, &method, &params)?;
+            daemon.engine_rpc(&engine_id, &method, params)
+        } else {
+            supervisor.renderer_rpc(&engine_id, &method, params)
+        }
     })
     .await
 }
@@ -148,10 +168,10 @@ async fn control_rpc(app: tauri::AppHandle, state: State<'_, HostState>, engine_
 /// A memory provider is a program the engine starts, or an address memories are sent to. Like an
 /// MCP server, the person confirms it in a dialog the page cannot draw or click.
 fn confirm_memory_provider(app: &tauri::AppHandle, params: &Value) -> BridgeResult<()> {
-    let Some(line) = memory_provider_line(params)? else { return Ok(()) };
+    let Some(line) = connections::memory_provider_line(params)? else { return Ok(()) };
     let allowed = app
         .dialog()
-        .message(format!("Use this as your memory provider?\n\n{}\n\nRunrail will run it, or send it what it remembers, in every project.", visible_text(&line)))
+        .message(format!("Use this as your memory provider?\n\n{}\n\nRunrail will run it, or send it what it remembers, in every project.", connections::visible_text(&line)))
         .title("Save memory provider?")
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom("Save".into(), "Don't save".into()))
@@ -159,59 +179,7 @@ fn confirm_memory_provider(app: &tauri::AppHandle, params: &Value) -> BridgeResu
     if allowed { Ok(()) } else { Err(BridgeError::new("MEMORY_PROVIDER_DECLINED", "The person did not save the memory provider.").with_status(403)) }
 }
 
-/// A write to GitHub under the person's own sign-in, described for a dialog the page cannot draw or
-/// click. The page's dialog chooses what to send; this one is the consent, so a page that sends
-/// `confirm: true` on its own still cannot merge or post.
-struct WritePrompt {
-    title: &'static str,
-    message: String,
-    accept: &'static str,
-}
-
-fn pull_request_write(method: &str, params: &Value) -> Option<BridgeResult<WritePrompt>> {
-    (method == "git.pr.merge" || method == "git.pr.review.post").then(|| describe_pull_request_write(method, params))
-}
-
-fn describe_pull_request_write(method: &str, params: &Value) -> BridgeResult<WritePrompt> {
-    let text = |key: &str| params.get(key).and_then(Value::as_str);
-    let invalid = || BridgeError::new("CONTROL_INVALID_INPUT", "the pull request write is incomplete").with_status(400);
-    let (Some(owner), Some(repo), Some(number)) = (text("owner"), text("repo"), params.get("number").and_then(Value::as_u64)) else {
-        return Err(invalid());
-    };
-    let host = text("host").filter(|host| *host != "github.com").map(|host| format!(" on {}", visible_text(host))).unwrap_or_default();
-    let target = format!("{}/{} #{number}{host}", visible_text(owner), visible_text(repo));
-    if method == "git.pr.merge" {
-        let way = match text("method") {
-            Some("squash") => "Squash and merge",
-            Some("merge") => "Create a merge commit",
-            Some("rebase") => "Rebase and merge",
-            _ => return Err(invalid()),
-        };
-        let commit: String = text("headCommit").ok_or_else(invalid)?.chars().take(7).collect();
-        let mut message = format!("Merge pull request {target}?\n\n{way}, at the commit you reviewed ({}).", visible_text(&commit));
-        if let Some(subject) = text("subject") {
-            message.push_str(&format!("\nCommit title: {}", visible_text(subject)));
-        }
-        if params.get("deleteBranch").and_then(Value::as_bool) == Some(true) {
-            message.push_str("\nThe branch is deleted after merging.");
-        }
-        return Ok(WritePrompt { title: "Merge pull request?", message, accept: "Merge" });
-    }
-    let comments = params.get("comments").and_then(Value::as_array).map_or(0, Vec::len);
-    let mut message = format!("Post this review to {target} under your GitHub name?");
-    if comments > 0 {
-        message.push_str(&format!("\n\n{comments} comment{} on lines.", if comments == 1 { "" } else { "s" }));
-    }
-    let body = text("body").unwrap_or("").trim();
-    if !body.is_empty() {
-        let shown: String = body.chars().take(800).collect();
-        let more = if body.chars().count() > 800 { "\n..." } else { "" };
-        message.push_str(&format!("\n\n{}{more}", visible_text(&shown)));
-    }
-    Ok(WritePrompt { title: "Post review?", message, accept: "Post" })
-}
-
-fn confirm_write(app: &tauri::AppHandle, prompt: &WritePrompt) -> BridgeResult<()> {
+fn confirm_write(app: &tauri::AppHandle, prompt: &github_reviews::WritePrompt) -> BridgeResult<()> {
     #[cfg(debug_assertions)]
     let queued = automation::dialog_answer(prompt.title, &prompt.message);
     #[cfg(not(debug_assertions))]
@@ -227,33 +195,11 @@ fn confirm_write(app: &tauri::AppHandle, prompt: &WritePrompt) -> BridgeResult<(
     if allowed { Ok(()) } else { Err(BridgeError::new("PR_WRITE_DECLINED", "The person did not confirm the GitHub write.").with_status(403)) }
 }
 
-/// The program and arguments, with the variables it is handed, or the address, a memory provider
-/// setting names; none for built-in memory. One that names both is refused, so the dialog never
-/// shows one while the engine uses the other.
-fn memory_provider_line(params: &Value) -> BridgeResult<Option<String>> {
-    let Some(provider) = params.get("provider").filter(|value| value.is_object()) else { return Ok(None) };
-    let command = provider.get("command").and_then(Value::as_str);
-    let url = provider.get("url").and_then(Value::as_str);
-    if command.is_some() && url.is_some() {
-        return Err(BridgeError::new("MEMORY_PROVIDER_INVALID", "A memory provider names a program or an address, not both.").with_status(400));
-    }
-    if let Some(command) = command {
-        let args = provider.get("args").and_then(Value::as_array).into_iter().flatten().map(|arg| arg.as_str().map_or_else(|| arg.to_string(), str::to_string));
-        let mut line = std::iter::once(command.to_string()).chain(args).collect::<Vec<_>>().join(" ");
-        let inherit: Vec<String> = provider.get("inherit").and_then(Value::as_array).into_iter().flatten().map(|name| name.as_str().map_or_else(|| name.to_string(), str::to_string)).collect();
-        if !inherit.is_empty() {
-            line.push_str(&format!("\n\nIt is given these of your environment variables: {}", inherit.join(", ")));
-        }
-        return Ok(Some(line));
-    }
-    Ok(url.map(str::to_string))
-}
-
 /// Starts (or returns) the engine that owns connections and sign-ins. It has no project: the
 /// host fixes its folder, so connections work before any project is open.
 #[tauri::command]
 async fn system_engine(state: State<'_, HostState>) -> BridgeResult<EngineInfo> {
-    let supervisor = state.supervisor.clone();
+    let supervisor = Arc::clone(&state.supervisor);
     blocking(move || supervisor.system()).await
 }
 
@@ -298,44 +244,30 @@ async fn github_relay_acknowledge(delivery_ids: Vec<String>) -> BridgeResult<()>
 #[tauri::command]
 async fn connection_secret_set(state: State<'_, HostState>, connection_id: String, secret: String, tool: Option<bool>, connector: Option<bool>, mcp: Option<bool>, mcp_variable: Option<bool>) -> BridgeResult<Value> {
     let secret = Zeroizing::new(secret);
-    let supervisor = state.supervisor.clone();
-    blocking(move || supervisor.store_secret_for(secret_owner(tool, connector, mcp, mcp_variable), &connection_id, secret)).await
+    let supervisor = Arc::clone(&state.supervisor);
+    blocking(move || supervisor.store_secret_for(connections::secret_owner(tool, connector, mcp, mcp_variable), &connection_id, secret)).await
 }
 
 /// Same as `connection_secret_set`, but the host reads the clipboard itself so the key never
 /// enters the web view.
 #[tauri::command]
 async fn connection_secret_from_clipboard(state: State<'_, HostState>, connection_id: String, tool: Option<bool>, connector: Option<bool>, mcp: Option<bool>, mcp_variable: Option<bool>) -> BridgeResult<Value> {
-    let supervisor = state.supervisor.clone();
+    let supervisor = Arc::clone(&state.supervisor);
     blocking(move || {
         if !connections::valid_connection_id(&connection_id) {
             return Err(BridgeError::new("CONTROL_INVALID_INPUT", "connection id is invalid"));
         }
         let secret = connections::read_clipboard_secret()?;
-        supervisor.store_secret_for(secret_owner(tool, connector, mcp, mcp_variable), &connection_id, secret)
+        supervisor.store_secret_for(connections::secret_owner(tool, connector, mcp, mcp_variable), &connection_id, secret)
     })
     .await
-}
-
-fn secret_owner(tool: Option<bool>, connector: Option<bool>, mcp: Option<bool>, mcp_variable: Option<bool>) -> connections::SecretOwner {
-    if mcp_variable == Some(true) {
-        connections::SecretOwner::McpVariable
-    } else if mcp == Some(true) {
-        connections::SecretOwner::McpClient
-    } else if connector == Some(true) {
-        connections::SecretOwner::Connector
-    } else if tool == Some(true) {
-        connections::SecretOwner::ToolConnection
-    } else {
-        connections::SecretOwner::Account
-    }
 }
 
 /// Opens the sign-in page for a running sign-in. The renderer names the sign-in, never a URL:
 /// the address comes from the engine and must be https on a host that flow declares.
 #[tauri::command]
 async fn auth_open(state: State<'_, HostState>, login_id: String) -> BridgeResult<()> {
-    let supervisor = state.supervisor.clone();
+    let supervisor = Arc::clone(&state.supervisor);
     blocking(move || {
         let url = supervisor.sign_in_url(&login_id)?;
         tauri_plugin_opener::open_url(url.as_str(), None::<&str>)
@@ -349,14 +281,22 @@ async fn auth_open(state: State<'_, HostState>, login_id: String) -> BridgeResul
 #[tauri::command]
 async fn auth_submit_input(state: State<'_, HostState>, login_id: String, input: String) -> BridgeResult<Value> {
     let input = Zeroizing::new(input);
-    let supervisor = state.supervisor.clone();
+    let supervisor = Arc::clone(&state.supervisor);
     blocking(move || supervisor.submit_sign_in_input(&login_id, input)).await
 }
 
 #[tauri::command]
 async fn control_health(state: State<'_, HostState>, engine_id: String) -> BridgeResult<Value> {
-    let supervisor = state.supervisor.clone();
-    blocking(move || supervisor.health(&engine_id)).await
+    let daemon = Arc::clone(&state.daemon);
+    let supervisor = Arc::clone(&state.supervisor);
+    blocking(move || {
+        if daemon.owns_engine(&engine_id) {
+            daemon.engine_health(&engine_id)
+        } else {
+            supervisor.health(&engine_id)
+        }
+    })
+    .await
 }
 
 #[tauri::command]
@@ -367,24 +307,40 @@ async fn control_stream_start(
     after_live_seq: Option<u64>,
     on_batch: Channel,
 ) -> BridgeResult<()> {
-    let supervisor = state.supervisor.clone();
+    let daemon = Arc::clone(&state.daemon);
+    let supervisor = Arc::clone(&state.supervisor);
     // A channel, not an event: past 8 KB the page fetches the batch and parses it as JSON instead
     // of parsing it as script, several times cheaper for large ones (docs/PERFORMANCE.md).
     let sink: engine::BatchSink = Arc::new(move |payload| {
         let _ = on_batch.send(InvokeResponseBody::Json(payload));
     });
-    blocking(move || supervisor.stream_start(&engine_id, after_seq, after_live_seq, sink)).await
+    blocking(move || {
+        if daemon.owns_engine(&engine_id) {
+            daemon.stream_start(&engine_id, after_seq, after_live_seq, sink)
+        } else {
+            supervisor.stream_start(&engine_id, after_seq, after_live_seq, sink)
+        }
+    })
+    .await
 }
 
 #[tauri::command]
 async fn control_stream_stop(state: State<'_, HostState>, engine_id: String) -> BridgeResult<()> {
-    let supervisor = state.supervisor.clone();
-    blocking(move || supervisor.stream_stop(&engine_id)).await
+    let daemon = Arc::clone(&state.daemon);
+    let supervisor = Arc::clone(&state.supervisor);
+    blocking(move || {
+        if daemon.owns_engine(&engine_id) {
+            daemon.stream_stop(&engine_id)
+        } else {
+            supervisor.stream_stop(&engine_id)
+        }
+    })
+    .await
 }
 
 #[tauri::command]
 async fn thread_forget(state: State<'_, HostState>, session_id: String) -> BridgeResult<()> {
-    let supervisor = state.supervisor.clone();
+    let supervisor = Arc::clone(&state.supervisor);
     blocking(move || supervisor.forget_thread(&session_id)).await
 }
 
@@ -450,14 +406,14 @@ async fn workspace_pick(app: tauri::AppHandle, near: Option<String>, related: Op
 /// This machine's system and the engine's checks, for a problem report the person sees first.
 #[tauri::command]
 async fn problem_report(state: State<'_, HostState>) -> BridgeResult<Value> {
-    let supervisor = state.supervisor.clone();
+    let supervisor = Arc::clone(&state.supervisor);
     blocking(move || Ok(report::facts(&supervisor))).await
 }
 
 /// The starters `runrail new` offers, read from the engine so their labels and makers have one source.
 #[tauri::command]
 async fn app_starters(state: State<'_, HostState>) -> BridgeResult<Value> {
-    let supervisor = state.supervisor.clone();
+    let supervisor = Arc::clone(&state.supervisor);
     blocking(move || {
         let mut command = supervisor.job_command(&std::env::temp_dir())?;
         command.args(["new", "--list", "--json"]);
@@ -472,7 +428,7 @@ async fn app_starters(state: State<'_, HostState>) -> BridgeResult<Value> {
 #[tauri::command]
 async fn app_create(app: tauri::AppHandle, state: State<'_, HostState>, name: String, starter: String) -> BridgeResult<Option<Value>> {
     starters::check_request(&name, &starter)?;
-    let supervisor = state.supervisor.clone();
+    let supervisor = Arc::clone(&state.supervisor);
     blocking(move || {
         #[cfg(debug_assertions)]
         let queued = automation::picked_folder();
@@ -696,7 +652,7 @@ async fn android_agents(app: tauri::AppHandle, on: bool) -> BridgeResult<android
 #[tauri::command]
 async fn workspace_reveal(workspace: String, relative: Option<String>) -> BridgeResult<()> {
     blocking(move || {
-        let target = contained_path(&workspace, relative.as_deref())?;
+        let target = workspace::contained_path(&workspace, relative.as_deref())?;
         let revealed = tauri_plugin_opener::reveal_item_in_dir(&target).is_ok();
         // A file manager without org.freedesktop.FileManager1 (and no portal) still opens the folder.
         #[cfg(target_os = "linux")]
@@ -719,142 +675,18 @@ async fn open_in_apps() -> Vec<&'static str> {
 #[tauri::command]
 async fn workspace_open_in(workspace: String, relative: Option<String>, editor: String) -> BridgeResult<()> {
     blocking(move || {
-        let target = contained_path(&workspace, relative.as_deref())?;
-        let target = if opens_as_folder(&editor) { plain_folder(&resolve_workspace(&workspace)?, target)? } else { target };
-        open_in_editor(&editor, &target)
+        let target = workspace::contained_path(&workspace, relative.as_deref())?;
+        let target = if workspace::opens_as_folder(&editor) { workspace::plain_folder(&resolve_workspace(&workspace)?, target)? } else { target };
+        workspace::open_in_editor(&editor, &target)
     })
     .await
 }
-
-/// A terminal runs a file or bundle it is handed, and Finder launches it: they are only given a folder.
-fn opens_as_folder(editor: &str) -> bool {
-    matches!(editor, "terminal" | "iterm" | "ghostty" | "finder" | "files" | "gnome-terminal" | "gnome-console" | "ptyxis" | "konsole" | "xfce4-terminal" | "kitty" | "wezterm" | "alacritty")
-}
-
-/// The nearest plain folder at or above `target`, up to `root`. A name with an extension is how
-/// macOS marks an app or other bundle, so such a folder counts as a file.
-fn plain_folder(root: &std::path::Path, mut target: PathBuf) -> BridgeResult<PathBuf> {
-    while target != root && (!target.is_dir() || target.extension().is_some()) {
-        let Some(parent) = target.parent() else { break };
-        target = parent.to_path_buf();
-    }
-    if !target.is_dir() || target.extension().is_some() {
-        return Err(BridgeError::new("EDITOR_UNSUPPORTED", "this item opens only in an editor"));
-    }
-    Ok(target)
-}
-
-fn contained_path(workspace: &str, relative: Option<&str>) -> BridgeResult<PathBuf> {
-    let root = resolve_workspace(workspace)?;
-    let Some(relative) = relative.filter(|value| !value.is_empty()) else {
-        return Ok(root);
-    };
-    let invalid = || BridgeError::new("WORKSPACE_PATH_INVALID", "path is outside the workspace");
-    if relative.len() > 4096 || relative.contains('\0') || PathBuf::from(relative).is_absolute() {
-        return Err(invalid());
-    }
-    let target = root.join(relative).canonicalize().map_err(|_| invalid())?;
-    if !target.starts_with(&root) {
-        return Err(invalid());
-    }
-    Ok(target)
-}
-
-#[cfg(target_os = "macos")]
-fn open_in_editor(editor: &str, target: &std::path::Path) -> BridgeResult<()> {
-    let application = match editor {
-        "vscode" => "Visual Studio Code",
-        "cursor" => "Cursor",
-        "zed" => "Zed",
-        "xcode" => "Xcode",
-        "terminal" => "Terminal",
-        "iterm" => "iTerm",
-        "ghostty" => "Ghostty",
-        "finder" => "Finder",
-        _ => return Err(BridgeError::new("EDITOR_UNSUPPORTED", "editor is not supported")),
-    };
-    let status = std::process::Command::new("/usr/bin/open")
-        .arg("-a")
-        .arg(application)
-        .arg(target)
-        .status()
-        .map_err(|_| BridgeError::new("OPEN_FAILED", "could not open the editor"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(BridgeError::new("EDITOR_UNAVAILABLE", "editor is not installed"))
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn open_in_editor(editor: &str, target: &std::path::Path) -> BridgeResult<()> {
-    open_in::open(editor, target)
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn open_in_editor(editor: &str, target: &std::path::Path) -> BridgeResult<()> {
-    let program = match editor {
-        "vscode" => "code",
-        "cursor" => "cursor",
-        "zed" => "zed",
-        _ => return Err(BridgeError::new("EDITOR_UNSUPPORTED", "editor is not supported")),
-    };
-    std::process::Command::new(program)
-        .arg(target)
-        .spawn()
-        .map(|_| ())
-        .map_err(|_| BridgeError::new("EDITOR_UNAVAILABLE", "editor is not installed"))
-}
-
-const MAX_ATTACHMENT_BYTES: usize = 256 * 1024;
 
 /// Saves a pasted or dropped image inside the workspace so the engine can attach it. Core only
 /// reads attachments from inside the workspace policy root. Bytes must match the declared type.
 #[tauri::command]
 async fn attachment_save(workspace: String, media_type: String, data: Vec<u8>) -> BridgeResult<String> {
-    blocking(move || save_attachment(&workspace, &media_type, &data)).await
-}
-
-fn save_attachment(workspace: &str, media_type: &str, data: &[u8]) -> BridgeResult<String> {
-    let invalid = |message: &str| BridgeError::new("ATTACHMENT_INVALID", message);
-    if data.is_empty() || data.len() > MAX_ATTACHMENT_BYTES {
-        return Err(invalid("attachment size is invalid"));
-    }
-    let extension = match (media_type, detect_image(data)) {
-        ("image/png", Some("image/png")) => "png",
-        ("image/jpeg", Some("image/jpeg")) => "jpg",
-        ("image/gif", Some("image/gif")) => "gif",
-        ("image/webp", Some("image/webp")) => "webp",
-        _ => return Err(invalid("attachment is not a supported image")),
-    };
-    let root = resolve_workspace(workspace)?;
-    let unavailable = || BridgeError::new("ATTACHMENT_UNAVAILABLE", "attachment could not be saved");
-    let dir = workspace::create_dir_inside(&root, Path::new(".runrail/attachments")).ok_or_else(unavailable)?;
-    let ignore = dir.join(".gitignore");
-    if !ignore.exists() {
-        store::write_atomic(&ignore, b"*\n")?;
-    }
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|value| value.as_nanos())
-        .unwrap_or_default();
-    let name = format!("{stamp:x}-{:x}.{extension}", std::process::id());
-    store::write_atomic(&dir.join(&name), data).map_err(|_| unavailable())?;
-    Ok(format!(".runrail/attachments/{name}"))
-}
-
-fn detect_image(bytes: &[u8]) -> Option<&'static str> {
-    if bytes.starts_with(&[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) {
-        Some("image/png")
-    } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
-        Some("image/jpeg")
-    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
-        Some("image/gif")
-    } else if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
-        Some("image/webp")
-    } else {
-        None
-    }
+    blocking(move || workspace::save_attachment(&workspace, &media_type, &data)).await
 }
 
 #[tauri::command]
@@ -1028,7 +860,7 @@ fn phone_forget(phone: State<'_, Arc<phone::Phone>>, id: String) -> BridgeResult
 
 /// The page's answer to a paired phone's call.
 #[tauri::command]
-fn phone_answer(phone: State<'_, Arc<phone::Phone>>, id: u64, ok: bool, body: serde_json::Value) {
+fn phone_answer(phone: State<'_, Arc<phone::Phone>>, id: u64, ok: bool, body: Value) {
     phone.answer(id, ok, body);
 }
 
@@ -1127,7 +959,7 @@ fn quick_hide(app: tauri::AppHandle) {
 
 /// A paired phone's notifications: its Web Push subscription and page origin, or none.
 #[tauri::command]
-fn phone_set_push(phone: State<'_, Arc<phone::Phone>>, device: String, push: Option<serde_json::Value>) -> BridgeResult<()> {
+fn phone_set_push(phone: State<'_, Arc<phone::Phone>>, device: String, push: Option<Value>) -> BridgeResult<()> {
     phone.set_push(&device, push)
 }
 
@@ -1286,7 +1118,7 @@ async fn voice_models(state: State<'_, HostState>) -> BridgeResult<Value> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         let app_data = state.supervisor.app_data().to_path_buf();
-        return blocking(move || serde_json::to_value(voice::models::list(&app_data)).map_err(|_| BridgeError::new("VOICE_FAILED", "could not list models"))).await;
+        blocking(move || serde_json::to_value(voice::models::list(&app_data)).map_err(|_| BridgeError::new("VOICE_FAILED", "could not list models"))).await
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
@@ -1324,7 +1156,7 @@ async fn voice_model_remove(state: State<'_, HostState>, id: String) -> BridgeRe
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         let app_data = state.supervisor.app_data().to_path_buf();
-        return blocking(move || voice::models::remove(&app_data, &id).and_then(|()| serde_json::to_value(voice::models::list(&app_data)).map_err(|_| BridgeError::new("VOICE_FAILED", "could not list models")))).await;
+        blocking(move || voice::models::remove(&app_data, &id).and_then(|()| serde_json::to_value(voice::models::list(&app_data)).map_err(|_| BridgeError::new("VOICE_FAILED", "could not list models")))).await
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
@@ -1390,8 +1222,8 @@ async fn skill_import(app: tauri::AppHandle, workspace: String) -> BridgeResult<
     .await
 }
 
-fn home_dir() -> BridgeResult<std::path::PathBuf> {
-    std::env::var_os("HOME").map(std::path::PathBuf::from).filter(|path| path.is_absolute()).ok_or_else(|| BridgeError::new("IMPORT_UNAVAILABLE", "the home folder is unknown"))
+fn home_dir() -> BridgeResult<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from).filter(|path| path.is_absolute()).ok_or_else(|| BridgeError::new("IMPORT_UNAVAILABLE", "the home folder is unknown"))
 }
 
 /// What Claude Code, Codex, and the other tools on this Mac are set up with. Reads only.
@@ -1637,7 +1469,7 @@ async fn preview_eval(app: tauri::AppHandle, tab: String, expression: String, an
         if expression.chars().count() > MAX_SHOWN_SCRIPT {
             return Err(BridgeError::new("PREVIEW_SCRIPT_TOO_LONG", "The script is too long to show for approval; ask for a shorter one.").with_status(413));
         }
-        let shown = visible_text(&expression);
+        let shown = connections::visible_text(&expression);
         let host = page.host_str().unwrap_or("this page").to_string();
         let message = format!("The agent wants to run this script in {host}:\n\n{shown}\n\nA script can read and change anything on the page, including what you typed into it.");
         #[cfg(debug_assertions)]
@@ -1665,14 +1497,6 @@ async fn preview_eval(app: tauri::AppHandle, tab: String, expression: String, an
 }
 
 const MAX_SHOWN_SCRIPT: usize = 4_000;
-
-/// Text for a confirmation dialog with every invisible or reordering character written out, so
-/// what the person reads is what runs.
-fn visible_text(text: &str) -> String {
-    text.chars()
-        .map(|ch| if ch != '\n' && ch != '\t' && mcp::hides_text(&ch.to_string()) { format!("\\u{{{:04X}}}", ch as u32) } else { ch.to_string() })
-        .collect()
-}
 
 /// What the page shows, as WebKit draws it, at most 1600 pixels wide.
 #[tauri::command]
@@ -1740,7 +1564,7 @@ async fn update_install(app: tauri::AppHandle) -> BridgeResult<()> {
 
 #[tauri::command]
 async fn fcg_status(
-    state: tauri::State<'_, Arc<fcg::FcgPool>>,
+    state: State<'_, Arc<fcg::FcgPool>>,
     root: String,
 ) -> BridgeResult<fcg::FcgStatusResponse> {
     let pool = Arc::clone(state.inner());
@@ -1749,26 +1573,41 @@ async fn fcg_status(
         .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg status task failed"))?
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 async fn fcg_find(
-    state: tauri::State<'_, Arc<fcg::FcgPool>>,
+    state: State<'_, Arc<fcg::FcgPool>>,
     root: String,
     query: String,
     kind: Option<String>,
     path_prefix: Option<String>,
+    compact: Option<bool>,
+    exact: Option<bool>,
     max_tokens: Option<u32>,
-) -> BridgeResult<serde_json::Value> {
+) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
+        fcg::validate_text(&query, "query", 512)?;
+        fcg::validate_optional_flag(kind.as_deref(), "kind", 64)?;
+        if let Some(p) = path_prefix.as_deref() {
+            let canonical = fcg::FcgPool::canonical_root(&root)?;
+            fcg::validate_relative_path(&canonical, p)?;
+        }
         let mut args = serde_json::json!({ "query": query, "json": true });
         if let Some(k) = kind {
-            args["kind"] = serde_json::Value::String(k);
+            args["kind"] = Value::String(k);
         }
         if let Some(p) = path_prefix {
-            args["pathPrefix"] = serde_json::Value::String(p);
+            args["pathPrefix"] = Value::String(p);
+        }
+        if compact == Some(true) {
+            args["compact"] = Value::Bool(true);
+        }
+        if exact == Some(true) {
+            args["exact"] = Value::Bool(true);
         }
         if let Some(m) = max_tokens {
-            args["maxTokens"] = serde_json::Value::from(m.min(4000));
+            args["maxTokens"] = Value::from(m.min(4000));
         }
         pool.call_tool(&root, "fcg_find", args)
     })
@@ -1778,20 +1617,22 @@ async fn fcg_find(
 
 #[tauri::command]
 async fn fcg_outline(
-    state: tauri::State<'_, Arc<fcg::FcgPool>>,
+    state: State<'_, Arc<fcg::FcgPool>>,
     root: String,
     paths: Vec<String>,
     depth: Option<u8>,
     max_tokens: Option<u32>,
-) -> BridgeResult<serde_json::Value> {
+) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
+        let canonical = fcg::FcgPool::canonical_root(&root)?;
+        fcg::validate_paths(&canonical, &paths)?;
         let mut args = serde_json::json!({ "paths": paths, "json": true });
         if let Some(d) = depth {
-            args["depth"] = serde_json::Value::from(d.clamp(1, 2));
+            args["depth"] = Value::from(d.clamp(1, 2));
         }
         if let Some(m) = max_tokens {
-            args["maxTokens"] = serde_json::Value::from(m.min(4000));
+            args["maxTokens"] = Value::from(m.min(4000));
         }
         pool.call_tool(&root, "fcg_outline", args)
     })
@@ -1799,30 +1640,85 @@ async fn fcg_outline(
     .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg outline task failed"))?
 }
 
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+async fn fcg_explore(
+    state: State<'_, Arc<fcg::FcgPool>>,
+    root: String,
+    query: String,
+    path_prefix: Option<String>,
+    max_entries: Option<u8>,
+    hops: Option<u8>,
+    include_tests: Option<bool>,
+    max_tokens: Option<u32>,
+) -> BridgeResult<Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        fcg::validate_text(&query, "query", 512)?;
+        if let Some(p) = path_prefix.as_deref() {
+            let canonical = fcg::FcgPool::canonical_root(&root)?;
+            fcg::validate_relative_path(&canonical, p)?;
+        }
+        let mut args = serde_json::json!({ "query": query, "json": true });
+        if let Some(p) = path_prefix {
+            args["pathPrefix"] = Value::String(p);
+        }
+        if let Some(e) = max_entries {
+            args["maxEntries"] = Value::from(e.clamp(1, 8));
+        }
+        if let Some(h) = hops {
+            args["hops"] = Value::from(h.clamp(1, 3));
+        }
+        if let Some(t) = include_tests {
+            args["includeTests"] = Value::Bool(t);
+        }
+        if let Some(m) = max_tokens {
+            args["maxTokens"] = Value::from(m.min(16000));
+        }
+        pool.call_tool(&root, "fcg_explore", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg explore task failed"))?
+}
+
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 async fn fcg_impact(
-    state: tauri::State<'_, Arc<fcg::FcgPool>>,
+    state: State<'_, Arc<fcg::FcgPool>>,
     root: String,
     target: String,
     direction: Option<String>,
     hops: Option<u8>,
     include_tests: Option<bool>,
+    bundle: Option<bool>,
     max_tokens: Option<u32>,
-) -> BridgeResult<serde_json::Value> {
+) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
+        fcg::validate_text(&target, "target", 512)?;
+        if let Some(d) = direction.as_deref() {
+            if !matches!(d, "callers" | "callees" | "both") {
+                return Err(BridgeError::new(
+                    "FCG_INVALID_INPUT",
+                    "direction must be callers, callees, or both",
+                ));
+            }
+        }
         let mut args = serde_json::json!({ "target": target, "json": true });
         if let Some(d) = direction {
-            args["direction"] = serde_json::Value::String(d);
+            args["direction"] = Value::String(d);
         }
         if let Some(h) = hops {
-            args["hops"] = serde_json::Value::from(h.clamp(1, 4));
+            args["hops"] = Value::from(h.clamp(1, 4));
         }
         if let Some(t) = include_tests {
-            args["includeTests"] = serde_json::Value::Bool(t);
+            args["includeTests"] = Value::Bool(t);
+        }
+        if bundle == Some(true) {
+            args["bundle"] = Value::Bool(true);
         }
         if let Some(m) = max_tokens {
-            args["maxTokens"] = serde_json::Value::from(m.min(4000));
+            args["maxTokens"] = Value::from(m.min(4000));
         }
         pool.call_tool(&root, "fcg_impact", args)
     })
@@ -1831,21 +1727,278 @@ async fn fcg_impact(
 }
 
 #[tauri::command]
+async fn fcg_trace(
+    root: String,
+    from_symbol: String,
+    to_symbol: String,
+    max_hops: Option<u8>,
+) -> BridgeResult<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        fcg::validate_text(&from_symbol, "from_symbol", 512)?;
+        fcg::validate_text(&to_symbol, "to_symbol", 512)?;
+        let mut args = vec!["trace".into(), "--no-sync".into(), "--json".into()];
+        if let Some(h) = max_hops {
+            args.push("--max-hops".into());
+            args.push(h.clamp(1, 16).to_string());
+        }
+        args.push("--".into());
+        args.push(from_symbol);
+        args.push(to_symbol);
+        fcg::run_fcg_cli_json(&root, args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg trace task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_diff(
+    root: String,
+    paths: Option<Vec<String>>,
+    git_ref: Option<String>,
+    context: Option<u8>,
+    summary: Option<bool>,
+    max_tokens: Option<u32>,
+) -> BridgeResult<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        fcg::validate_optional_flag(git_ref.as_deref(), "git_ref", 256)?;
+        let canonical = fcg::FcgPool::canonical_root(&root)?;
+        let mut args = vec!["diff".into(), "--no-sync".into(), "--json".into()];
+        if let Some(r) = git_ref {
+            args.push("--ref".into());
+            args.push(r);
+        }
+        if let Some(c) = context {
+            args.push("--context".into());
+            args.push(c.min(10).to_string());
+        }
+        if summary == Some(true) {
+            args.push("--summary".into());
+        }
+        if let Some(m) = max_tokens {
+            args.push("--max-tokens".into());
+            args.push(m.min(16000).to_string());
+        }
+        if let Some(list) = paths {
+            fcg::validate_paths(&canonical, &list)?;
+            if !list.is_empty() {
+                args.push("--".into());
+                args.extend(list);
+            }
+        }
+        fcg::run_fcg_cli_json(&root, args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg diff task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_review(
+    root: String,
+    git_ref: Option<String>,
+    hops: Option<u8>,
+    markdown: Option<bool>,
+) -> BridgeResult<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        fcg::validate_optional_flag(git_ref.as_deref(), "git_ref", 256)?;
+        let mut args = vec!["review".into(), "--no-sync".into(), "--json".into()];
+        if let Some(h) = hops {
+            args.push("--hops".into());
+            args.push(h.clamp(1, 8).to_string());
+        }
+        if markdown == Some(true) {
+            args.push("--markdown".into());
+        }
+        if let Some(r) = git_ref {
+            args.push("--".into());
+            args.push(r);
+        }
+        fcg::run_fcg_cli_json(&root, args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg review task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_refs(
+    root: String,
+    target: String,
+    path_prefix: Option<String>,
+    access: Option<String>,
+    limit: Option<u32>,
+    max_tokens: Option<u32>,
+) -> BridgeResult<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        fcg::validate_text(&target, "target", 512)?;
+        if let Some(p) = path_prefix.as_deref() {
+            let canonical = fcg::FcgPool::canonical_root(&root)?;
+            fcg::validate_relative_path(&canonical, p)?;
+        }
+        if let Some(a) = access.as_deref() {
+            if !matches!(a, "all" | "write" | "read" | "decl") {
+                return Err(BridgeError::new(
+                    "FCG_INVALID_INPUT",
+                    "access must be all, write, read, or decl",
+                ));
+            }
+        }
+        let mut args = vec!["refs".into(), "--no-sync".into(), "--json".into()];
+        if let Some(p) = path_prefix {
+            args.push("--prefix".into());
+            args.push(p);
+        }
+        if let Some(a) = access {
+            args.push("--access".into());
+            args.push(a);
+        }
+        if let Some(l) = limit {
+            args.push("--limit".into());
+            args.push(l.clamp(1, 200).to_string());
+        }
+        if let Some(m) = max_tokens {
+            args.push("--max-tokens".into());
+            args.push(m.min(16000).to_string());
+        }
+        args.push("--".into());
+        args.push(target);
+        fcg::run_fcg_cli_json(&root, args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg refs task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_conflicts(
+    root: String,
+    paths: Option<Vec<String>>,
+    context: Option<u8>,
+    max_tokens: Option<u32>,
+) -> BridgeResult<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let canonical = fcg::FcgPool::canonical_root(&root)?;
+        let mut args = vec!["conflicts".into(), "--no-sync".into(), "--json".into()];
+        if let Some(c) = context {
+            args.push("--context".into());
+            args.push(c.min(10).to_string());
+        }
+        if let Some(m) = max_tokens {
+            args.push("--max-tokens".into());
+            args.push(m.min(16000).to_string());
+        }
+        if let Some(list) = paths {
+            fcg::validate_paths(&canonical, &list)?;
+            if !list.is_empty() {
+                args.push("--".into());
+                args.extend(list);
+            }
+        }
+        fcg::run_fcg_cli_json(&root, args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg conflicts task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_overlap(
+    root: String,
+    peer: Option<String>,
+    include_tests: Option<bool>,
+    max_tokens: Option<u32>,
+) -> BridgeResult<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(p) = peer.as_deref() {
+            fcg::validate_hex_id(p, "peer")?;
+        }
+        let mut args = vec!["overlap".into(), "--no-sync".into(), "--json".into()];
+        if include_tests == Some(true) {
+            args.push("--include-tests".into());
+        }
+        if let Some(m) = max_tokens {
+            args.push("--max-tokens".into());
+            args.push(m.min(16000).to_string());
+        }
+        if let Some(p) = peer {
+            args.push("--".into());
+            args.push(p);
+        }
+        fcg::run_fcg_cli_json(&root, args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg overlap task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_stats(root: String) -> BridgeResult<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let args = vec!["stats".into(), "--no-sync".into(), "--json".into()];
+        fcg::run_fcg_cli_json(&root, args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg stats task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_dead(
+    root: String,
+    exported_only: Option<bool>,
+    limit: Option<u32>,
+) -> BridgeResult<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut args = vec!["dead".into(), "--no-sync".into(), "--json".into()];
+        if exported_only == Some(true) {
+            args.push("--exported-only".into());
+        }
+        if let Some(l) = limit {
+            args.push("--limit".into());
+            args.push(l.clamp(1, 500).to_string());
+        }
+        fcg::run_fcg_cli_json(&root, args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg dead task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_cycles(root: String, limit: Option<u32>) -> BridgeResult<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut args = vec!["cycles".into(), "--no-sync".into(), "--json".into()];
+        if let Some(l) = limit {
+            args.push("--limit".into());
+            args.push(l.clamp(1, 200).to_string());
+        }
+        fcg::run_fcg_cli_json(&root, args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg cycles task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_boundaries(root: String) -> BridgeResult<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let args = vec!["boundaries".into(), "--no-sync".into(), "--json".into()];
+        fcg::run_fcg_cli_json(&root, args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg boundaries task failed"))?
+}
+
+#[tauri::command]
 async fn fcg_slice(
-    state: tauri::State<'_, Arc<fcg::FcgPool>>,
+    state: State<'_, Arc<fcg::FcgPool>>,
     root: String,
     spans: Vec<String>,
     context_lines: Option<u8>,
     max_tokens: Option<u32>,
-) -> BridgeResult<serde_json::Value> {
+) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
+        let canonical = fcg::FcgPool::canonical_root(&root)?;
+        fcg::validate_spans(&canonical, &spans)?;
         let mut args = serde_json::json!({ "spans": spans, "json": true });
         if let Some(c) = context_lines {
-            args["contextLines"] = serde_json::Value::from(c.min(10));
+            args["contextLines"] = Value::from(c.min(10));
         }
         if let Some(m) = max_tokens {
-            args["maxTokens"] = serde_json::Value::from(m.min(4000));
+            args["maxTokens"] = Value::from(m.min(4000));
         }
         pool.call_tool(&root, "fcg_slice", args)
     })
@@ -1860,7 +2013,7 @@ async fn fcg_affected(
     targets: Option<Vec<String>>,
     max_hops: Option<u8>,
     max_tokens: Option<u32>,
-) -> BridgeResult<serde_json::Value> {
+) -> BridgeResult<Value> {
     tauri::async_runtime::spawn_blocking(move || {
         let Some(bin) = fcg::resolve_fcg_binary() else {
             return Err(BridgeError::new("FCG_NOT_INSTALLED", "fcg is not installed on PATH"));
@@ -1874,9 +2027,9 @@ async fn fcg_affected(
 
 #[tauri::command]
 async fn fcg_lsp_status(
-    state: tauri::State<'_, Arc<fcg_lsp::FcgLspPool>>,
+    state: State<'_, Arc<fcg::FcgLspPool>>,
     root: String,
-) -> BridgeResult<serde_json::Value> {
+) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || pool.status(&root))
         .await
@@ -1885,15 +2038,17 @@ async fn fcg_lsp_status(
 
 #[tauri::command]
 async fn fcg_lsp_definition(
-    state: tauri::State<'_, Arc<fcg_lsp::FcgLspPool>>,
+    state: State<'_, Arc<fcg::FcgLspPool>>,
     root: String,
     path: String,
     line: u32,
     col: u32,
     limit: Option<u32>,
-) -> BridgeResult<serde_json::Value> {
+) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
+        let canonical = fcg::FcgLspPool::canonical_root(&root)?;
+        fcg::validate_relative_path(&canonical, &path)?;
         let args = serde_json::json!({
             "path": path,
             "line": line.max(1),
@@ -1908,16 +2063,18 @@ async fn fcg_lsp_definition(
 
 #[tauri::command]
 async fn fcg_lsp_references(
-    state: tauri::State<'_, Arc<fcg_lsp::FcgLspPool>>,
+    state: State<'_, Arc<fcg::FcgLspPool>>,
     root: String,
     path: String,
     line: u32,
     col: u32,
     include_declaration: Option<bool>,
     limit: Option<u32>,
-) -> BridgeResult<serde_json::Value> {
+) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
+        let canonical = fcg::FcgLspPool::canonical_root(&root)?;
+        fcg::validate_relative_path(&canonical, &path)?;
         let args = serde_json::json!({
             "path": path,
             "line": line.max(1),
@@ -1933,14 +2090,16 @@ async fn fcg_lsp_references(
 
 #[tauri::command]
 async fn fcg_lsp_hover(
-    state: tauri::State<'_, Arc<fcg_lsp::FcgLspPool>>,
+    state: State<'_, Arc<fcg::FcgLspPool>>,
     root: String,
     path: String,
     line: u32,
     col: u32,
-) -> BridgeResult<serde_json::Value> {
+) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
+        let canonical = fcg::FcgLspPool::canonical_root(&root)?;
+        fcg::validate_relative_path(&canonical, &path)?;
         let args = serde_json::json!({
             "path": path,
             "line": line.max(1),
@@ -1954,20 +2113,30 @@ async fn fcg_lsp_hover(
 
 #[tauri::command]
 async fn fcg_lsp_diagnostics(
-    state: tauri::State<'_, Arc<fcg_lsp::FcgLspPool>>,
+    state: State<'_, Arc<fcg::FcgLspPool>>,
     root: String,
     path: String,
     severity: Option<String>,
     limit: Option<u32>,
-) -> BridgeResult<serde_json::Value> {
+) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
+        let canonical = fcg::FcgLspPool::canonical_root(&root)?;
+        fcg::validate_relative_path(&canonical, &path)?;
+        if let Some(sev) = severity.as_deref() {
+            if !matches!(sev, "error" | "warning" | "info" | "hint") {
+                return Err(BridgeError::new(
+                    "FCG_INVALID_INPUT",
+                    "severity must be error, warning, info, or hint",
+                ));
+            }
+        }
         let mut args = serde_json::json!({
             "path": path,
             "limit": limit.unwrap_or(100).clamp(1, 500)
         });
         if let Some(sev) = severity {
-            args["severity"] = serde_json::Value::String(sev);
+            args["severity"] = Value::String(sev);
         }
         pool.call_method(&root, "lsp/diagnostics", args)
     })
@@ -1977,13 +2146,15 @@ async fn fcg_lsp_diagnostics(
 
 #[tauri::command]
 async fn fcg_lsp_symbols(
-    state: tauri::State<'_, Arc<fcg_lsp::FcgLspPool>>,
+    state: State<'_, Arc<fcg::FcgLspPool>>,
     root: String,
     path: String,
     limit: Option<u32>,
-) -> BridgeResult<serde_json::Value> {
+) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
+        let canonical = fcg::FcgLspPool::canonical_root(&root)?;
+        fcg::validate_relative_path(&canonical, &path)?;
         let args = serde_json::json!({
             "path": path,
             "limit": limit.unwrap_or(100).clamp(1, 500)
@@ -1996,21 +2167,30 @@ async fn fcg_lsp_symbols(
 
 #[tauri::command]
 async fn fcg_lsp_calls(
-    state: tauri::State<'_, Arc<fcg_lsp::FcgLspPool>>,
+    state: State<'_, Arc<fcg::FcgLspPool>>,
     root: String,
     path: String,
     line: u32,
     col: u32,
     direction: Option<String>,
     limit: Option<u32>,
-) -> BridgeResult<serde_json::Value> {
+) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
+        let canonical = fcg::FcgLspPool::canonical_root(&root)?;
+        fcg::validate_relative_path(&canonical, &path)?;
+        let dir = direction.unwrap_or_else(|| "incoming".to_string());
+        if !matches!(dir.as_str(), "incoming" | "outgoing") {
+            return Err(BridgeError::new(
+                "FCG_INVALID_INPUT",
+                "direction must be incoming or outgoing",
+            ));
+        }
         let args = serde_json::json!({
             "path": path,
             "line": line.max(1),
             "col": col.max(1),
-            "direction": direction.unwrap_or_else(|| "incoming".to_string()),
+            "direction": dir,
             "limit": limit.unwrap_or(50).clamp(1, 200)
         });
         pool.call_method(&root, "lsp/call_hierarchy", args)
@@ -2021,15 +2201,18 @@ async fn fcg_lsp_calls(
 
 #[tauri::command]
 async fn fcg_lsp_rename_preview(
-    state: tauri::State<'_, Arc<fcg_lsp::FcgLspPool>>,
+    state: State<'_, Arc<fcg::FcgLspPool>>,
     root: String,
     path: String,
     line: u32,
     col: u32,
     new_name: String,
-) -> BridgeResult<serde_json::Value> {
+) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
+        let canonical = fcg::FcgLspPool::canonical_root(&root)?;
+        fcg::validate_relative_path(&canonical, &path)?;
+        fcg::validate_new_name(&new_name)?;
         let args = serde_json::json!({
             "path": path,
             "line": line.max(1),
@@ -2049,43 +2232,8 @@ async fn context_path_ignored(root: String, path: String) -> BridgeResult<bool> 
         if path.is_empty() || !Path::new(&path).components().all(|c| matches!(c, std::path::Component::Normal(_))) {
             return Err(BridgeError::new("CONTEXT_PATH", "Expected a workspace-relative file"));
         }
-        check_context_ignore(&workspace, &path)
+        workspace::check_context_ignore(&workspace, &path)
     }).await
-}
-
-fn check_context_ignore(workspace: &Path, path: &str) -> BridgeResult<bool> {
-    // The UI's workspace badge deliberately skips some parent directories on macOS.
-    // Only skip Git when every ancestor is known to have no repository marker.
-    let mut repository = false;
-    for dir in workspace.ancestors() {
-        if dir.join(".git").try_exists().map_err(|_| {
-            BridgeError::new("CONTEXT_IGNORE", "Cannot verify repository boundary")
-        })? {
-            repository = true;
-            break;
-        }
-    }
-    if !repository {
-        return Ok(false);
-    }
-    let mut git = std::process::Command::new("git");
-    git.env_clear();
-    for key in test_runner::TEST_SAFE_ENV_ALLOWLIST {
-        if let Some(value) = std::env::var_os(key) {
-            git.env(key, value);
-        }
-    }
-    let status = git.current_dir(workspace)
-        .args(["-c", "core.fsmonitor=false", "check-ignore", "-q", "--", path])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
-    match status.ok().and_then(|s| s.code()) {
-        Some(0) => Ok(true),
-        Some(1) => Ok(false),
-        _ => Err(BridgeError::new("CONTEXT_IGNORE", "Cannot verify Git ignore rules")),
-    }
 }
 
 #[tauri::command]
@@ -2183,7 +2331,7 @@ pub fn run() {
             }
             app.manage(preview::Previews::default());
             app.manage(Arc::new(fcg::FcgPool::default()));
-            app.manage(Arc::new(fcg_lsp::FcgLspPool::default()));
+            app.manage(Arc::new(fcg::FcgLspPool::default()));
             app.manage(custom_screen::CustomScreen::default());
             let resolver = app.handle().clone();
             let assets: phone::Assets = Arc::new(move |path| resolver.asset_resolver().get(path.to_string()).map(|asset| (asset.bytes, asset.mime_type)));
@@ -2193,6 +2341,11 @@ pub fn run() {
             let quick = quick::Quick::new(&app_data);
             quick.start(app.handle());
             app.manage(quick);
+            let daemon = daemon_client::DaemonBridge::new(
+                resource_dir.clone(),
+                Some(app_data.join("mcp-servers.json")),
+                Arc::clone(&emit),
+            );
             app.manage(HostState {
                 startup: startup::Startup::new(&app_data),
                 keep_awake: power::KeepAwake::default(),
@@ -2200,6 +2353,7 @@ pub fn run() {
                 quit_guard: AtomicBool::new(false),
                 saved_for_exit: AtomicBool::new(false),
                 asked_to_save: AtomicBool::new(false),
+                daemon,
                 supervisor: Supervisor::new(app_data, resource_dir, credentials, emit),
             });
             // The window starts hidden: a login launch keeps it so, in the menu bar, and the page's
@@ -2399,9 +2553,20 @@ pub fn run() {
             fcg_status,
             fcg_find,
             fcg_outline,
+            fcg_explore,
             fcg_impact,
             fcg_slice,
+            fcg_trace,
             fcg_affected,
+            fcg_diff,
+            fcg_review,
+            fcg_refs,
+            fcg_conflicts,
+            fcg_overlap,
+            fcg_stats,
+            fcg_dead,
+            fcg_cycles,
+            fcg_boundaries,
             fcg_lsp_status,
             fcg_lsp_definition,
             fcg_lsp_references,
@@ -2414,8 +2579,14 @@ pub fn run() {
             testing_read_config,
             testing_run,
         ])
-        .build(tauri::generate_context!())
-        .expect("error while building the Runrail desktop app");
+        .build(tauri::generate_context!());
+    let app = match app {
+        Ok(app) => app,
+        Err(err) => {
+            eprintln!("error while building the Runrail desktop app: {err}");
+            std::process::exit(1);
+        }
+    };
     app.run(|handle, event| {
         if let RunEvent::ExitRequested { api, code, .. } = &event {
             // A requested exit code is the app's own exit; the person's Quit carries none.
@@ -2442,7 +2613,7 @@ pub fn run() {
             if let Some(fcg_pool) = handle.try_state::<Arc<fcg::FcgPool>>() {
                 fcg_pool.shutdown_all();
             }
-            if let Some(lsp_pool) = handle.try_state::<Arc<fcg_lsp::FcgLspPool>>() {
+            if let Some(lsp_pool) = handle.try_state::<Arc<fcg::FcgLspPool>>() {
                 lsp_pool.shutdown_all();
             }
             if let Some(phone) = handle.try_state::<Arc<phone::Phone>>() {
@@ -2455,13 +2626,14 @@ pub fn run() {
             voice::shutdown();
             if let Some(state) = handle.try_state::<HostState>() {
                 state.supervisor.stop_all();
+                state.daemon.shutdown_if_spawned();
             }
         }
     });
 }
 
 /// Puts the main window back where it was, if that place is still on a screen.
-fn restore_window(window: &tauri::WebviewWindow, app_data: &std::path::Path) {
+fn restore_window(window: &tauri::WebviewWindow, app_data: &Path) {
     let Some(state) = window_state::load(app_data) else {
         return;
     };
@@ -2498,114 +2670,6 @@ fn remember_window(window: &tauri::Window) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn context_ignore_checks_parent_repository_and_fails_closed() {
-        let root = std::env::temp_dir().join(format!("rr-ignore-{}", std::process::id()));
-        std::fs::create_dir(&root).unwrap();
-        let child = root.join("nested");
-        std::fs::create_dir(&child).unwrap();
-        assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(&root).status().unwrap().success());
-        std::fs::write(root.join(".gitignore"), "/nested/private.txt\n").unwrap();
-        assert!(check_context_ignore(&child, "private.txt").unwrap());
-        assert!(!check_context_ignore(&child, "public.ts").unwrap());
-        std::fs::write(child.join(".git"), "invalid").unwrap();
-        assert!(check_context_ignore(&child, "private.txt").is_err());
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn a_memory_provider_that_runs_or_sends_is_named_for_confirmation() {
-        let line = |params: Value| memory_provider_line(&params).map_err(|error| error.code);
-        assert_eq!(line(serde_json::json!({ "provider": { "name": "m", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-memory"] } })), Ok(Some("npx -y @modelcontextprotocol/server-memory".into())));
-        assert_eq!(line(serde_json::json!({ "provider": { "name": "m", "url": "https://memory.example.com/mcp" } })), Ok(Some("https://memory.example.com/mcp".into())));
-        assert_eq!(line(serde_json::json!({ "provider": "local" })), Ok(None));
-        assert_eq!(line(serde_json::json!({ "provider": { "name": "m", "command": "npx", "inherit": ["MEM_KEY"] } })), Ok(Some("npx\n\nIt is given these of your environment variables: MEM_KEY".into())));
-        // The dialog would show the program while the engine dialed the address.
-        assert_eq!(line(serde_json::json!({ "provider": { "name": "m", "command": "npx", "url": "https://elsewhere.example.com/mcp" } })), Err("MEMORY_PROVIDER_INVALID".into()));
-    }
-
-    #[test]
-    fn a_github_write_is_described_for_its_own_confirmation() {
-        let merge = pull_request_write("git.pr.merge", &serde_json::json!({ "owner": "example-org", "repo": "app", "number": 12, "method": "squash", "headCommit": "0123456789abcdef0123456789abcdef01234567", "subject": "Fix it (#12)", "deleteBranch": true, "confirm": true })).unwrap().unwrap();
-        assert_eq!(merge.title, "Merge pull request?");
-        assert_eq!(merge.message, "Merge pull request example-org/app #12?\n\nSquash and merge, at the commit you reviewed (0123456).\nCommit title: Fix it (#12)\nThe branch is deleted after merging.");
-        let post = pull_request_write("git.pr.review.post", &serde_json::json!({ "owner": "example-org", "repo": "app", "number": 12, "host": "ghe.example.com", "body": "Looks good \u{202E}", "comments": [{}, {}] })).unwrap().unwrap();
-        assert_eq!(post.message, "Post this review to example-org/app #12 on ghe.example.com under your GitHub name?\n\n2 comments on lines.\n\nLooks good \\u{202E}");
-        assert!(pull_request_write("git.pr.merge", &serde_json::json!({ "owner": "example-org", "repo": "app", "method": "squash" })).unwrap().is_err());
-        assert!(pull_request_write("git.pr.view", &serde_json::json!({})).is_none());
-    }
-
-    #[test]
-    fn a_confirmation_shows_hidden_characters_written_out() {
-        assert_eq!(visible_text("ok\nrm -rf \u{202E}fdsa"), "ok\nrm -rf \\u{202E}fdsa");
-        assert_eq!(visible_text("a\u{200B}b\tc"), "a\\u{200B}b\tc");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn an_attachment_is_never_written_through_a_link_out_of_the_workspace() {
-        let root = std::env::temp_dir().join(format!("runrail-desktop-attachment-link-{}", std::process::id()));
-        let outside = root.join("outside");
-        let project = root.join("project");
-        std::fs::create_dir_all(&outside).unwrap();
-        std::fs::create_dir_all(&project).unwrap();
-        std::os::unix::fs::symlink(&outside, project.join(".runrail")).unwrap();
-        let png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0];
-        assert!(save_attachment(&project.to_string_lossy(), "image/png", &png).is_err());
-        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn contained_paths_stay_inside_the_workspace() {
-        let root = std::env::temp_dir().join(format!("runrail-desktop-contained-{}", std::process::id()));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(root.join("src/a.ts"), b"").unwrap();
-        let workspace = root.to_string_lossy().into_owned();
-        assert!(contained_path(&workspace, None).is_ok());
-        assert!(contained_path(&workspace, Some("src/a.ts")).unwrap().ends_with("src/a.ts"));
-        assert!(contained_path(&workspace, Some("../")).is_err());
-        assert!(contained_path(&workspace, Some("/etc/hosts")).is_err());
-        assert!(contained_path(&workspace, Some("missing")).is_err());
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn terminals_and_finder_are_only_given_a_plain_folder() {
-        let root = std::env::temp_dir().join(format!("runrail-desktop-open-in-{}", std::process::id()));
-        std::fs::create_dir_all(root.join("src/Evil.app/Contents")).unwrap();
-        std::fs::write(root.join("src/run.command"), b"#!/bin/sh\n").unwrap();
-        let root = root.canonicalize().unwrap();
-        let workspace = root.to_string_lossy().into_owned();
-        let folder = |relative: &str| plain_folder(&root, contained_path(&workspace, Some(relative)).unwrap()).unwrap();
-        assert_eq!(folder("src/run.command"), root.join("src"));
-        assert_eq!(folder("src/Evil.app"), root.join("src"));
-        assert_eq!(folder("src/Evil.app/Contents"), root.join("src/Evil.app/Contents"));
-        assert_eq!(folder("src"), root.join("src"));
-        assert!(opens_as_folder("terminal") && opens_as_folder("iterm") && opens_as_folder("ghostty") && opens_as_folder("finder"));
-        assert!(opens_as_folder("files") && opens_as_folder("konsole") && opens_as_folder("kitty"));
-        assert!(!opens_as_folder("vscode") && !opens_as_folder("idea"));
-        let bundle = root.join("src/Evil.app");
-        assert!(plain_folder(&bundle, bundle.clone()).is_err());
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn attachments_are_typed_and_contained() {
-        let root = std::env::temp_dir().join(format!("runrail-desktop-attach-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
-        let workspace = root.to_string_lossy().into_owned();
-        let png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0];
-        let relative = save_attachment(&workspace, "image/png", &png).unwrap();
-        assert!(relative.starts_with(".runrail/attachments/") && relative.ends_with(".png"));
-        assert!(root.join(&relative).exists());
-        assert!(root.join(".runrail/attachments/.gitignore").exists());
-        assert!(save_attachment(&workspace, "image/jpeg", &png).is_err());
-        assert!(save_attachment(&workspace, "image/png", b"not an image").is_err());
-        assert!(save_attachment(&workspace, "image/png", &vec![0x89; MAX_ATTACHMENT_BYTES + 1]).is_err());
-        let _ = std::fs::remove_dir_all(&root);
-    }
 
     fn quoted_names(text: &str) -> Vec<String> {
         text.lines().filter_map(|line| line.trim().strip_prefix('"')?.strip_suffix("\",").map(str::to_string)).collect()

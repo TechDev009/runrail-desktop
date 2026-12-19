@@ -247,6 +247,7 @@ fn press(preview: *mut std::ffi::c_void, ns_window: *mut std::ffi::c_void, key: 
         return json!({ "sent": false });
     };
     // SAFETY: Tauri hands over the preview's live NSWindow for the length of this callback.
+    #[allow(unsafe_code)]
     let window: Retained<NSWindow> = match unsafe { Retained::retain(ns_window.cast::<NSWindow>()) } {
         Some(window) => window,
         None => return json!({ "sent": false }),

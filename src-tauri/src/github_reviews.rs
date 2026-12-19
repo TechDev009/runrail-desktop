@@ -339,6 +339,104 @@ fn review_limit_exceeded() -> BridgeError {
     )
 }
 
+/// A write to GitHub under the person's own sign-in, described for a dialog the page cannot draw or
+/// click. The page's dialog chooses what to send; this one is the consent, so a page that sends
+/// `confirm: true` on its own still cannot merge or post.
+pub struct WritePrompt {
+    pub title: &'static str,
+    pub message: String,
+    pub accept: &'static str,
+}
+
+pub fn pull_request_write(method: &str, params: &Value) -> Option<BridgeResult<WritePrompt>> {
+    (method == "git.pr.merge" || method == "git.pr.review.post")
+        .then(|| describe_pull_request_write(method, params))
+}
+
+fn describe_pull_request_write(method: &str, params: &Value) -> BridgeResult<WritePrompt> {
+    let text = |key: &str| params.get(key).and_then(Value::as_str);
+    let invalid = || {
+        BridgeError::new("CONTROL_INVALID_INPUT", "the pull request write is incomplete")
+            .with_status(400)
+    };
+    let (Some(owner), Some(repo), Some(number)) = (
+        text("owner"),
+        text("repo"),
+        params.get("number").and_then(Value::as_u64),
+    ) else {
+        return Err(invalid());
+    };
+    let host = text("host")
+        .filter(|host| *host != "github.com")
+        .map(|host| format!(" on {}", crate::connections::visible_text(host)))
+        .unwrap_or_default();
+    let target = format!(
+        "{}/{} #{number}{host}",
+        crate::connections::visible_text(owner),
+        crate::connections::visible_text(repo)
+    );
+    if method == "git.pr.merge" {
+        let way = match text("method") {
+            Some("squash") => "Squash and merge",
+            Some("merge") => "Create a merge commit",
+            Some("rebase") => "Rebase and merge",
+            _ => return Err(invalid()),
+        };
+        let commit: String = text("headCommit")
+            .ok_or_else(invalid)?
+            .chars()
+            .take(7)
+            .collect();
+        let mut message = format!(
+            "Merge pull request {target}?\n\n{way}, at the commit you reviewed ({}).",
+            crate::connections::visible_text(&commit)
+        );
+        if let Some(subject) = text("subject") {
+            message.push_str(&format!(
+                "\nCommit title: {}",
+                crate::connections::visible_text(subject)
+            ));
+        }
+        if params.get("deleteBranch").and_then(Value::as_bool) == Some(true) {
+            message.push_str("\nThe branch is deleted after merging.");
+        }
+        return Ok(WritePrompt {
+            title: "Merge pull request?",
+            message,
+            accept: "Merge",
+        });
+    }
+    let comments = params
+        .get("comments")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    let mut message = format!("Post this review to {target} under your GitHub name?");
+    if comments > 0 {
+        message.push_str(&format!(
+            "\n\n{comments} comment{} on lines.",
+            if comments == 1 { "" } else { "s" }
+        ));
+    }
+    let body = text("body").unwrap_or("").trim();
+    if !body.is_empty() {
+        let shown: String = body.chars().take(800).collect();
+        let more = if body.chars().count() > 800 {
+            "\n..."
+        } else {
+            ""
+        };
+        message.push_str(&format!(
+            "\n\n{}{more}",
+            crate::connections::visible_text(&shown)
+        ));
+    }
+    Ok(WritePrompt {
+        title: "Post review?",
+        message,
+        accept: "Post",
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -464,5 +562,53 @@ mod tests {
         let err =
             map_response(&serde_json::to_vec(&response).unwrap(), "octo", "web", 1).unwrap_err();
         assert_eq!(err.code, "GITHUB_INVALID_RESPONSE");
+    }
+
+    #[test]
+    fn a_github_write_is_described_for_its_own_confirmation() {
+        let merge = pull_request_write(
+            "git.pr.merge",
+            &json!({
+                "owner": "example-org",
+                "repo": "app",
+                "number": 12,
+                "method": "squash",
+                "headCommit": "0123456789abcdef0123456789abcdef01234567",
+                "subject": "Fix it (#12)",
+                "deleteBranch": true,
+                "confirm": true
+            }),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(merge.title, "Merge pull request?");
+        assert_eq!(
+            merge.message,
+            "Merge pull request example-org/app #12?\n\nSquash and merge, at the commit you reviewed (0123456).\nCommit title: Fix it (#12)\nThe branch is deleted after merging."
+        );
+        let post = pull_request_write(
+            "git.pr.review.post",
+            &json!({
+                "owner": "example-org",
+                "repo": "app",
+                "number": 12,
+                "host": "ghe.example.com",
+                "body": "Looks good \u{202E}",
+                "comments": [{}, {}]
+            }),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            post.message,
+            "Post this review to example-org/app #12 on ghe.example.com under your GitHub name?\n\n2 comments on lines.\n\nLooks good \\u{202E}"
+        );
+        assert!(pull_request_write(
+            "git.pr.merge",
+            &json!({ "owner": "example-org", "repo": "app", "method": "squash" })
+        )
+        .unwrap()
+        .is_err());
+        assert!(pull_request_write("git.pr.view", &json!({})).is_none());
     }
 }

@@ -129,7 +129,7 @@
   background: var(--surface);
   color: var(--text);
   text-align: left;
-  cursor: pointer;
+  cursor: default;
 }
 
 .workflows-card:hover {

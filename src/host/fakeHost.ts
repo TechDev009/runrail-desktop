@@ -97,6 +97,7 @@ const CAPABILITIES: Record<string, string> = {
   "git.fetch": "available",
   "git.pr.list": "available",
   "git.issue.list": "available",
+  "git.issue.write": "available",
   "worktree.scripts": "available",
   "git.pr.reviews": "available",
   "git.pr.review.post": "available",
@@ -199,6 +200,24 @@ let previewUsage: PreviewScenario["usage"]
 
 /** Pull requests made in the preview, so a later status read finds them. */
 const createdPulls: Record<string, unknown>[] = []
+interface FakeIssueRecord {
+  number: number
+  title: string
+  state: "open" | "closed"
+  author: string
+  labels: string[]
+  assignees: string[]
+  updatedAt: number
+  closedAt?: number
+  url: string
+  body: string
+  comments: { author: string; body: string; createdAt: number }[]
+}
+const fakeIssues: FakeIssueRecord[] = [
+  { number: 142, title: "Search results flicker while typing", state: "open", author: "mira", labels: ["bug", "ui"], assignees: ["mira"], updatedAt: Date.now() - 5 * 3_600_000, url: "https://ghe.example.test/example/project/issues/142", body: "Typing in the search box re-renders the whole list on every keystroke.\n\nExpected: results keep their place until the new ones arrive.", comments: [{ author: "devon", body: "Reproduced on macOS with 50+ items.", createdAt: Date.now() - 3 * 3_600_000 }] },
+  { number: 139, title: "Export the report as CSV", state: "open", author: "devon", labels: ["feature"], assignees: [], updatedAt: Date.now() - 2 * 24 * 3_600_000, url: "https://ghe.example.test/example/project/issues/139", body: "Add an Export CSV button to the report page.", comments: [] },
+  { number: 131, title: "Docs: explain worktrees", state: "closed", author: "sam", labels: ["docs"], assignees: ["sam"], updatedAt: Date.now() - 6 * 24 * 3_600_000, closedAt: Date.now() - 5 * 24 * 3_600_000, url: "https://ghe.example.test/example/project/issues/131", body: "The README never says what a worktree is.", comments: [] },
+]
 /** The failing preview PR's fix: pushed at this time, its checks run for a few seconds, then pass. */
 let ciPushedAt: number | undefined
 let autoMerge = false
@@ -1949,18 +1968,91 @@ class FakeEngine {
         }
       }
       case "git.issue.list":
-      case "git.issue.view": {
-        await delay(200)
-        const day = 24 * 3_600_000
-        const issues = [
-          { number: 142, title: "Search results flicker while typing", author: "mira", labels: ["bug", "ui"], updatedAt: Date.now() - 5 * 3_600_000, url: "https://github.com/example/project/issues/142", body: "Typing in the search box re-renders the whole list on every keystroke.\n\nExpected: results keep their place until the new ones arrive." },
-          { number: 139, title: "Export the report as CSV", author: "devon", labels: ["feature"], updatedAt: Date.now() - 2 * day, url: "https://github.com/example/project/issues/139", body: "Add an Export CSV button to the report page." },
-          { number: 131, title: "Docs: explain worktrees", author: "sam", labels: ["docs"], updatedAt: Date.now() - 6 * day, url: "https://github.com/example/project/issues/131", body: "The README never says what a worktree is." },
-        ]
-        if (method === "git.issue.list") return { owner: "example", repo: "project", remote: "origin", source: "gh", issues: issues.map(({ body: _body, ...rest }) => rest) }
-        const found = issues.find((issue) => issue.number === params.number)
-        if (found === undefined) throw new HostError("CONTROL_PR_NOT_FOUND", "the repository or pull request was not found, or this sign-in cannot see it", 404)
-        return { owner: "example", repo: "project", remote: "origin", source: "gh", issue: found }
+      case "git.issue.view":
+      case "git.issue.meta":
+      case "git.issue.create":
+      case "git.issue.edit":
+      case "git.issue.comment":
+      case "git.issue.setState": {
+        await delay(150)
+        if (method === "git.issue.meta") {
+          return {
+            owner: "example",
+            repo: "project",
+            labels: [
+              { name: "bug", color: "d73a4a", description: "Something is not working" },
+              { name: "feature", color: "0e8a16", description: "New feature or request" },
+              { name: "ui", color: "1d76db", description: "User interface" },
+              { name: "docs", color: "0075ca", description: "Documentation" },
+            ],
+            assignees: ["mira", "devon", "sam"],
+          }
+        }
+        if (method === "git.issue.list") {
+          const stateFilter = typeof params.state === "string" ? params.state : "open"
+          const search = typeof params.search === "string" ? params.search.trim().toLowerCase() : ""
+          const assignee = typeof params.assignee === "string" ? params.assignee.trim().toLowerCase() : ""
+          const labels = Array.isArray(params.labels) ? params.labels.filter((item): item is string => typeof item === "string").map((item) => item.toLowerCase()) : []
+          const filtered = fakeIssues.filter((issue) => {
+            if (stateFilter !== "all" && issue.state !== stateFilter) return false
+            if (assignee.length > 0 && !issue.assignees.some((login) => login.toLowerCase() === assignee)) return false
+            if (labels.length > 0 && !labels.every((label) => issue.labels.some((item) => item.toLowerCase() === label))) return false
+            if (search.length > 0 && !`${issue.title} ${issue.body} ${issue.author}`.toLowerCase().includes(search)) return false
+            return true
+          })
+          return { owner: "example", repo: "project", remote: "origin", source: "gh", issues: filtered.map(({ body: _body, comments, ...rest }) => ({ ...rest, commentsCount: comments.length })) }
+        }
+        if (method === "git.issue.view") {
+          const found = fakeIssues.find((issue) => issue.number === params.number)
+          if (found === undefined) throw new HostError("CONTROL_PR_NOT_FOUND", "the repository or issue was not found, or this sign-in cannot see it", 404)
+          return { owner: "example", repo: "project", remote: "origin", source: "gh", issue: { ...found, commentsCount: found.comments.length } }
+        }
+        if (params.confirm !== true) throw new HostError("CONTROL_CONFIRMATION_REQUIRED", "confirm must be true to write to GitHub", 428)
+        if (method === "git.issue.create") {
+          const nextNumber = Math.max(142, ...fakeIssues.map((issue) => issue.number)) + 1
+          const created: FakeIssueRecord = {
+            number: nextNumber,
+            title: String(params.title ?? "").trim(),
+            state: "open",
+            author: "preview-user",
+            labels: Array.isArray(params.labels) ? params.labels.filter((item): item is string => typeof item === "string") : [],
+            assignees: Array.isArray(params.assignees) ? params.assignees.filter((item): item is string => typeof item === "string") : [],
+            updatedAt: Date.now() - 1000,
+            url: `https://ghe.example.test/example/project/issues/${String(nextNumber)}`,
+            body: typeof params.body === "string" ? params.body : "",
+            comments: [],
+          }
+          fakeIssues.unshift(created)
+          return { owner: "example", repo: "project", number: created.number, url: created.url, state: created.state }
+        }
+        const target = fakeIssues.find((issue) => issue.number === params.number)
+        if (target === undefined) throw new HostError("CONTROL_PR_NOT_FOUND", "the repository or issue was not found", 404)
+        if (method === "git.issue.edit") {
+          if (typeof params.title === "string" && params.title.trim().length > 0) target.title = params.title.trim()
+          if (typeof params.body === "string") target.body = params.body
+          if (Array.isArray(params.addLabels)) for (const label of params.addLabels) if (typeof label === "string" && !target.labels.includes(label)) target.labels.push(label)
+          if (Array.isArray(params.removeLabels)) target.labels = target.labels.filter((label) => !(params.removeLabels as unknown[]).includes(label))
+          if (Array.isArray(params.addAssignees)) for (const login of params.addAssignees) if (typeof login === "string" && !target.assignees.includes(login)) target.assignees.push(login)
+          if (Array.isArray(params.removeAssignees)) target.assignees = target.assignees.filter((login) => !(params.removeAssignees as unknown[]).includes(login))
+          target.updatedAt = Date.now() - 1000
+          return { owner: "example", repo: "project", number: target.number, url: target.url, state: target.state }
+        }
+        if (method === "git.issue.comment") {
+          const text = String(params.body ?? "").trim()
+          if (text.length === 0) throw new HostError("CONTROL_INVALID_INPUT", "comment body is required", 400)
+          target.comments.push({ author: "preview-user", body: text, createdAt: Date.now() })
+          target.updatedAt = Date.now()
+          return { owner: "example", repo: "project", number: target.number, url: target.url, state: target.state }
+        }
+        if (method === "git.issue.setState") {
+          const nextState = params.state === "closed" ? "closed" : "open"
+          target.state = nextState
+          if (nextState === "closed") target.closedAt = Date.now()
+          else delete target.closedAt
+          target.updatedAt = Date.now()
+          return { owner: "example", repo: "project", number: target.number, url: target.url, state: target.state }
+        }
+        throw new HostError("CONTROL_METHOD_UNKNOWN", `preview does not implement ${method}`, 404)
       }
       case "worktree.scripts":
         return { scripts: {}, hash: "0".repeat(64) }
@@ -2857,6 +2949,18 @@ export function createFakeHost(scenario: PreviewScenario = {}): Host {
     fcgAffected: async () => ({
       affected_tests: ["test/fcg-security.test.ts", "test/bufferHygiene.test.ts"],
     }),
+    fcgDiff: async () => {
+      throw new HostError("FCG_UNAVAILABLE", "fcg diff requires the desktop app", 501)
+    },
+    fcgReview: async () => {
+      throw new HostError("FCG_UNAVAILABLE", "fcg review requires the desktop app", 501)
+    },
+    fcgConflicts: async () => {
+      throw new HostError("FCG_UNAVAILABLE", "fcg conflicts requires the desktop app", 501)
+    },
+    fcgStats: async () => {
+      throw new HostError("FCG_UNAVAILABLE", "fcg token stats require the desktop app", 501)
+    },
     contextPathIgnored: async () => false,
     testingReadConfig: async () => ({ exists: false }),
     testingRun: async () => {

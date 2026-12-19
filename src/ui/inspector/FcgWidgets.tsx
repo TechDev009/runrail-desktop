@@ -1,7 +1,7 @@
 import { GitFork, ListTree, X } from "lucide-react"
 import { useEffect, useState } from "react"
-import { fcgFetchImpact, fcgFetchOutline, FCG_INSTALL_HINT, getFcgStatus, summarizeImpact, type ImpactSummary } from "../../app/fcg"
-import type { FcgOutlineEntry, FcgStatus } from "../../host/types"
+import { fcgFetchImpact, fcgFetchOutline, fcgFetchStats, FCG_INSTALL_HINT, getFcgStatus, summarizeImpact, type ImpactSummary } from "../../app/fcg"
+import type { FcgOutlineEntry, FcgStatsResult, FcgStatus } from "../../host/types"
 import { basename } from "../../lib/format"
 import { cx, IconButton, Spinner } from "../common"
 
@@ -24,8 +24,19 @@ export function FileFcgDrawer({ root, path, tab, onTab, onClose, onJump }: FileF
   const [status, setStatus] = useState<FcgStatus | undefined>(undefined)
   const [outline, setOutline] = useState<readonly FcgOutlineEntry[]>([])
   const [impact, setImpact] = useState<ImpactSummary | undefined>(undefined)
+  const [stats, setStats] = useState<FcgStatsResult | null>(null)
   const [includeTests, setIncludeTests] = useState(false)
   const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    let live = true
+    void fcgFetchStats(root).then((result) => {
+      if (live) setStats(result)
+    })
+    return () => {
+      live = false
+    }
+  }, [root])
 
   useEffect(() => {
     let live = true
@@ -35,6 +46,7 @@ export function FileFcgDrawer({ root, path, tab, onTab, onClose, onJump }: FileF
       if (!live) return
       setStatus(s)
       if (!s.available) {
+        setStats(null)
         setLoading(false)
         return
       }
@@ -60,6 +72,9 @@ export function FileFcgDrawer({ root, path, tab, onTab, onClose, onJump }: FileF
     }
   }, [root, path, tab, includeTests])
 
+  const savedTokens = stats?.saved_tokens ?? 0
+  const savingsPct = stats?.savings_pct
+
   return (
     <div className="fcg-drawer" role="region" aria-label={tab === "outline" ? "Symbol outline" : "Callers"}>
       <div className="fcg-drawer-head">
@@ -72,6 +87,14 @@ export function FileFcgDrawer({ root, path, tab, onTab, onClose, onJump }: FileF
           </button>
         </div>
         <div className="fcg-drawer-right">
+          {status?.available === true && savedTokens > 0 && (
+            <span
+              className="fcg-line"
+              title={`fcg saved ${savedTokens.toLocaleString()} tokens across ${stats?.total_calls ?? 0} calls`}
+            >
+              {savingsPct === undefined ? `${savedTokens.toLocaleString()} tok saved` : `${Math.round(savingsPct)}% saved`}
+            </span>
+          )}
           {tab === "callers" && status?.available === true && (
             <label className="fcg-test-toggle">
               <input type="checkbox" checked={includeTests} onChange={(e) => setIncludeTests(e.target.checked)} />

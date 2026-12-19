@@ -17,6 +17,11 @@
   border-right: 1px solid var(--border-subtle);
 }
 
+:root[data-glass="on"] .reviews-list {
+  background: color-mix(in srgb, var(--window-ink) 46%, transparent);
+  border-right-color: var(--window-line);
+}
+
 .reviews-list-top {
   display: flex;
   align-items: center;
@@ -243,6 +248,10 @@
   min-width: 0;
   min-height: 0;
   background: var(--surface);
+}
+
+:root[data-glass="on"] .reviews-detail {
+  background: transparent;
 }
 
 .reviews-detail-top {

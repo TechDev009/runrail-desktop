@@ -44,6 +44,7 @@ const VIEW: readonly Entry[] = [
   { id: "go-today", text: "Today" },
   { id: "go-machines", text: "Machines" },
   { id: "go-reviews", text: "Reviews" },
+  { id: "go-issues", text: "Issues" },
   { id: "go-agents", text: "Agents" },
   { id: "go-workflows", text: "Workflows" },
   { id: "go-evals", text: "Evals" },

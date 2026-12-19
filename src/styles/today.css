@@ -175,7 +175,7 @@
   font: inherit;
   font-size: var(--fs-sm);
   font-weight: 600;
-  cursor: pointer;
+  cursor: default;
 }
 
 .today-set-head:hover {
@@ -250,7 +250,7 @@
   color: inherit;
   font: inherit;
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   transition: background 0.12s ease;
 }
 

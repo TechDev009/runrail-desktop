@@ -442,32 +442,37 @@ pub fn screenshot(webview: &Webview, points_wide: f64) -> BridgeResult<Picture> 
                 let _ = sender.send(None);
                 return;
             };
-            // Safety: on macOS the platform webview is the WKWebView wry created, alive for this call.
-            let view: &WKWebView = unsafe { &*platform.inner().cast::<WKWebView>() };
-            let configuration = unsafe { WKSnapshotConfiguration::new(marker) };
-            unsafe { configuration.setSnapshotWidth(Some(&NSNumber::new_f64(points_wide))) };
-            let sender = Mutex::new(Some(sender));
-            let block = RcBlock::new(move |image: *mut NSImage, _error: *mut NSError| {
-                let tiff = if image.is_null() { None } else { unsafe { &*image }.TIFFRepresentation() };
-                let bytes = tiff.and_then(|tiff| NSBitmapImageRep::imageRepWithData(&tiff)).map(|bitmap| {
-                    let mut chosen = Vec::new();
-                    for quality in [0.7, 0.55, 0.4, 0.3] {
-                        let number: Retained<NSNumber> = NSNumber::new_f64(quality);
-                        let object: &AnyObject = &number;
-                        let properties = NSDictionary::from_slices(&[unsafe { NSImageCompressionFactor }], &[object]);
-                        let Some(data) = (unsafe { bitmap.representationUsingType_properties(NSBitmapImageFileType::JPEG, &properties) }) else { continue };
-                        chosen = data.to_vec();
-                        if chosen.len() / 3 * 4 + 4 <= MAX_BASE64 {
-                            break;
+            // SAFETY: On macOS, `platform.inner()` is the live `WKWebView` created by wry for the
+            // duration of this main-thread callback; WebKit's snapshot completion block receives a
+            // valid `NSImage` pointer when non-null, and `NSImageCompressionFactor` is a static key.
+            #[allow(unsafe_code)]
+            {
+                let view: &WKWebView = unsafe { &*platform.inner().cast::<WKWebView>() };
+                let configuration = unsafe { WKSnapshotConfiguration::new(marker) };
+                unsafe { configuration.setSnapshotWidth(Some(&NSNumber::new_f64(points_wide))) };
+                let sender = Mutex::new(Some(sender));
+                let block = RcBlock::new(move |image: *mut NSImage, _error: *mut NSError| {
+                    let tiff = if image.is_null() { None } else { unsafe { &*image }.TIFFRepresentation() };
+                    let bytes = tiff.and_then(|tiff| NSBitmapImageRep::imageRepWithData(&tiff)).map(|bitmap| {
+                        let mut chosen = Vec::new();
+                        for quality in [0.7, 0.55, 0.4, 0.3] {
+                            let number: Retained<NSNumber> = NSNumber::new_f64(quality);
+                            let object: &AnyObject = &number;
+                            let properties = NSDictionary::from_slices(&[unsafe { NSImageCompressionFactor }], &[object]);
+                            let Some(data) = (unsafe { bitmap.representationUsingType_properties(NSBitmapImageFileType::JPEG, &properties) }) else { continue };
+                            chosen = data.to_vec();
+                            if chosen.len() / 3 * 4 + 4 <= MAX_BASE64 {
+                                break;
+                            }
                         }
+                        chosen
+                    });
+                    if let Some(sender) = sender.lock().ok().and_then(|mut sender| sender.take()) {
+                        let _ = sender.send(bytes.filter(|bytes| !bytes.is_empty()));
                     }
-                    chosen
                 });
-                if let Some(sender) = sender.lock().ok().and_then(|mut sender| sender.take()) {
-                    let _ = sender.send(bytes.filter(|bytes| !bytes.is_empty()));
-                }
-            });
-            unsafe { view.takeSnapshotWithConfiguration_completionHandler(Some(&configuration), &block) };
+                unsafe { view.takeSnapshotWithConfiguration_completionHandler(Some(&configuration), &block) };
+            }
         })
         .map_err(|_| failed())?;
     let bytes = receiver.recv_timeout(SCRIPT_TIMEOUT).map_err(|_| failed())?.ok_or_else(failed)?;

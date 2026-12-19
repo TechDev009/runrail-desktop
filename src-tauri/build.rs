@@ -150,9 +150,20 @@ const COMMANDS: &[&str] = &[
     "fcg_status",
     "fcg_find",
     "fcg_outline",
+    "fcg_explore",
     "fcg_impact",
     "fcg_slice",
+    "fcg_trace",
     "fcg_affected",
+    "fcg_diff",
+    "fcg_review",
+    "fcg_refs",
+    "fcg_conflicts",
+    "fcg_overlap",
+    "fcg_stats",
+    "fcg_dead",
+    "fcg_cycles",
+    "fcg_boundaries",
     "fcg_lsp_status",
     "fcg_lsp_definition",
     "fcg_lsp_references",
@@ -168,7 +179,12 @@ const COMMANDS: &[&str] = &[
 
 fn main() {
     link_clang_runtime();
-    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(COMMANDS))).expect("failed to run the Tauri build script")
+    if let Err(err) = tauri_build::try_build(
+        tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),
+    ) {
+        eprintln!("failed to run the Tauri build script: {err}");
+        std::process::exit(1);
+    }
 }
 
 /// whisper.cpp's Metal code checks the macOS version with `@available`, which calls

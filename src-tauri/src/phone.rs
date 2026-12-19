@@ -1510,7 +1510,7 @@ mod tests {
         assert_eq!(unseal_share_token(&key, "sh-1", &sealed).as_deref(), Some("secret-share-token"));
         assert_eq!(unseal_share_token(&key, "sh-2", &sealed), None);
         assert_eq!(unseal_share_token(&[7_u8; 32], "sh-1", &sealed), None);
-        let mut tampered = sealed.clone().into_bytes();
+        let mut tampered = sealed.as_bytes().to_vec();
         let last = tampered.len() - 1;
         tampered[last] = if tampered[last] == b'A' { b'B' } else { b'A' };
         assert_eq!(unseal_share_token(&key, "sh-1", &String::from_utf8(tampered).unwrap()), None);

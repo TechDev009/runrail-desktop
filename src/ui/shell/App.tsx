@@ -34,6 +34,7 @@ import { Onboarding } from "../onboarding/Onboarding"
 
 // Secondary surfaces load on first use to keep the first paint small.
 const ReviewsView = lazy(() => import("../views/Reviews").then((module) => ({ default: module.ReviewsView })))
+const IssuesView = lazy(() => import("../views/Issues").then((module) => ({ default: module.IssuesView })))
 const AgentsView = lazy(() => import("../views/Agents").then((module) => ({ default: module.AgentsView })))
 const EvalsView = lazy(() => import("../views/Evals").then((module) => ({ default: module.EvalsView })))
 const MemoryView = lazy(() => import("../views/Memory").then((module) => ({ default: module.MemoryView })))
@@ -41,6 +42,7 @@ const TodayView = lazy(() => import("../views/Today").then((module) => ({ defaul
 const MachinesView = lazy(() => import("../views/Machines").then((module) => ({ default: module.MachinesView })))
 const UsageView = lazy(() => import("../views/Usage").then((module) => ({ default: module.UsageView })))
 const WorkflowsView = lazy(() => import("../views/Workflows").then((module) => ({ default: module.WorkflowsView })))
+const BotsView = lazy(() => import("../views/Bots").then((module) => ({ default: module.BotsView })))
 const CompareView = lazy(() => import("../views/Compare").then((module) => ({ default: module.CompareView })))
 const OfficeView = lazy(() => import("../office/Office").then((module) => ({ default: module.OfficeView })))
 const ArchivedView = lazy(() => import("../views/Archived").then((module) => ({ default: module.ArchivedView })))
@@ -111,6 +113,8 @@ export function App() {
   const main =
     view.kind === "reviews" ? (
       <ReviewsView />
+    ) : view.kind === "issues" ? (
+      <IssuesView />
     ) : view.kind === "agents" ? (
       <AgentsView runId={view.runId} />
     ) : view.kind === "evals" ? (
@@ -125,6 +129,8 @@ export function App() {
       <UsageView />
     ) : view.kind === "workflows" ? (
       <WorkflowsView projectId={view.projectId} workflowId={view.workflowId} runId={view.runId} />
+    ) : view.kind === "bots" ? (
+      <BotsView botId={view.botId} />
     ) : view.kind === "integrations" ? (
       <IntegrationsView section={view.section} />
     ) : view.kind === "compare" ? (
@@ -199,8 +205,10 @@ function ViewLoading() {
 function useWindowTitle(): void {
   const title = useApp((state) => {
     if (state.view.kind === "reviews") return "Reviews"
+    if (state.view.kind === "issues") return "Issues"
     if (state.view.kind === "agents") return "Agents"
     if (state.view.kind === "workflows") return "Workflows"
+    if (state.view.kind === "bots") return "Bots"
     if (state.view.kind === "evals") return "Evals"
     if (state.view.kind === "memory") return "Memory"
     if (state.view.kind === "today") return "Today"
@@ -348,11 +356,17 @@ function run(id: ShortcutId): void {
     case "go-reviews":
       set({ view: { kind: "reviews" } })
       return
+    case "go-issues":
+      set({ view: { kind: "issues" } })
+      return
     case "go-agents":
       set({ view: { kind: "agents" } })
       return
     case "go-workflows":
       set({ view: { kind: "workflows" } })
+      return
+    case "go-bots":
+      set({ view: { kind: "bots" } })
       return
     case "go-evals":
       set({ view: { kind: "evals" } })

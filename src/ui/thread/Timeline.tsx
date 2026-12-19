@@ -446,17 +446,21 @@ export function AgentActivitySummary({ threadId, agents }: { readonly threadId: 
 }
 
 function estimate(row: Row | undefined): number {
-  if (row === undefined) return 40
+  if (row === undefined) return 36
   switch (row.type) {
     case "item":
-      return row.item.kind === "assistant" ? 120 : row.item.kind === "user" ? 64 : row.item.kind === "approval" ? 150 : 40
+      if (row.item.kind === "assistant") return Math.min(1200, Math.max(72, Math.ceil(row.item.text.length / 72) * 24 + 36))
+      if (row.item.kind === "user") return Math.min(400, Math.max(56, Math.ceil(row.item.text.length / 60) * 22 + 32))
+      if (row.item.kind === "approval") return 180
+      return 36
     case "tool":
     case "steps":
-      return 36
+    case "work":
+      return 32
     case "lesson":
       return 64
     default:
-      return 40
+      return 36
   }
 }
 
@@ -525,12 +529,12 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
 
   const getItemKey = useCallback((index: number) => rows[index]?.key ?? index, [rows])
   const virtualizer = useVirtualizer({
-    useAnimationFrameWithResizeObserver: true,
+    useAnimationFrameWithResizeObserver: false,
     count: rows.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: (index) => estimate(rows[index]),
     getItemKey,
-    overscan: 8,
+    overscan: 12,
     paddingStart: 20,
     paddingEnd: 24,
   })

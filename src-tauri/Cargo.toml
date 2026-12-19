@@ -4,7 +4,6 @@ version = "0.5.0"
 description = "Runrail desktop"
 authors = ["Runrail"]
 license = "AGPL-3.0-only"
-homepage = "https://github.com/TechDev009/runrail-desktop"
 repository = "https://github.com/TechDev009/runrail-desktop"
 edition = "2021"
 
@@ -121,3 +120,23 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+[lints.rust]
+unsafe_code = "deny"
+trivial_casts = "deny"
+trivial_numeric_casts = "deny"
+unused_import_braces = "deny"
+unused_qualifications = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+redundant_clone = "deny"
+cloned_instead_of_copied = "deny"
+implicit_clone = "deny"
+clone_on_ref_ptr = "deny"

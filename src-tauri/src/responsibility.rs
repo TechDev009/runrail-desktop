@@ -9,14 +9,18 @@ use std::path::{Path, PathBuf};
 
 use objc2_foundation::{NSBundle, NSString};
 
+#[allow(unsafe_code)]
 fn symbol(name: &CStr) -> Option<*mut c_void> {
+    // SAFETY: `name` is a NUL-terminated C string; `dlsym` returns null if not found.
     let found = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
     (!found.is_null()).then_some(found)
 }
 
 /// Private API, so looked up at run time; without it nothing is known.
+#[allow(unsafe_code)]
 fn responsible_for(pid: libc::pid_t) -> Option<libc::pid_t> {
     let found = symbol(c"responsibility_get_pid_responsible_for_pid")?;
+    // SAFETY: macOS libquarantine exports `responsibility_get_pid_responsible_for_pid(pid_t) -> pid_t`.
     let call: unsafe extern "C" fn(libc::pid_t) -> libc::pid_t = unsafe { std::mem::transmute(found) };
     let responsible = unsafe { call(pid) };
     (responsible > 0).then_some(responsible)
@@ -26,8 +30,10 @@ fn own_pid() -> libc::pid_t {
     std::process::id() as libc::pid_t
 }
 
+#[allow(unsafe_code)]
 fn executable(pid: libc::pid_t) -> Option<PathBuf> {
     let mut buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: `buffer` is writable for `buffer.len()` bytes.
     let length = unsafe { libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
     if length <= 0 {
         return None;
@@ -85,6 +91,9 @@ pub fn claim() {
     argv.push(std::ptr::null_mut());
     std::env::set_var(STAND_IN, "1");
     let mut child: libc::pid_t = 0;
+    // SAFETY: `program` and `argv` are valid NUL-terminated C strings/arrays; `disclaim` matches
+    // Apple's `responsibility_spawnattrs_setdisclaim(posix_spawnattr_t*, int) -> int`.
+    #[allow(unsafe_code)]
     let spawned = unsafe {
         let mut attributes: libc::posix_spawnattr_t = std::ptr::null_mut();
         libc::posix_spawnattr_init(&mut attributes);
@@ -105,21 +114,27 @@ pub fn claim() {
 static CHILD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 
 #[cfg(debug_assertions)]
+#[allow(unsafe_code)]
 extern "C" fn pass_on(signal: libc::c_int) {
     let child = CHILD.load(std::sync::atomic::Ordering::Relaxed);
     if child > 0 {
+        // SAFETY: `libc::kill` is async-signal-safe and `child` is our direct un-reaped child pid.
         unsafe { libc::kill(child, signal) };
     }
 }
 
 #[cfg(debug_assertions)]
+#[allow(unsafe_code)]
 fn stand_in(child: libc::pid_t) -> i32 {
     CHILD.store(child, std::sync::atomic::Ordering::Relaxed);
+    let handler: extern "C" fn(libc::c_int) = pass_on;
     for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
-        unsafe { libc::signal(signal, pass_on as extern "C" fn(libc::c_int) as libc::sighandler_t) };
+        // SAFETY: `pass_on` is an `extern "C"` signal handler using only async-signal-safe calls.
+        unsafe { libc::signal(signal, handler as libc::sighandler_t) };
     }
     let mut status = 0;
     loop {
+        // SAFETY: `status` is a valid stack `c_int` out-pointer for `waitpid`.
         if unsafe { libc::waitpid(child, &mut status, 0) } != -1 {
             break;
         }

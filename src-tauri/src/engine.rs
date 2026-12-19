@@ -467,6 +467,7 @@ fn terminate_child(child: &mut Child) {
         if let Ok(pid) = i32::try_from(child.id()) {
             // SAFETY: plain kill(2) on our own un-reaped child; the pid cannot be recycled
             // before we wait on it.
+            #[allow(unsafe_code)]
             unsafe {
                 libc::kill(pid, libc::SIGTERM);
             }
@@ -587,7 +588,7 @@ impl Supervisor {
         let engine_id = input.engine_id.clone();
         let lock = {
             let mut locks = self.start_locks.lock().map_err(|_| state_error())?;
-            locks.entry(engine_id.clone()).or_default().clone()
+            Arc::clone(locks.entry(engine_id.clone()).or_default())
         };
         let started = match lock.lock() {
             Ok(_guard) => self.start_locked(input),
@@ -799,11 +800,11 @@ impl Supervisor {
         let stop = Arc::new(StreamStop::default());
         {
             let mut guard = engine.stream_stop.lock().map_err(|_| state_error())?;
-            if let Some(previous) = guard.replace(stop.clone()) {
+            if let Some(previous) = guard.replace(Arc::clone(&stop)) {
                 previous.stop();
             }
         }
-        let emit = self.emit.clone();
+        let emit = Arc::clone(&self.emit);
         let cursor = Cursor { seq: after_seq, live: after_live_seq };
         thread::Builder::new()
             .name(format!("runrail-stream-{engine_id}"))
@@ -837,7 +838,7 @@ impl Supervisor {
                     supervisor.monitor_started.store(false, Ordering::Release);
                     return;
                 }
-                guard.iter().map(|(id, engine)| (id.clone(), engine.clone())).collect()
+                guard.iter().map(|(id, engine)| (id.clone(), Arc::clone(engine))).collect()
             };
             for (id, engine) in engines {
                 if engine.exited.load(Ordering::Acquire) {
@@ -1365,7 +1366,7 @@ fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<
     let stdout = child.stdout.take();
     let stderr_tail = Arc::new(Mutex::new(Vec::<u8>::new()));
     if let Some(stderr) = child.stderr.take() {
-        let tail = stderr_tail.clone();
+        let tail = Arc::clone(&stderr_tail);
         thread::spawn(move || drain_tail(stderr, &tail));
     }
     let Some(stdout) = stdout else {
@@ -1460,8 +1461,7 @@ fn start_error_code<'a>(code: &'a str, detail: Option<&'a str>) -> &'a str {
 fn error_code_in(bytes: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(bytes);
     text.split(|char: char| !(char.is_ascii_uppercase() || char.is_ascii_digit() || char == '_'))
-        .filter(|token| token.len() >= 6 && token.len() <= 64 && token.contains('_') && token.starts_with(|c: char| c.is_ascii_uppercase()))
-        .last()
+        .rfind(|token| token.len() >= 6 && token.len() <= 64 && token.contains('_') && token.starts_with(|c: char| c.is_ascii_uppercase()))
         .map(str::to_string)
 }
 
@@ -1793,7 +1793,7 @@ mod tests {
         assert!(supervisor.rpc("r1", "control.describe", json!({})).unwrap().is_object());
         assert_eq!(supervisor.health("r1").unwrap().get("ok"), Some(&Value::Bool(true)));
         let batches: Arc<Mutex<Vec<Value>>> = Arc::default();
-        let seen = batches.clone();
+        let seen = Arc::clone(&batches);
         supervisor.stream_start("r1", -1, None, Arc::new(move |payload| seen.lock().unwrap().push(serde_json::from_str(&payload).unwrap()))).unwrap();
         assert!(supervisor.rpc("r1", "turn.enqueue", json!({ "message": "hello" })).is_ok());
         let deadline = Instant::now() + Duration::from_secs(20);
@@ -1882,7 +1882,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("runrail-desktop-release-engine-{}", std::process::id()));
         let resources = root.join("Resources");
         std::fs::create_dir_all(&resources).unwrap();
-        let missing = resolve_program_for(Some(&resources), &root, true).err().expect("nothing bundled");
+        let missing = resolve_program_for(Some(&resources), &root, true).expect_err("nothing bundled");
         assert_eq!(missing.code, "CONTROL_EXECUTABLE_MISSING");
         std::fs::write(resources.join(sidecar_name()), b"").unwrap();
         let (command, _) = resolve_program_for(Some(&resources), &root, true).unwrap();
@@ -1943,7 +1943,7 @@ mod tests {
     #[test]
     fn batches_pass_frames_through_unchanged() {
         let payloads: Arc<Mutex<Vec<String>>> = Arc::default();
-        let seen = payloads.clone();
+        let seen = Arc::clone(&payloads);
         let sink: BatchSink = Arc::new(move |payload| seen.lock().unwrap().push(payload));
         let frame = r#"{"seq":7,"type":"assistant.delta","text":"a \"quoted\" \u00e9 é"}"#;
         let mut batch = vec![BatchFrame { kind: "event", data: RawValue::from_string(format!(" {frame}\n")).unwrap() }];
@@ -2015,7 +2015,7 @@ mod tests {
         let stop = Arc::new(StreamStop::default());
         let (done_tx, done_rx) = mpsc::channel();
         let reader = {
-            let (engine, stop) = (engine.clone(), stop.clone());
+            let (engine, stop) = (Arc::clone(&engine), Arc::clone(&stop));
             thread::spawn(move || {
                 let sink: BatchSink = Arc::new(|_| {});
                 let mut cursor = Cursor { seq: 0, live: None };
@@ -2162,7 +2162,7 @@ mod tests {
         let args: Vec<String> = supervisor.launch_command(&related, &root.join("appdata/threads/child"), &root.join("config.json")).unwrap().get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
         let at = args.iter().position(|arg| arg == "--add-dir").expect("related folder flag");
         assert_eq!(args[at..at + 4], ["--add-dir", "/work/api", "--add-dir", "/work/web"]);
-        let routed = EngineStartInput { tool_connection_id: Some("claude-code-2".into()), ..input.clone() }.normalized().unwrap();
+        let routed = EngineStartInput { tool_connection_id: Some("claude-code-2".into()), ..input }.normalized().unwrap();
         let args: Vec<String> = supervisor.launch_command(&routed, &root.join("appdata/threads/child"), &root.join("config.json")).unwrap().get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
         let at = args.iter().position(|arg| arg == "--tool-connection").expect("tool connection flag");
         assert_eq!(args[at + 1], "claude-code-2");
@@ -2234,7 +2234,7 @@ mod tests {
         assert!(skipped.folders.is_empty());
         assert!(EngineStartInput { folders: vec![named.clone()], backend: "copilot".into(), model: None, ..project.clone() }.normalized().is_err());
         assert!(EngineStartInput { folders: vec![named.clone()], engine_id: SYSTEM_ENGINE_ID.into(), ..project.clone() }.normalized().is_err());
-        assert!(EngineStartInput { folders: vec![named.clone(); 9], ..project.clone() }.normalized().is_err());
+        assert!(EngineStartInput { folders: vec![named; 9], ..project }.normalized().is_err());
         let _ = std::fs::remove_dir_all(&root);
         // A remote thread: a path on that machine, and nothing that lives only on this Mac.
         let remote = EngineStartInput { remote: Some("rm-0a1b".into()), workspace: "/home/me/app".into(), backend: "claude-code".into(), model: Some("opus".into()), connection_id: None, ..base.clone() };
@@ -2247,7 +2247,7 @@ mod tests {
         assert!(EngineStartInput { image_tools: true, ..remote.clone() }.normalized().is_err());
         assert!(EngineStartInput { folders: vec!["/home/me/api".into()], ..remote.clone() }.normalized().is_err());
         assert!(EngineStartInput { continue_from: Some("th-old".into()), ..remote.clone() }.normalized().is_err());
-        let args = remote_args(&EngineStartInput { thread_tools: true, ..remote.clone() });
+        let args = remote_args(&EngineStartInput { thread_tools: true, ..remote });
         assert!(args.windows(2).any(|pair| pair == ["--backend", "claude-code"]) && args.contains(&"--exit-on-stdin-close".to_string()) && args.contains(&"--thread-tools".to_string()));
         assert!(!args.iter().any(|arg| arg == "--accounts-dir" || arg == "--credential-vault" || arg == "--cwd"));
         // Codex's top level, which the picker offers and the engine takes.
@@ -2330,16 +2330,16 @@ mod tests {
         let supervisor = Supervisor::new(root.join("appdata"), None, credentials, Arc::new(|_, _| {}));
         let mut command = supervisor.job_command(&root).unwrap();
         command.arg("new").arg(root.join("shop")).args(["--starter", "empty", "--json"]);
-        let ran = crate::process::run(command, None, std::time::Duration::from_secs(60)).unwrap();
-        let result = crate::starters::result_of(&ran.stdout).unwrap();
+        let ran = crate::process::run(command, None, Duration::from_secs(60)).unwrap();
+        let result = crate::workspace::starters::result_of(&ran.stdout).unwrap();
         assert_eq!(result["ok"], true, "{}", ran.stderr);
         assert!(root.join("shop").is_dir());
         let mut list = supervisor.job_command(&root).unwrap();
         list.args(["new", "--list", "--json"]);
-        let listed = crate::starters::result_of(&crate::process::run(list, None, std::time::Duration::from_secs(60)).unwrap().stdout).unwrap();
+        let listed = crate::workspace::starters::result_of(&crate::process::run(list, None, Duration::from_secs(60)).unwrap().stdout).unwrap();
         assert_eq!(listed["default"], "nifra");
         let ids: Vec<&str> = listed["starters"].as_array().unwrap().iter().filter_map(|starter| starter["id"].as_str()).collect();
-        assert_eq!(ids, crate::starters::STARTERS);
+        assert_eq!(ids, crate::workspace::starters::STARTERS);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2367,7 +2367,7 @@ mod tests {
             no_nifra: true,
         };
         assert!(remote_args(&input).contains(&"--no-nifra".to_string()));
-        assert!(!remote_args(&EngineStartInput { no_nifra: false, ..input.clone() }).contains(&"--no-nifra".to_string()));
+        assert!(!remote_args(&EngineStartInput { no_nifra: false, ..input }).contains(&"--no-nifra".to_string()));
         let parsed: EngineStartInput = serde_json::from_value(json!({ "engineId": "t1", "workspace": "/tmp", "backend": "native", "sessionId": "t1", "noNifra": true })).unwrap();
         assert!(parsed.no_nifra);
     }
@@ -2386,7 +2386,7 @@ mod tests {
         let workspace = root.join("workspace");
         std::fs::create_dir_all(&workspace).unwrap();
         let batches: Arc<Mutex<Vec<Value>>> = Arc::default();
-        let seen = batches.clone();
+        let seen = Arc::clone(&batches);
         let on_batch: BatchSink = Arc::new(move |payload| seen.lock().unwrap().push(serde_json::from_str(&payload).unwrap()));
         // A file vault in the temp folder: tests never touch the keychain or `~/.runrail`.
         let credentials = CredentialStorage { accounts_dir: root.join("appdata/accounts"), vault: connections::Vault::File };
@@ -2493,7 +2493,7 @@ mod tests {
         assert!(listed.to_string().contains("relay"));
 
         // Refusals: the generic channel, a missing account, and a key the host will not send.
-        let mut with_key = account.clone();
+        let mut with_key = account;
         with_key["secret"] = json!(CANARY);
         for (engine, method, params) in [
             (SYSTEM_ENGINE_ID, "auth.secret.set", json!({ "accountId": "relay" })),
@@ -2524,7 +2524,7 @@ mod tests {
             backend: "native".into(),
             model: Some("local-model".into()),
             connection_id: Some("relay".into()),
-            ..input.clone()
+            ..input
         };
         let bound = supervisor.start(on_connection.clone()).expect("engine starts on a connection");
         assert_eq!(bound.connection_id.as_deref(), Some("relay"));

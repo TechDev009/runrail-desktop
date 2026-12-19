@@ -262,7 +262,7 @@
   border-radius: var(--radius-xs);
   font-size: var(--fs-xs);
   color: var(--text-3);
-  cursor: pointer;
+  cursor: default;
 }
 
 .viewed-toggle:hover {
@@ -1619,7 +1619,7 @@ button.crumb:hover {
   background: transparent;
   color: var(--text-3);
   font-size: var(--fs-xs);
-  cursor: pointer;
+  cursor: default;
 }
 
 .fcg-tab.is-active {
@@ -1634,7 +1634,7 @@ button.crumb:hover {
   gap: var(--sp-4);
   font-size: var(--fs-xs);
   color: var(--text-3);
-  cursor: pointer;
+  cursor: default;
 }
 
 .fcg-drawer-body {
@@ -1672,7 +1672,7 @@ button.crumb:hover {
   color: var(--text-2);
   font-size: var(--fs-xs);
   text-align: left;
-  cursor: pointer;
+  cursor: default;
 }
 
 .fcg-row:hover {
@@ -1720,7 +1720,7 @@ button.crumb:hover {
   color: var(--text-2);
   font-size: var(--fs-xs);
   font-family: var(--font-mono);
-  cursor: pointer;
+  cursor: default;
 }
 
 .fcg-impact-badge.has-bridge {
@@ -1776,7 +1776,7 @@ button.crumb:hover {
   gap: var(--sp-4);
   font-size: var(--fs-xs);
   color: var(--text-2);
-  cursor: pointer;
+  cursor: default;
 }
 
 .testing-meta {
@@ -1795,7 +1795,7 @@ button.crumb:hover {
   background: var(--surface);
   font-size: var(--fs-xs);
   font-family: var(--font-mono);
-  cursor: pointer;
+  cursor: default;
 }
 
 .testing-status-pill.is-pass {
