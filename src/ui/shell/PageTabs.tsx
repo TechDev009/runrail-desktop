@@ -3,6 +3,7 @@ import { startNewThread } from "../../app/actions"
 import { pageTabs } from "../../app/nav"
 import { set, setLayout, useApp } from "../../app/store"
 import { cx, IconButton } from "../common"
+import { ModeSwitch } from "../ide/ModeSwitch"
 
 /** Switches between the pages that share one sidebar row. */
 export function PageTabs() {
@@ -33,6 +34,7 @@ export function SidebarReveal() {
       <IconButton label="Show sidebar" kbd="mod+b" size="sm" onClick={() => setLayout({ sidebarOpen: true })}>
         <PanelLeft size={16} />
       </IconButton>
+      <ModeSwitch compact />
       <IconButton label="New thread" kbd="mod+n" size="sm" onClick={() => startNewThread()}>
         <SquarePen size={16} />
       </IconButton>

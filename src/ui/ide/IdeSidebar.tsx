@@ -1,0 +1,560 @@
+import { useVirtualizer } from "@tanstack/react-virtual"
+import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, FolderPlus, GitBranch, ListTree, RefreshCw, Search, SquarePen, X } from "lucide-react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { pickProject, startNewThread } from "../../app/actions"
+import { useFiles } from "../../app/catalog"
+import { fcgFetchOutline, sanitizeFcgQuery } from "../../app/fcg"
+import { openIdeFile, resolveIdeThreadId, setIdeSidebarTab, useIde, type IdeSidebarTab } from "../../app/ide"
+import { openThread, useApp } from "../../app/store"
+import { getHost } from "../../host"
+import type { FcgFindHit, FcgLspSymbol, FcgOutlineEntry } from "../../host/types"
+import { basename } from "../../lib/format"
+import { rank } from "../../lib/fuzzy"
+import type { GitEntry, WorkspaceEntry } from "../../protocol/schemas"
+import { Button, cx, IconButton, Menu, Spinner, type MenuEntry } from "../common"
+import { useDebounced, useGit, useProject, useThread } from "../hooks"
+
+/**
+ * IDE left sidebar body (swaps into the existing collapsible `<Sidebar />` slot when
+ * `workspaceMode === "ide"`). Zero double-sidebar chrome: Project/Worktree picker +
+ * 4-tab activity strip (Files · FCG Search · Git · Outline) + virtualized content.
+ */
+
+interface TreeNode {
+  readonly name: string
+  readonly path: string
+  readonly type: "file" | "directory"
+  readonly children: TreeNode[]
+}
+
+function buildTree(entries: readonly WorkspaceEntry[]): TreeNode[] {
+  const root: TreeNode = { name: "", path: "", type: "directory", children: [] }
+  const dirs = new Map<string, TreeNode>([["", root]])
+  const ensure = (path: string): TreeNode => {
+    const existing = dirs.get(path)
+    if (existing !== undefined) return existing
+    const slash = path.lastIndexOf("/")
+    const parent = ensure(slash < 0 ? "" : path.slice(0, slash))
+    const node: TreeNode = { name: slash < 0 ? path : path.slice(slash + 1), path, type: "directory", children: [] }
+    parent.children.push(node)
+    dirs.set(path, node)
+    return node
+  }
+  for (const entry of entries) {
+    if (entry.type === "directory") {
+      ensure(entry.path)
+      continue
+    }
+    const slash = entry.path.lastIndexOf("/")
+    const parent = ensure(slash < 0 ? "" : entry.path.slice(0, slash))
+    parent.children.push({ name: slash < 0 ? entry.path : entry.path.slice(slash + 1), path: entry.path, type: "file", children: [] })
+  }
+  const sort = (node: TreeNode): void => {
+    node.children.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === "directory" ? -1 : 1))
+    for (const child of node.children) sort(child)
+  }
+  sort(root)
+  return root.children
+}
+
+function flattenTree(tree: readonly TreeNode[], open: ReadonlySet<string>): readonly { readonly node: TreeNode; readonly depth: number }[] {
+  const rows: { readonly node: TreeNode; readonly depth: number }[] = []
+  const walk = (nodes: readonly TreeNode[], depth: number): void => {
+    for (const node of nodes) {
+      rows.push({ node, depth })
+      if (node.type === "directory" && open.has(node.path)) walk(node.children, depth + 1)
+    }
+  }
+  walk(tree, 0)
+  return rows
+}
+
+function gitLetter(entry: GitEntry | undefined): { readonly letter: string; readonly label: string } | undefined {
+  if (entry === undefined) return undefined
+  if (entry.conflicted) return { letter: "!", label: "Conflicted" }
+  if (entry.untracked) return { letter: "U", label: "Untracked" }
+  const code = entry.index !== "." && entry.index !== " " ? entry.index : entry.worktree
+  if (code === "A") return { letter: "A", label: "Added" }
+  if (code === "D") return { letter: "D", label: "Deleted" }
+  if (code === "R") return { letter: "R", label: "Renamed" }
+  return { letter: "M", label: "Modified" }
+}
+
+const ROW_HEIGHT = 26
+
+export function IdeSidebar() {
+  const projects = useApp((state) => state.projects)
+  const threads = useApp((state) => state.threads)
+  const threadId = useApp((state) => resolveIdeThreadId(state))
+  const thread = useThread(threadId)
+  const project = useProject(thread?.projectId ?? projects[0]?.id)
+  const sidebarTab = useIde((state) => state.sidebarTab)
+  const git = useGit(threadId)
+  const changedCount = git.status?.entries.length ?? 0
+
+  if (projects.length === 0) {
+    return (
+      <div className="sidebar-scroll">
+        <button type="button" className="sidebar-empty" onClick={() => void pickProject()}>
+          <FolderPlus size={16} />
+          <span>Open a project folder to start</span>
+        </button>
+      </div>
+    )
+  }
+
+  const workspaceRoot = project && project.remote === undefined ? thread?.worktree?.cwd ?? project.path : undefined
+  const branchLabel = thread?.worktree?.branch ?? git.status?.branch ?? (project?.git ? "HEAD" : "Local folder")
+
+  const pickerItems: MenuEntry[] = []
+  for (const item of projects) {
+    const projectThreads = threads
+      .filter((t) => t.projectId === item.id && t.archived !== true)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 6)
+    pickerItems.push({ id: `head:${item.id}`, heading: item.name })
+    if (projectThreads.length === 0) {
+      pickerItems.push({
+        id: `new:${item.id}`,
+        label: "Start thread to edit files",
+        icon: <SquarePen size={13} />,
+        onSelect: () => startNewThread(item.id),
+      })
+    } else {
+      for (const t of projectThreads) {
+        pickerItems.push({
+          id: t.id,
+          label: t.titled ? t.title : "New thread",
+          ...(t.worktree?.branch === undefined ? {} : { description: t.worktree.branch }),
+          checked: t.id === threadId,
+          onSelect: () => openThread(t.id),
+        })
+      }
+    }
+  }
+
+  const tabs: readonly { readonly id: IdeSidebarTab; readonly label: string; readonly icon: typeof Folder; readonly badge?: number }[] = [
+    { id: "files", label: "Files", icon: Folder },
+    { id: "search", label: "FCG Search", icon: Search },
+    { id: "git", label: "Git changes", icon: GitBranch, ...(changedCount > 0 ? { badge: changedCount } : {}) },
+    { id: "outline", label: "Outline", icon: ListTree },
+  ]
+
+  return (
+    <div className="ide-sidebar">
+      <div className="ide-ws-wrap">
+        <Menu
+          align="start"
+          width={256}
+          items={pickerItems}
+          trigger={({ toggle, ref, open }) => (
+            <button ref={ref} type="button" className={cx("ide-ws-btn", open && "is-open")} onClick={toggle} title={workspaceRoot ?? project?.path}>
+              <Folder size={14} className="ide-ws-icon" />
+              <span className="ide-ws-text">
+                <span className="ide-ws-name">{project?.name ?? "Select project"}</span>
+                <span className="ide-ws-branch">
+                  <GitBranch size={11} />
+                  <span>{branchLabel}</span>
+                </span>
+              </span>
+              <ChevronDown size={13} className="ide-ws-caret" />
+            </button>
+          )}
+        />
+      </div>
+
+      <div className="ide-strip" role="tablist" aria-label="IDE sidebar views">
+        {tabs.map((tab) => {
+          const Icon = tab.icon
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={sidebarTab === tab.id}
+              className={cx("ide-strip-btn", sidebarTab === tab.id && "is-active")}
+              title={tab.label}
+              onClick={() => setIdeSidebarTab(tab.id)}
+            >
+              <Icon size={14} aria-hidden />
+              {tab.badge !== undefined && <span className="ide-strip-badge">{tab.badge > 99 ? "99+" : tab.badge}</span>}
+            </button>
+          )
+        })}
+      </div>
+
+      {threadId === undefined ? (
+        <div className="ide-sidebar-empty">
+          <p className="muted">Start a thread in {project?.name ?? "this project"} to browse and edit files through Runrail’s workspace engine.</p>
+          {project !== undefined && (
+            <Button size="sm" variant="primary" icon={<SquarePen size={13} />} onClick={() => startNewThread(project.id)}>
+              New thread
+            </Button>
+          )}
+        </div>
+      ) : sidebarTab === "files" ? (
+        <IdeFilesTab threadId={threadId} projectId={thread?.projectId} gitEntries={git.status?.entries ?? []} />
+      ) : sidebarTab === "search" ? (
+        <IdeSearchTab threadId={threadId} workspaceRoot={workspaceRoot} />
+      ) : sidebarTab === "git" ? (
+        <IdeGitTab threadId={threadId} entries={git.status?.entries ?? []} />
+      ) : (
+        <IdeOutlineTab threadId={threadId} workspaceRoot={workspaceRoot} />
+      )}
+    </div>
+  )
+}
+
+function IdeFilesTab({
+  threadId,
+  projectId,
+  gitEntries,
+}: {
+  readonly threadId: string
+  readonly projectId?: string
+  readonly gitEntries: readonly GitEntry[]
+}) {
+  const files = useFiles(threadId, projectId, true)
+  const activeTabKey = useIde((state) => state.activeTabKey)
+  const activePath = useIde((state) => state.openTabs.find((t) => t.key === state.activeTabKey)?.path)
+  const [query, setQuery] = useState("")
+  const debounced = useDebounced(query, 80)
+  const [openDirs, setOpenDirs] = useState<ReadonlySet<string>>(() => new Set(["src"]))
+  const scrollRef = useRef<HTMLDivElement>(null)
+
+  const statusMap = useMemo(() => {
+    const map = new Map<string, GitEntry>()
+    for (const entry of gitEntries) map.set(entry.path, entry)
+    return map
+  }, [gitEntries])
+
+  const dirtyDirs = useMemo(() => {
+    const dirs = new Set<string>()
+    for (const path of statusMap.keys()) {
+      let slash = path.lastIndexOf("/")
+      while (slash > 0) {
+        dirs.add(path.slice(0, slash))
+        slash = path.lastIndexOf("/", slash - 1)
+      }
+    }
+    return dirs
+  }, [statusMap])
+
+  const tree = useMemo(() => buildTree(files.entries), [files.entries])
+  const matches = useMemo(
+    () => (debounced.trim().length === 0 ? undefined : rank(debounced.trim(), files.entries.filter((e) => e.type === "file"), (e) => e.path, 150)),
+    [debounced, files.entries],
+  )
+  const rows = useMemo(() => (matches === undefined ? flattenTree(tree, openDirs) : []), [matches, tree, openDirs])
+
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW_HEIGHT,
+    getItemKey: (index) => rows[index]?.node.path ?? index,
+    overscan: 14,
+  })
+
+  const toggleDir = (path: string): void => {
+    setOpenDirs((prev) => {
+      const next = new Set(prev)
+      if (next.has(path)) next.delete(path)
+      else next.add(path)
+      return next
+    })
+  }
+
+  return (
+    <div className="ide-tab-panel">
+      <div className="sidebar-section-head">
+        <label className="sidebar-search">
+          <Search size={13} aria-hidden />
+          <input
+            type="text"
+            value={query}
+            placeholder="Filter files"
+            aria-label="Filter workspace files"
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && query.length > 0) {
+                event.stopPropagation()
+                setQuery("")
+              } else if (event.key === "Enter" && matches !== undefined && matches[0] !== undefined) {
+                openIdeFile(threadId, matches[0].path)
+              }
+            }}
+          />
+          {query.length > 0 && (
+            <button type="button" className="sidebar-search-clear" aria-label="Clear filter" onClick={() => setQuery("")}>
+              <X size={12} />
+            </button>
+          )}
+        </label>
+        <IconButton label="Refresh files" size="sm" onClick={files.reload} disabled={files.loading}>
+          {files.loading ? <Spinner size={12} /> : <RefreshCw size={12} />}
+        </IconButton>
+      </div>
+
+      <div ref={scrollRef} className="sidebar-scroll ide-file-tree" role="tree" aria-label="Workspace files">
+        {files.error !== undefined && files.entries.length === 0 ? (
+          <div className="sidebar-note">{files.error}</div>
+        ) : files.loading && files.entries.length === 0 ? (
+          <div className="pane-loading">
+            <Spinner size={12} /> Indexing files…
+          </div>
+        ) : matches !== undefined ? (
+          matches.length === 0 ? (
+            <div className="sidebar-note">No files match “{debounced}”.</div>
+          ) : (
+            matches.map((entry) => {
+              const letter = gitLetter(statusMap.get(entry.path))
+              const active = activeTabKey !== undefined && activePath === entry.path
+              return (
+                <button key={entry.path} type="button" className={cx("ide-tree-row", active && "is-active")} onClick={() => openIdeFile(threadId, entry.path)} title={entry.path}>
+                  <FileText size={13} className="ide-tree-icon" />
+                  <span className="ide-tree-name">{basename(entry.path)}</span>
+                  <span className="ide-tree-dir">{entry.path.slice(0, Math.max(0, entry.path.length - basename(entry.path).length - 1))}</span>
+                  {letter !== undefined && <span className={cx("git-letter", `change-${letter.letter}`)}>{letter.letter}</span>}
+                </button>
+              )
+            })
+          )
+        ) : rows.length === 0 ? (
+          <div className="sidebar-note">No files in this workspace.</div>
+        ) : (
+          <div className="virtual-list" style={{ height: virtualizer.getTotalSize() }}>
+            {virtualizer.getVirtualItems().map((item) => {
+              const row = rows[item.index]
+              if (row === undefined) return null
+              const { node, depth } = row
+              const isOpen = openDirs.has(node.path)
+              const letter = node.type === "file" ? gitLetter(statusMap.get(node.path)) : undefined
+              const dirty = node.type === "directory" && dirtyDirs.has(node.path)
+              const active = node.type === "file" && activeTabKey !== undefined && activePath === node.path
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="treeitem"
+                  aria-level={depth + 1}
+                  aria-expanded={node.type === "directory" ? isOpen : undefined}
+                  className={cx("ide-tree-row", "virtual-row", active && "is-active")}
+                  style={{ top: item.start, paddingLeft: 8 + depth * 13 }}
+                  title={node.path}
+                  onClick={() => (node.type === "directory" ? toggleDir(node.path) : openIdeFile(threadId, node.path))}
+                >
+                  {node.type === "directory" ? (
+                    <>
+                      {isOpen ? <ChevronDown size={12} className="ide-tree-caret" /> : <ChevronRight size={12} className="ide-tree-caret" />}
+                      {isOpen ? <FolderOpen size={13} className="ide-tree-icon is-dir" /> : <Folder size={13} className="ide-tree-icon is-dir" />}
+                    </>
+                  ) : (
+                    <>
+                      <span className="ide-tree-caret" />
+                      <FileText size={13} className="ide-tree-icon" />
+                    </>
+                  )}
+                  <span className={cx("ide-tree-name", dirty && "is-dirty")}>{node.name}</span>
+                  {letter !== undefined && <span className={cx("git-letter", `change-${letter.letter}`)}>{letter.letter}</span>}
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function IdeSearchTab({ threadId, workspaceRoot }: { readonly threadId: string; readonly workspaceRoot?: string }) {
+  const [query, setQuery] = useState("")
+  const debounced = useDebounced(query, 180)
+  const [hits, setHits] = useState<readonly FcgFindHit[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | undefined>()
+
+  useEffect(() => {
+    const clean = sanitizeFcgQuery(debounced)
+    if (workspaceRoot === undefined || clean === null) {
+      setHits([])
+      setError(undefined)
+      setLoading(false)
+      return
+    }
+    const host = getHost()
+    if (host.fcgFind === undefined) {
+      setError("FCG search is unavailable in this host.")
+      return
+    }
+    let live = true
+    setLoading(true)
+    setError(undefined)
+    void host
+      .fcgFind({ root: workspaceRoot, query: clean, kind: "all", maxTokens: 1200 })
+      .then((res) => {
+        if (!live) return
+        setHits(Array.isArray(res.hits) ? res.hits : [])
+      })
+      .catch(() => {
+        if (live) setError("fcg not available for this workspace.")
+      })
+      .finally(() => {
+        if (live) setLoading(false)
+      })
+    return () => {
+      live = false
+    }
+  }, [workspaceRoot, debounced])
+
+  return (
+    <div className="ide-tab-panel">
+      <div className="sidebar-section-head">
+        <label className="sidebar-search">
+          <Search size={13} aria-hidden />
+          <input
+            type="text"
+            value={query}
+            placeholder="FCG symbols, files, text…"
+            aria-label="Search symbols and code with FCG"
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          {query.length > 0 && (
+            <button type="button" className="sidebar-search-clear" aria-label="Clear search" onClick={() => setQuery("")}>
+              <X size={12} />
+            </button>
+          )}
+        </label>
+      </div>
+      <div className="sidebar-scroll">
+        {workspaceRoot === undefined ? (
+          <div className="sidebar-note">FCG search is available for local workspaces.</div>
+        ) : loading ? (
+          <div className="pane-loading">
+            <Spinner size={12} /> Searching with FCG…
+          </div>
+        ) : error !== undefined ? (
+          <div className="sidebar-note">{error}</div>
+        ) : debounced.trim().length === 0 ? (
+          <div className="sidebar-note">Type a symbol, function, or text query to search across the code graph.</div>
+        ) : hits.length === 0 ? (
+          <div className="sidebar-note">No matches for “{debounced}”.</div>
+        ) : (
+          hits.map((hit, index) => {
+            const path = hit.path ?? hit.file_path
+            if (path === undefined) return null
+            const line = hit.line_start ?? hit.line
+            return (
+              <button key={`${path}:${String(line ?? index)}:${index}`} type="button" className="ide-sym-row" title={path} onClick={() => openIdeFile(threadId, path, line)}>
+                <span className="ide-sym-kind">{hit.kind ?? "hit"}</span>
+                <span className="ide-sym-main">
+                  <span className="ide-sym-name">{hit.symbol ?? basename(path)}</span>
+                  <span className="ide-sym-sub">
+                    {path}
+                    {line !== undefined ? `:${String(line)}` : ""}
+                  </span>
+                </span>
+              </button>
+            )
+          })
+        )}
+      </div>
+    </div>
+  )
+}
+
+function IdeGitTab({ threadId, entries }: { readonly threadId: string; readonly entries: readonly GitEntry[] }) {
+  return (
+    <div className="ide-tab-panel">
+      <div className="ide-panel-head">
+        <span>Worktree changes</span>
+        <span className="muted">{entries.length}</span>
+      </div>
+      <div className="sidebar-scroll">
+        {entries.length === 0 ? (
+          <div className="sidebar-note">Working tree clean.</div>
+        ) : (
+          entries.map((entry) => {
+            const letter = gitLetter(entry)
+            return (
+              <button key={entry.path} type="button" className="ide-tree-row" title={entry.path} onClick={() => openIdeFile(threadId, entry.path)}>
+                <FileText size={13} className="ide-tree-icon" />
+                <span className="ide-tree-name">{basename(entry.path)}</span>
+                <span className="ide-tree-dir">{entry.path.slice(0, Math.max(0, entry.path.length - basename(entry.path).length - 1))}</span>
+                {letter !== undefined && <span className={cx("git-letter", `change-${letter.letter}`)}>{letter.letter}</span>}
+              </button>
+            )
+          })
+        )}
+      </div>
+    </div>
+  )
+}
+
+function IdeOutlineTab({ threadId, workspaceRoot }: { readonly threadId: string; readonly workspaceRoot?: string }) {
+  const activeTab = useIde((state) => state.openTabs.find((t) => t.key === state.activeTabKey))
+  const [symbols, setSymbols] = useState<readonly { readonly name: string; readonly kind: string; readonly line: number }[]>([])
+  const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    if (workspaceRoot === undefined || activeTab === undefined) {
+      setSymbols([])
+      return
+    }
+    let live = true
+    setLoading(true)
+    const host = getHost()
+    const load = async (): Promise<void> => {
+      try {
+        if (host.fcgLspSymbols !== undefined) {
+          const lsp: readonly FcgLspSymbol[] = await host.fcgLspSymbols({ root: workspaceRoot, path: activeTab.path, limit: 200 })
+          if (live && lsp.length > 0) {
+            setSymbols(lsp.map((s) => ({ name: s.name, kind: s.kind, line: s.line })))
+            return
+          }
+        }
+        const outline: readonly FcgOutlineEntry[] = await fcgFetchOutline(workspaceRoot, activeTab.path)
+        if (live) setSymbols(outline.map((e) => ({ name: e.signature, kind: e.kind, line: e.line_start })))
+      } catch {
+        if (live) setSymbols([])
+      } finally {
+        if (live) setLoading(false)
+      }
+    }
+    void load()
+    return () => {
+      live = false
+    }
+  }, [workspaceRoot, activeTab?.path])
+
+  return (
+    <div className="ide-tab-panel">
+      <div className="ide-panel-head">
+        <span>{activeTab === undefined ? "Outline" : basename(activeTab.path)}</span>
+        <span className="muted">{symbols.length}</span>
+      </div>
+      <div className="sidebar-scroll">
+        {activeTab === undefined ? (
+          <div className="sidebar-note">Open a file to inspect its symbols.</div>
+        ) : loading ? (
+          <div className="pane-loading">
+            <Spinner size={12} /> Loading outline…
+          </div>
+        ) : symbols.length === 0 ? (
+          <div className="sidebar-note">No symbols returned for this file.</div>
+        ) : (
+          symbols.map((sym, index) => (
+            <button key={`${sym.name}:${String(sym.line)}:${index}`} type="button" className="ide-sym-row" onClick={() => openIdeFile(threadId, activeTab.path, sym.line)}>
+              <span className="ide-sym-kind">{sym.kind}</span>
+              <span className="ide-sym-name">{sym.name}</span>
+              <span className="ide-sym-line">:{sym.line}</span>
+            </button>
+          ))
+        )}
+      </div>
+    </div>
+  )
+}

@@ -128,7 +128,8 @@
 .sidebar-top {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-6);
   height: var(--header-h);
   padding: 0 var(--sp-8) 0 max(var(--sp-8), var(--traffic-lights));
   flex: none;
@@ -478,19 +479,19 @@
   z-index: 25;
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--sp-6);
   height: var(--header-h);
 }
 
 .app.no-sidebar .main {
-  --lead: calc(max(var(--sp-8), var(--traffic-lights)) + 68px);
+  --lead: calc(max(var(--sp-8), var(--traffic-lights)) + 136px);
 }
 
 .app.no-sidebar .main.has-tabs > :not(.section-tabs) {
   --lead: 0px;
 }
 
-.app.no-sidebar :is(.section-tabs, .thread-header, .view-header, .reviews-list-top, .agents-list-top) {
+.app.no-sidebar :is(.section-tabs, .thread-header, .view-header, .reviews-list-top, .agents-list-top, .ide-topbar) {
   padding-left: max(var(--sp-12), var(--lead));
 }
 
@@ -3246,6 +3247,24 @@
 }
 
 /* ---------- Create project ---------- */
+
+.create-project .segmented {
+  display: flex;
+  width: 100%;
+  padding: var(--sp-4);
+  gap: var(--sp-4);
+  border-radius: var(--radius);
+}
+
+.create-project .segment {
+  flex: 1 1 0;
+  justify-content: center;
+  height: var(--btn-h);
+  padding: 0 var(--sp-10);
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
 
 .create-project-name {
   display: flex;

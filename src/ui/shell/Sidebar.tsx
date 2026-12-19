@@ -53,6 +53,8 @@ import { openProjectSettings } from "./revealSetting"
 import { showList } from "../../app/office"
 import { SidebarAccount, SidebarNav } from "./SidebarNav"
 import { serviceLine } from "../../app/gitHosts"
+import { IdeSidebar } from "../ide/IdeSidebar"
+import { ModeSwitch } from "../ide/ModeSwitch"
 
 const VISIBLE_THREADS = 8
 /** The chronological list shows this many rows before "Show more". */
@@ -62,13 +64,14 @@ export const SIDEBAR_SEARCH_ID = "sidebar-search"
 export function Sidebar() {
   const projects = useApp((state) => state.projects)
   const threads = useApp((state) => state.threads)
-  const { activeThreadId, activeProjectId, collapsed, width, sidebarView } = useApp(
+  const { activeThreadId, activeProjectId, collapsed, width, sidebarView, workspaceMode } = useApp(
     useShallow((state) => ({
       activeThreadId: state.layout.activeThreadId,
       activeProjectId: state.layout.activeProjectId,
       collapsed: state.layout.collapsedProjects,
       width: state.layout.sidebarWidth,
       sidebarView: state.layout.sidebarView,
+      workspaceMode: state.layout.workspaceMode ?? "harness",
     })),
   )
   const view = useApp((state) => state.view)
@@ -86,53 +89,60 @@ export function Sidebar() {
   const recentTotal = model.sections.reduce((sum, section) => sum + (section.kind === "time" ? section.rows.length : 0), 0)
 
   return (
-    <aside className="sidebar" style={{ width }} aria-label="Projects and threads">
+    <aside className="sidebar" style={{ width }} aria-label={workspaceMode === "ide" ? "IDE Explorer" : "Projects and threads"}>
       <div className="sidebar-top" data-tauri-drag-region>
+        <ModeSwitch compact={width < 232} />
         <IconButton label="Hide sidebar" kbd="mod+b" size="sm" onClick={() => setLayout({ sidebarOpen: false })}>
           <PanelLeftClose size={16} />
         </IconButton>
       </div>
-      <SidebarNav />
-      <div className="sidebar-section-head">
-        <SearchField value={query} onChange={setQuery} />
-        <ViewMenu view={sidebarView} projects={projects} collapsed={collapsed} />
-        <IconButton label="Add project" size="sm" onClick={() => void pickProject()}>
-          <FolderPlus size={14} />
-        </IconButton>
-      </div>
-      <div className="sidebar-scroll" role="tree" aria-label={sidebarView.organize === "chronological" ? "Threads" : "Projects"}>
-        {projects.length === 0 && (
-          <button type="button" className="sidebar-empty" onClick={() => void pickProject()}>
-            <FolderPlus size={16} />
-            <span>Open a project folder to start</span>
-          </button>
-        )}
-        {model.noMatches && <div className="sidebar-note">No matches</div>}
-        {!searching && projects.length > 0 && model.sections.length === 0 && <div className="sidebar-note">No threads</div>}
-        {model.sections.map((section) => {
-          if (section.kind === "project")
-            return (
-              <ProjectSection
-                key={section.project.id}
-                section={section}
-                statuses={statuses}
-                activeThreadId={litThreadId}
-                highlighted={activeThreadId === undefined && activeProjectId === section.project.id && view.kind === "thread"}
-                compareGroup={compareGroup}
-                searching={searching}
-              />
-            )
-          // Only the time-ordered list folds; Pinned above the projects shows every pin.
-          const rows = sidebarView.organize === "chronological" ? section.rows.slice(0, Math.max(0, budget)) : section.rows
-          budget -= rows.length
-          return rows.length === 0 ? null : <TimeSection key={section.label} label={section.label} rows={rows} projects={projects} statuses={statuses} activeThreadId={litThreadId} compareGroup={compareGroup} />
-        })}
-        {sidebarView.organize === "chronological" && !searching && recentTotal > recentLimit && (
-          <button type="button" className="show-more" onClick={() => setRecentLimit((limit) => limit + 50)}>
-            Show {Math.min(50, recentTotal - recentLimit)} more
-          </button>
-        )}
-      </div>
+      {workspaceMode === "ide" ? (
+        <IdeSidebar />
+      ) : (
+        <>
+          <SidebarNav />
+          <div className="sidebar-section-head">
+            <SearchField value={query} onChange={setQuery} />
+            <ViewMenu view={sidebarView} projects={projects} collapsed={collapsed} />
+            <IconButton label="Add project" size="sm" onClick={() => void pickProject()}>
+              <FolderPlus size={14} />
+            </IconButton>
+          </div>
+          <div className="sidebar-scroll" role="tree" aria-label={sidebarView.organize === "chronological" ? "Threads" : "Projects"}>
+            {projects.length === 0 && (
+              <button type="button" className="sidebar-empty" onClick={() => void pickProject()}>
+                <FolderPlus size={16} />
+                <span>Open a project folder to start</span>
+              </button>
+            )}
+            {model.noMatches && <div className="sidebar-note">No matches</div>}
+            {!searching && projects.length > 0 && model.sections.length === 0 && <div className="sidebar-note">No threads</div>}
+            {model.sections.map((section) => {
+              if (section.kind === "project")
+                return (
+                  <ProjectSection
+                    key={section.project.id}
+                    section={section}
+                    statuses={statuses}
+                    activeThreadId={litThreadId}
+                    highlighted={activeThreadId === undefined && activeProjectId === section.project.id && view.kind === "thread"}
+                    compareGroup={compareGroup}
+                    searching={searching}
+                  />
+                )
+              // Only the time-ordered list folds; Pinned above the projects shows every pin.
+              const rows = sidebarView.organize === "chronological" ? section.rows.slice(0, Math.max(0, budget)) : section.rows
+              budget -= rows.length
+              return rows.length === 0 ? null : <TimeSection key={section.label} label={section.label} rows={rows} projects={projects} statuses={statuses} activeThreadId={litThreadId} compareGroup={compareGroup} />
+            })}
+            {sidebarView.organize === "chronological" && !searching && recentTotal > recentLimit && (
+              <button type="button" className="show-more" onClick={() => setRecentLimit((limit) => limit + 50)}>
+                Show {Math.min(50, recentTotal - recentLimit)} more
+              </button>
+            )}
+          </div>
+        </>
+      )}
       <div className="sidebar-foot">
         {archivedTotal > 0 && (
           <button type="button" className={cx("sidebar-archived", view.kind === "archived" && "is-active")} aria-label={`Archived threads: ${String(archivedTotal)}`} aria-current={view.kind === "archived" ? "page" : undefined} onClick={showArchivedThreads}>

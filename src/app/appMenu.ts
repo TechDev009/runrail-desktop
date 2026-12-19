@@ -54,6 +54,7 @@ const VIEW: readonly Entry[] = [
   { id: "go-office", text: "Office" },
   "separator",
   { id: "sidebar", text: "Show or Hide Sidebar" },
+  { id: "toggle-ide", text: "Switch Between Harness and IDE" },
   { id: "inspector", text: "Toggle Side Panel" },
   "separator",
   { id: "review", text: "Review Changes" },

@@ -481,6 +481,8 @@ export interface Layout {
   readonly inspectorWidth: number
   /** Each thread's side-panel tabs, by thread id. */
   readonly panels: Readonly<Record<string, PanelState>>
+  /** Top-level workspace surface: Harness (threads & ops) or IDE (editor & FCG). */
+  readonly workspaceMode?: "harness" | "ide"
 }
 
 export type CustomScreenIcon = "code" | "workflow" | "terminal" | "layout"
@@ -891,6 +893,7 @@ const LayoutSchema = z.object({
   inspectorOpen: z.boolean().catch(false),
   inspectorWidth: z.number().min(320).max(1200).catch(520),
   panels: z.unknown().optional().transform((value) => cleanPanels(value)),
+  workspaceMode: z.enum(["harness", "ide"]).optional().catch(undefined),
 })
 
 const CustomScreenSchema = z.object({

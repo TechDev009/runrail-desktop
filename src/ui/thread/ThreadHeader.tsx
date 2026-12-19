@@ -1,4 +1,4 @@
-import { Archive, ArrowRightLeft, ChevronDown, Link, Ellipsis, FileDiff, FolderTree, Globe, Layers, ListChecks, Maximize2, Minimize2, PanelRight, Pencil, Share2, Smartphone, Sparkles, SquareArrowOutUpRight, SquareTerminal, TabletSmartphone, Trash, Users, X } from "lucide-react"
+import { Archive, ArrowRightLeft, ChevronDown, Code2, Link, Ellipsis, FileDiff, FolderTree, Globe, Layers, ListChecks, Maximize2, Minimize2, PanelRight, Pencil, Share2, Smartphone, Sparkles, SquareArrowOutUpRight, SquareTerminal, TabletSmartphone, Trash, Users, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { confirmAction, EDITOR_LABELS, openDialog, openInEditor, reveal, useEditors, workspaceOf } from "../../app/actions"
@@ -10,6 +10,7 @@ import { copyThreadLink, usePhone } from "../../app/phone"
 import { useBackground, runningCount } from "../../app/background"
 import { openPanel, shownKind } from "../../app/panels"
 import { useWords } from "../../app/platformWords"
+import { enterIdeMode } from "../../app/ide"
 import { openThread, set, setLayout, useApp } from "../../app/store"
 import { shareOffered } from "../../app/workflows"
 import { isBusy } from "../../thread/reducer"
@@ -197,6 +198,9 @@ export function ThreadHeader({ threadId, drawer, pane }: { readonly threadId: st
             ]}
           />
         </div>
+        <IconButton label="Open in IDE" size="sm" kbd="mod+e" className="header-quick" onClick={() => enterIdeMode({ threadId })}>
+          <Code2 size={16} />
+        </IconButton>
         <IconButton label="Review changes" size="sm" kbd="mod+shift+d" className="header-quick" active={shown === "review"} onClick={() => openPanel(threadId, "review", { toggle: true })}>
           <FileDiff size={16} />
         </IconButton>

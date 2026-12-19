@@ -10,7 +10,7 @@ import { showList, showOffice } from "../../app/office"
 import { pendingQuestionQueue } from "../../app/pendingQuestions"
 import { readWaiting, REVIEWS_BADGE_MS } from "../../app/reviews"
 import { sidebarModel, steppedThread } from "../../app/sidebar"
-import { get, openThread, set, setLayout, useApp } from "../../app/store"
+import { get, openThread, set, setLayout, toast, useApp } from "../../app/store"
 import { MEDIUM, NARROW } from "../../app/overlays"
 import { setTrayOpen, useTray } from "../../app/triage"
 import { menuKey, toggleFullscreen, type MenuKey } from "../../app/windowKeys"
@@ -31,8 +31,10 @@ import { SHORTCUTS, type ShortcutId } from "./shortcuts"
 import { Sidebar, SIDEBAR_SEARCH_ID } from "./Sidebar"
 import { Toasts } from "./Toasts"
 import { Onboarding } from "../onboarding/Onboarding"
+import { closeIdeTab, openIdeBottomTab, setIdeQuickOpen, setIdeSidebarTab, setIdeTerminalOpen, toggleWorkspaceMode, useIde } from "../../app/ide"
 
 // Secondary surfaces load on first use to keep the first paint small.
+const IdeWorkspace = lazy(() => import("../ide/IdeWorkspace").then((module) => ({ default: module.IdeWorkspace })))
 const ReviewsView = lazy(() => import("../views/Reviews").then((module) => ({ default: module.ReviewsView })))
 const IssuesView = lazy(() => import("../views/Issues").then((module) => ({ default: module.IssuesView })))
 const AgentsView = lazy(() => import("../views/Agents").then((module) => ({ default: module.AgentsView })))
@@ -71,6 +73,7 @@ export function App() {
   const loaded = useApp((state) => state.loaded)
   const onboarded = useApp((state) => state.prefs.onboarded)
   const view = useApp((state) => state.view)
+  const workspaceMode = useApp((state) => state.layout.workspaceMode ?? "harness")
   const list = useApp((state) => state.layout.sidebarOpen)
   const inspectorOpen = useApp((state) => state.layout.inspectorOpen)
   const activeThreadId = useApp((state) => (state.threads.some((thread) => thread.id === state.layout.activeThreadId) ? state.layout.activeThreadId : undefined))
@@ -109,9 +112,11 @@ export function App() {
       </>
     )
 
-  const showInspector = inspectorOpen && activeThreadId !== undefined && threadShown
+  const showInspector = workspaceMode !== "ide" && inspectorOpen && activeThreadId !== undefined && threadShown
   const main =
-    view.kind === "reviews" ? (
+    workspaceMode === "ide" ? (
+      <IdeWorkspace />
+    ) : view.kind === "reviews" ? (
       <ReviewsView />
     ) : view.kind === "issues" ? (
       <IssuesView />
@@ -173,8 +178,8 @@ export function App() {
         </>
       )}
       {(!list || narrow) && <SidebarReveal />}
-      <div className={pageTabs(view).length > 0 ? "main has-tabs" : "main"}>
-        <PageTabs />
+      <div className={workspaceMode !== "ide" && pageTabs(view).length > 0 ? "main has-tabs" : "main"}>
+        {workspaceMode !== "ide" && <PageTabs />}
         <Suspense fallback={<ViewLoading />}>{main}</Suspense>
       </div>
       {showInspector && (
@@ -204,6 +209,10 @@ function ViewLoading() {
 
 function useWindowTitle(): void {
   const title = useApp((state) => {
+    if (state.layout.workspaceMode === "ide") {
+      const project = state.projects.find((item) => item.id === state.layout.activeProjectId)
+      return project === undefined ? "IDE" : `${project.name} · IDE`
+    }
     if (state.view.kind === "reviews") return "Reviews"
     if (state.view.kind === "issues") return "Issues"
     if (state.view.kind === "agents") return "Agents"
@@ -272,6 +281,7 @@ function run(id: ShortcutId): void {
   const threadId = state.threads.some((thread) => thread.id === state.layout.activeThreadId) ? state.layout.activeThreadId : undefined
   switch (id) {
     case "palette":
+      if (!state.palette) setIdeQuickOpen(false)
       set({ palette: !state.palette })
       return
     case "new-thread":
@@ -289,16 +299,50 @@ function run(id: ShortcutId): void {
     case "sidebar":
       setLayout({ sidebarOpen: !state.layout.sidebarOpen })
       return
+    case "toggle-ide":
+      toggleWorkspaceMode()
+      return
     case "search":
       setLayout({ sidebarOpen: true })
+      if (state.layout.workspaceMode === "ide") {
+        setIdeSidebarTab("search")
+        return
+      }
       requestAnimationFrame(() => document.getElementById(SIDEBAR_SEARCH_ID)?.focus())
       return
     case "inspector":
       if (threadId !== undefined) setLayout({ inspectorOpen: !state.layout.inspectorOpen })
       return
     case "review":
+      if (state.layout.workspaceMode === "ide") {
+        setLayout({ sidebarOpen: true })
+        setIdeSidebarTab("git")
+        return
+      }
+      if (threadId === undefined) return
+      showThreadSurface()
+      openPanel(threadId, id, { toggle: true })
+      return
     case "files":
+      if (state.layout.workspaceMode === "ide") {
+        if (threadId !== undefined) setIdeQuickOpen(!useIde.getState().quickOpen)
+        return
+      }
+      if (threadId === undefined) return
+      showThreadSurface()
+      openPanel(threadId, id, { toggle: true })
+      return
     case "terminal":
+      if (state.layout.workspaceMode === "ide") {
+        if (threadId === undefined) return
+        if (!useIde.getState().terminalOpen) openIdeBottomTab("terminal")
+        else setIdeTerminalOpen(false)
+        return
+      }
+      if (threadId === undefined) return
+      showThreadSurface()
+      openPanel(threadId, id, { toggle: true })
+      return
     case "tasks":
     case "browser":
       if (threadId === undefined) return
@@ -311,6 +355,15 @@ function run(id: ShortcutId): void {
       requestLauncher(threadId)
       return
     case "close-tab": {
+      if (state.layout.workspaceMode === "ide") {
+        const ide = useIde.getState()
+        const active = ide.openTabs.find((tab) => tab.key === ide.activeTabKey)
+        if (active !== undefined) {
+          if (active.dirty) toast("info", "Save or close the modified tab from the tab bar.")
+          else closeIdeTab(active.key)
+          return
+        }
+      }
       const shown = threadId === undefined || !state.layout.inspectorOpen ? undefined : activeTab(panelOf(threadId))
       // A browser preview holding the keyboard leaves this page without focus.
       if (threadId !== undefined && shown !== undefined && (focusInPanel() || !document.hasFocus())) closePanelTab(threadId, shown.id)
@@ -411,7 +464,12 @@ function runFromMenu(id: ShortcutId): void {
   // The same rule as the key handler: while a modal is up only the palette toggle and settings pass.
   const state = get()
   if (pendingQuestionQueue(state.threads, state.runtime).length > 0) return
-  const modal = state.dialog !== undefined || state.settings !== false || state.palette
+  const quickOpen = state.layout.workspaceMode === "ide" && useIde.getState().quickOpen
+  const modal = state.dialog !== undefined || state.settings !== false || state.palette || quickOpen
+  if (quickOpen && id === "files") {
+    run(id)
+    return
+  }
   if (modal && id !== "palette" && id !== "settings") return
   if (modal && id === "palette" && (state.dialog !== undefined || state.settings !== false)) return
   run(id)
@@ -459,12 +517,14 @@ function useGlobalKeys(): void {
       }
       for (const shortcut of SHORTCUTS) {
         if (!matches(event, shortcut.keys)) continue
-        // Outside the side panel ⌘W is the menu's (it closes the window), or the browser's own; Linux has no such menu.
-        if (shortcut.id === "close-tab" && !focusInPanel() && !linux) return
+        // Outside the side panel (or an open IDE tab) ⌘W is the menu's (it closes the window), or the browser's own; Linux has no such menu.
+        const hasIdeTab = state.layout.workspaceMode === "ide" && useIde.getState().activeTabKey !== undefined
+        if (shortcut.id === "close-tab" && !focusInPanel() && !hasIdeTab && !linux) return
         if (pendingQuestionQueue(state.threads, state.runtime).length > 0) return
-        // While a modal is up only the palette toggle and settings close pass through.
-        const modal = state.dialog !== undefined || state.settings !== false || state.palette
-        if (modal && shortcut.id !== "palette" && shortcut.id !== "settings") return
+        // While a modal is up only its own toggle and settings pass through.
+        const quickOpen = state.layout.workspaceMode === "ide" && useIde.getState().quickOpen
+        const modal = state.dialog !== undefined || state.settings !== false || state.palette || quickOpen
+        if (modal && !(quickOpen && shortcut.id === "files") && shortcut.id !== "palette" && shortcut.id !== "settings") return
         if (modal && shortcut.id === "palette" && (state.dialog !== undefined || state.settings !== false)) return
         event.preventDefault()
         event.stopPropagation()
