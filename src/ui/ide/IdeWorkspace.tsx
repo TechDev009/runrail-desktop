@@ -1,4 +1,4 @@
-import { Code2, Columns2, FileText, GitBranch, GitFork, Link2, MessageSquare, PencilLine, PhoneCall, Save, Search, Sparkles, SquareTerminal, TriangleAlert, X } from "lucide-react"
+import { ChevronDown, Code2, Columns2, FileText, GitBranch, GitFork, Link2, MessageSquare, PencilLine, PhoneCall, Save, Search, Sparkles, SquareTerminal, TriangleAlert, Wand2, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { confirmAction, focusComposer, startNewThread } from "../../app/actions"
 import { fcgGoToDefinition } from "../../app/fcg"
@@ -22,12 +22,12 @@ import {
 } from "../../app/ide"
 import { toast, useApp } from "../../app/store"
 import { getHost, toHostError } from "../../host"
-import type { FcgLspDiagnostic, FcgLspStatus } from "../../host/types"
+import type { FcgLspDiagnostic, FcgLspStatus, FcgLspSymbol } from "../../host/types"
 import { basename } from "../../lib/format"
 import { hasCapability, parseOr, WorkspaceReadSchema, WorkspaceWriteSchema, type GitEntry } from "../../protocol/schemas"
 import { Button, cx, EmptyState, IconButton, Resizer, Spinner } from "../common"
 import { useGit, useProject, useThread } from "../hooks"
-import { diffBufferLines, parsePatchChangedLines, type CodeEditor, type GitLineChangeKind } from "../inspector/codeEditor"
+import { diffBufferLines, parsePatchChangedLines, sanitizeLspText, type CodeEditor, type GitLineChangeKind } from "../inspector/codeEditor"
 import { FileFcgDrawer, type FcgDrawerTab } from "../inspector/FcgWidgets"
 import { ThreadView } from "../thread/ThreadView"
 import { IdeBottomPanel, type IdeCallsState, type IdeReferencesState } from "./IdeBottomPanel"
@@ -44,6 +44,15 @@ import { IdeRenameBar, type RenameTarget } from "./IdeRenameBar"
  */
 
 const unsavedIdeDrafts = new Map<string, { readonly text: string; readonly baseHash: string }>()
+const FORMAT_ON_SAVE_KEY = "runrail:ide:formatOnSave"
+
+function readFormatOnSave(): boolean {
+  try {
+    return window.localStorage.getItem(FORMAT_ON_SAVE_KEY) === "1"
+  } catch {
+    return false
+  }
+}
 
 interface LoadedBuffer {
   readonly content?: string
@@ -92,6 +101,9 @@ export function IdeWorkspace() {
   const [references, setReferences] = useState<IdeReferencesState | null>(null)
   const [calls, setCalls] = useState<IdeCallsState | null>(null)
   const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null)
+  const [formatOnSave, setFormatOnSave] = useState<boolean>(readFormatOnSave)
+  const [searchFocusNonce, setSearchFocusNonce] = useState(0)
+  const [outlineOpenNonce, setOutlineOpenNonce] = useState(0)
 
   const refsSeqRef = useRef(0)
   const callsSeqRef = useRef(0)
@@ -100,6 +112,38 @@ export function IdeWorkspace() {
   const activeTab = openTabs.find((tab) => tab.key === activeTabKey)
   const splitTab = splitTabKey !== undefined && splitTabKey !== activeTabKey ? openTabs.find((tab) => tab.key === splitTabKey) : undefined
   const workspaceRoot = project && project.remote === undefined ? thread?.worktree?.cwd ?? project.path : undefined
+
+  const toggleFormatOnSave = useCallback((): void => {
+    setFormatOnSave((prev) => {
+      const next = !prev
+      try {
+        window.localStorage.setItem(FORMAT_ON_SAVE_KEY, next ? "1" : "0")
+      } catch {
+        // Ignore storage errors in restricted contexts.
+      }
+      return next
+    })
+  }, [])
+
+  // Global IDE shortcuts: Cmd+Shift+F (project search), Cmd+Shift+O (in-file symbol outline).
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.altKey) return
+      const key = event.key.toLowerCase()
+      if (key === "f") {
+        if (threadId === undefined) return
+        event.preventDefault()
+        openIdeBottomTab("search")
+        setSearchFocusNonce((n) => n + 1)
+      } else if (key === "o") {
+        if (activeTab === undefined) return
+        event.preventDefault()
+        setOutlineOpenNonce((n) => n + 1)
+      }
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [threadId, activeTab])
 
   // Garbage-collect orphaned unsaved drafts whenever tabs are evicted or closed.
   useEffect(() => {
@@ -382,6 +426,8 @@ export function IdeWorkspace() {
                     tab={activeTab}
                     workspaceRoot={workspaceRoot}
                     diagnostics={diagnostics}
+                    formatOnSave={formatOnSave}
+                    outlineOpenNonce={outlineOpenNonce}
                     onSaved={() => {
                       setLiveDiagText(undefined)
                       setDiagNonce((n) => n + 1)
@@ -399,6 +445,7 @@ export function IdeWorkspace() {
                     tab={splitTab}
                     workspaceRoot={workspaceRoot}
                     diagnostics={[]}
+                    formatOnSave={formatOnSave}
                     onSaved={() => setDiagNonce((n) => n + 1)}
                     onCursorChange={() => undefined}
                     onFindReferences={(line, col, symbol) => handleFindReferences(splitTab.path, line, col, symbol)}
@@ -414,6 +461,8 @@ export function IdeWorkspace() {
                 tab={activeTab}
                 workspaceRoot={workspaceRoot}
                 diagnostics={diagnostics}
+                formatOnSave={formatOnSave}
+                outlineOpenNonce={outlineOpenNonce}
                 onSaved={() => {
                   setLiveDiagText(undefined)
                   setDiagNonce((n) => n + 1)
@@ -430,6 +479,8 @@ export function IdeWorkspace() {
           {terminalOpen && threadId !== undefined && (
             <IdeBottomPanel
               threadId={threadId}
+              workspaceRoot={workspaceRoot}
+              searchFocusNonce={searchFocusNonce}
               branchLabel={branchLabel}
               height={terminalHeight}
               activeTab={bottomTab}
@@ -473,6 +524,17 @@ export function IdeWorkspace() {
           )}
         </div>
         <div className="ide-status-group">
+          {workspaceRoot !== undefined && (
+            <button
+              type="button"
+              className="ide-status-item ide-status-btn"
+              title="Toggle Format on Save (Shift+Alt+F to format manually)"
+              onClick={toggleFormatOnSave}
+              style={formatOnSave ? { color: "var(--accent)" } : undefined}
+            >
+              Fmt on Save: {formatOnSave ? "On" : "Off"}
+            </button>
+          )}
           {activeTab !== undefined && (
             <>
               <span className="ide-status-item">{activeTab.path}</span>
@@ -493,6 +555,8 @@ function IdeCodeBuffer({
   tab,
   workspaceRoot,
   diagnostics,
+  formatOnSave = false,
+  outlineOpenNonce = 0,
   onSaved,
   onBufferChange,
   onCursorChange,
@@ -504,6 +568,8 @@ function IdeCodeBuffer({
   readonly tab: IdeTab
   readonly workspaceRoot?: string
   readonly diagnostics: readonly FcgLspDiagnostic[]
+  readonly formatOnSave?: boolean
+  readonly outlineOpenNonce?: number
   readonly onSaved: () => void
   readonly onBufferChange?: (text: string) => void
   readonly onCursorChange: (line: number, col: number) => void
@@ -514,9 +580,20 @@ function IdeCodeBuffer({
 }) {
   const [buffer, setBuffer] = useState<LoadedBuffer>({ loading: true })
   const [saving, setSaving] = useState(false)
+  const [formatting, setFormatting] = useState(false)
   const [conflict, setConflict] = useState(false)
   const [gitChanges, setGitChanges] = useState<ReadonlyMap<number, GitLineChangeKind>>(() => new Map())
   const [gitNonce, setGitNonce] = useState(0)
+  const [localCursorLine, setLocalCursorLine] = useState(tab.line ?? 1)
+  const [symbols, setSymbols] = useState<readonly FcgLspSymbol[]>([])
+  const [symbolsLoading, setSymbolsLoading] = useState(false)
+  const [outlineOpen, setOutlineOpen] = useState(false)
+  const [outlineQuery, setOutlineQuery] = useState("")
+  const [outlineIndex, setOutlineIndex] = useState(0)
+  const outlineBoxRef = useRef<HTMLDivElement>(null)
+  const outlineInputRef = useRef<HTMLInputElement>(null)
+  const formatOnSaveRef = useRef(formatOnSave)
+  formatOnSaveRef.current = formatOnSave
   const writable = useApp((state) => hasCapability(state.runtime[tab.threadId]?.contract, "workspace.write"))
   const hostRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<CodeEditor | undefined>(undefined)
@@ -592,12 +669,121 @@ function IdeCodeBuffer({
     }
   }, [tab.key, tab.threadId, tab.path])
 
+  useEffect(() => {
+    if (workspaceRoot === undefined) {
+      setSymbols([])
+      return
+    }
+    const host = getHost()
+    const fetchSymbols = host.fcgLspSymbols
+    if (fetchSymbols === undefined) return
+    let live = true
+    setSymbolsLoading(true)
+    void fetchSymbols({ root: workspaceRoot, path: tab.path, limit: 250 })
+      .then((items) => {
+        if (live) setSymbols(Array.isArray(items) ? items : [])
+      })
+      .catch(() => {
+        if (live) setSymbols([])
+      })
+      .finally(() => {
+        if (live) setSymbolsLoading(false)
+      })
+    return () => {
+      live = false
+    }
+  }, [workspaceRoot, tab.path, gitNonce])
+
+  useEffect(() => {
+    if (outlineOpenNonce <= 0 || onCloseSplit !== undefined) return
+    setOutlineOpen(true)
+    setOutlineQuery("")
+    setOutlineIndex(0)
+  }, [outlineOpenNonce, onCloseSplit])
+
+  useEffect(() => {
+    if (!outlineOpen) return
+    const raf = window.requestAnimationFrame(() => outlineInputRef.current?.focus())
+    const onDown = (event: MouseEvent): void => {
+      if (outlineBoxRef.current !== null && !outlineBoxRef.current.contains(event.target as Node)) {
+        setOutlineOpen(false)
+      }
+    }
+    document.addEventListener("mousedown", onDown)
+    return () => {
+      window.cancelAnimationFrame(raf)
+      document.removeEventListener("mousedown", onDown)
+    }
+  }, [outlineOpen])
+
+  const activeSymbol = useMemo(() => {
+    let best: FcgLspSymbol | undefined
+    let bestSpan = Number.POSITIVE_INFINITY
+    for (const sym of symbols) {
+      const end = sym.end_line >= sym.line ? sym.end_line : sym.line
+      if (sym.line <= localCursorLine && end >= localCursorLine) {
+        const span = end - sym.line
+        if (span <= bestSpan) {
+          best = sym
+          bestSpan = span
+        }
+      }
+    }
+    return best
+  }, [symbols, localCursorLine])
+
+  const filteredSymbols = useMemo(() => {
+    const q = outlineQuery.trim().toLowerCase()
+    if (q.length === 0) return symbols
+    return symbols.filter((sym) => sym.name.toLowerCase().includes(q) || sym.kind.toLowerCase().includes(q))
+  }, [symbols, outlineQuery])
+
+  const jumpToSymbol = (sym: FcgLspSymbol): void => {
+    setOutlineOpen(false)
+    setLocalCursorLine(sym.line)
+    editorRef.current?.scrollToLine(sym.line)
+    editorRef.current?.focus()
+  }
+
+  const formatBuffer = async (silent: boolean): Promise<void> => {
+    const current = editorRef.current
+    if (workspaceRoot === undefined || current === undefined || formatting || buffer.truncated === true) return
+    const host = getHost()
+    const format = host.fcgLspFormatting
+    if (format === undefined) {
+      if (!silent) toast("info", "Document formatting is unavailable in this host.")
+      return
+    }
+    setFormatting(true)
+    try {
+      const edits = await format({
+        root: workspaceRoot,
+        path: tab.path,
+        tabSize: 2,
+        insertSpaces: true,
+        text: current.text(),
+      })
+      if (Array.isArray(edits) && edits.length > 0) {
+        current.applyTextEdits(edits)
+      } else if (!silent) {
+        toast("info", `No formatting changes for ${basename(tab.path)}.`)
+      }
+    } catch (error) {
+      if (!silent) toast("error", `Could not format ${basename(tab.path)}: ${toHostError(error).message}`)
+    } finally {
+      setFormatting(false)
+    }
+  }
+
   const writeBuffer = async (baseHash: string): Promise<void> => {
     const current = editorRef.current
     if (current === undefined || saving || !writable || baseHash.length === 0) return
-    const text = current.text()
     setSaving(true)
     try {
+      if (formatOnSaveRef.current) {
+        await formatBuffer(true)
+      }
+      const text = current.text()
       const saved = parseOr(WorkspaceWriteSchema, await folderRpc(tab.threadId, undefined, "workspace.write", { path: tab.path, content: text, baseHash }))
       if (saved === undefined) throw new Error("Could not verify saved file.")
       baseHashRef.current = saved.hash
@@ -619,6 +805,8 @@ function IdeCodeBuffer({
 
   const saveRef = useRef(() => Promise.resolve())
   saveRef.current = () => writeBuffer(baseHashRef.current)
+  const formatRef = useRef<(silent: boolean) => Promise<void>>(() => Promise.resolve())
+  formatRef.current = (silent: boolean) => formatBuffer(silent)
   const findRefsRef = useRef(onFindReferences)
   findRefsRef.current = onFindReferences
   const renameRef = useRef(onRenameSymbol)
@@ -645,7 +833,11 @@ function IdeCodeBuffer({
           onBufferChangeRef.current?.(text)
         },
         onSave: () => void saveRef.current(),
-        onCursorChange,
+        onFormatDocument: () => void formatRef.current(false),
+        onCursorChange: (line, col) => {
+          setLocalCursorLine(line)
+          onCursorChange(line, col)
+        },
         onFindReferences: (line, col, symbol) => findRefsRef.current(line, col, symbol),
         onRenameSymbol: (line, col, symbol) => renameRef.current(line, col, symbol),
         onNavigateLocation: workspaceRoot === undefined ? undefined : (line, col, symbol) => {
@@ -766,9 +958,147 @@ function IdeCodeBuffer({
   return (
     <div className="ide-buffer">
       <div className="ide-buffer-bar">
-        <span className="ide-breadcrumb" title={tab.path}>
-          {tab.path.split("/").join(" › ")}
-        </span>
+        <div ref={outlineBoxRef} style={{ position: "relative", display: "inline-flex", alignItems: "center", gap: "4px", minWidth: 0 }}>
+          <span className="ide-breadcrumb" title={tab.path}>
+            {tab.path.split("/").join(" › ")}
+          </span>
+          {workspaceRoot !== undefined && (
+            <button
+              type="button"
+              title="Jump to symbol in file (Cmd+Shift+O)"
+              onClick={() => {
+                setOutlineOpen((prev) => !prev)
+                setOutlineQuery("")
+                setOutlineIndex(0)
+              }}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "3px",
+                padding: "1px 6px",
+                border: "1px solid transparent",
+                borderRadius: "var(--radius-sm)",
+                background: outlineOpen ? "var(--surface-2)" : "transparent",
+                color: activeSymbol ? "var(--text-2)" : "var(--text-3)",
+                fontSize: "var(--fs-xs)",
+                fontFamily: "var(--font-mono)",
+                cursor: "pointer",
+                maxWidth: "240px",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+              }}
+            >
+              <span style={{ color: "var(--text-4)" }}>›</span>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+                {activeSymbol ? sanitizeLspText(activeSymbol.name, 80) : "Outline"}
+              </span>
+              <ChevronDown size={11} style={{ flexShrink: 0, opacity: 0.7 }} />
+            </button>
+          )}
+          {outlineOpen && (
+            <div
+              role="dialog"
+              aria-label="In-file symbol outline"
+              style={{
+                position: "absolute",
+                top: "calc(100% + 4px)",
+                left: 0,
+                zIndex: 40,
+                width: "320px",
+                maxHeight: "300px",
+                display: "flex",
+                flexDirection: "column",
+                background: "var(--surface-2)",
+                border: "1px solid var(--border)",
+                borderRadius: "var(--radius-sm)",
+                boxShadow: "var(--shadow-2)",
+                overflow: "hidden",
+              }}
+            >
+              <div style={{ padding: "6px 8px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", gap: "6px" }}>
+                <input
+                  ref={outlineInputRef}
+                  type="text"
+                  value={outlineQuery}
+                  onChange={(e) => {
+                    setOutlineQuery(e.target.value)
+                    setOutlineIndex(0)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault()
+                      setOutlineOpen(false)
+                      editorRef.current?.focus()
+                    } else if (e.key === "ArrowDown") {
+                      e.preventDefault()
+                      setOutlineIndex((i) => Math.min(i + 1, Math.max(0, filteredSymbols.length - 1)))
+                    } else if (e.key === "ArrowUp") {
+                      e.preventDefault()
+                      setOutlineIndex((i) => Math.max(0, i - 1))
+                    } else if (e.key === "Enter") {
+                      e.preventDefault()
+                      const target = filteredSymbols[outlineIndex]
+                      if (target !== undefined) jumpToSymbol(target)
+                    }
+                  }}
+                  placeholder="Filter symbols in file…"
+                  aria-label="Filter symbols in file"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    background: "var(--surface)",
+                    color: "var(--text)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "var(--radius-sm)",
+                    padding: "3px 7px",
+                    fontSize: "var(--fs-xs)",
+                    fontFamily: "var(--font-mono)",
+                    outline: "none",
+                  }}
+                />
+                {symbolsLoading && <Spinner size={11} />}
+              </div>
+              <div style={{ overflow: "auto", flex: 1, padding: "4px" }}>
+                {filteredSymbols.length === 0 ? (
+                  <div className="sidebar-note" style={{ padding: "8px" }}>
+                    {symbolsLoading ? "Loading symbols…" : "No symbols found in this file."}
+                  </div>
+                ) : (
+                  filteredSymbols.map((sym, idx) => (
+                    <button
+                      key={`${sym.name}:${String(sym.line)}:${idx}`}
+                      type="button"
+                      onClick={() => jumpToSymbol(sym)}
+                      onMouseEnter={() => setOutlineIndex(idx)}
+                      style={{
+                        width: "100%",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        padding: "4px 6px",
+                        border: "none",
+                        borderRadius: "var(--radius-sm)",
+                        background: idx === outlineIndex ? "var(--accent-soft)" : "transparent",
+                        color: "var(--text)",
+                        fontSize: "var(--fs-xs)",
+                        textAlign: "left",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <span className="ide-sym-kind">{sanitizeLspText(sym.kind, 20)}</span>
+                      <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: "var(--font-mono)" }}>
+                        {sanitizeLspText(sym.name, 120)}
+                      </span>
+                      <span style={{ color: "var(--text-3)", fontFamily: "var(--font-mono)", flexShrink: 0 }}>:{sym.line}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
         <div className="pane-toolbar-spacer" />
         <div className="ide-lsp-actions">
           {workspaceRoot !== undefined && (
@@ -782,6 +1112,11 @@ function IdeCodeBuffer({
               <IconButton label="Rename preview (F2)" size="sm" onClick={() => triggerAtCursor("rename")}>
                 <PencilLine size={13} />
               </IconButton>
+              {canSave && (
+                <IconButton label="Format document (Shift+Alt+F)" size="sm" disabled={formatting} onClick={() => void formatRef.current(false)}>
+                  <Wand2 size={13} />
+                </IconButton>
+              )}
             </>
           )}
           <IconButton label="Ask Agent about selection" size="sm" onClick={handleAskAgent}>

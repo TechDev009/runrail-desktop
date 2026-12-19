@@ -469,6 +469,7 @@ export interface Host {
   fcgLspDiagnostics?(input: { root: string; path: string; severity?: string; limit?: number; text?: string }): Promise<readonly FcgLspDiagnostic[]>
   fcgLspCompletion?(input: { root: string; path: string; line: number; col: number; limit?: number; text?: string }): Promise<readonly FcgLspCompletionItem[]>
   fcgLspSignatureHelp?(input: { root: string; path: string; line: number; col: number; text?: string }): Promise<FcgLspSignatureHelp | null>
+  fcgLspFormatting?(input: { root: string; path: string; tabSize?: number; insertSpaces?: boolean; text?: string }): Promise<readonly FcgLspTextEdit[]>
   fcgLspSymbols?(input: { root: string; path: string; limit?: number }): Promise<readonly FcgLspSymbol[]>
   fcgLspCalls?(input: { root: string; path: string; line: number; col: number; direction?: "incoming" | "outgoing"; limit?: number }): Promise<readonly FcgLspCallEdge[]>
   fcgLspRenamePreview?(input: { root: string; path: string; line: number; col: number; newName: string }): Promise<FcgLspRenamePreview>
@@ -1059,6 +1060,14 @@ export interface FcgLspSignatureHelp {
   readonly signatures: readonly FcgLspSignatureInfo[]
   readonly active_signature: number
   readonly active_parameter: number
+}
+
+export interface FcgLspTextEdit {
+  readonly line: number
+  readonly col: number
+  readonly end_line: number
+  readonly end_col: number
+  readonly new_text: string
 }
 
 export interface FcgLspSymbol {

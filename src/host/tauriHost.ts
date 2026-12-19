@@ -14,6 +14,7 @@ import type {
   FcgLspSignatureHelp,
   FcgLspStatus,
   FcgLspSymbol,
+  FcgLspTextEdit,
   FcgOutlineResult,
   FcgSliceResult,
   FcgStatsResult,
@@ -274,6 +275,14 @@ export function createTauriHost(): Host {
       call<readonly FcgLspCompletionItem[]>("fcg_lsp_completion", { root, path, line, col, ...(limit === undefined ? {} : { limit }), ...(text === undefined ? {} : { text }) }),
     fcgLspSignatureHelp: ({ root, path, line, col, text }) =>
       call<FcgLspSignatureHelp | null>("fcg_lsp_signature_help", { root, path, line, col, ...(text === undefined ? {} : { text }) }),
+    fcgLspFormatting: ({ root, path, tabSize, insertSpaces, text }) =>
+      call<readonly FcgLspTextEdit[]>("fcg_lsp_formatting", {
+        root,
+        path,
+        ...(tabSize === undefined ? {} : { tabSize }),
+        ...(insertSpaces === undefined ? {} : { insertSpaces }),
+        ...(text === undefined ? {} : { text }),
+      }),
     fcgLspSymbols: ({ root, path, limit }) =>
       call<readonly FcgLspSymbol[]>("fcg_lsp_symbols", { root, path, ...(limit === undefined ? {} : { limit }) }),
     fcgLspCalls: ({ root, path, line, col, direction, limit }) =>

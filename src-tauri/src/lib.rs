@@ -2229,6 +2229,41 @@ async fn fcg_lsp_signature_help(
 }
 
 #[tauri::command]
+async fn fcg_lsp_formatting(
+    state: State<'_, Arc<fcg::FcgLspPool>>,
+    root: String,
+    path: String,
+    tab_size: Option<u32>,
+    insert_spaces: Option<bool>,
+    text: Option<String>,
+) -> BridgeResult<Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let canonical = fcg::FcgLspPool::canonical_root(&root)?;
+        fcg::validate_relative_path(&canonical, &path)?;
+        if let Some(buf) = text.as_deref() {
+            if buf.len() > fcg::MAX_FRAME_BYTES {
+                return Err(BridgeError::new(
+                    "FCG_FRAME_TOO_LARGE",
+                    "buffer exceeds maximum size for formatting",
+                ));
+            }
+        }
+        let mut args = serde_json::json!({
+            "path": path,
+            "tabSize": tab_size.unwrap_or(2).clamp(1, 16),
+            "insertSpaces": insert_spaces.unwrap_or(true)
+        });
+        if let Some(buf) = text {
+            args["text"] = Value::String(buf);
+        }
+        pool.call_method(&root, "lsp/formatting", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_LSP_TASK_FAILED", "fcg lsp formatting task failed"))?
+}
+
+#[tauri::command]
 async fn fcg_lsp_symbols(
     state: State<'_, Arc<fcg::FcgLspPool>>,
     root: String,
@@ -2658,6 +2693,7 @@ pub fn run() {
             fcg_lsp_diagnostics,
             fcg_lsp_completion,
             fcg_lsp_signature_help,
+            fcg_lsp_formatting,
             fcg_lsp_symbols,
             fcg_lsp_calls,
             fcg_lsp_rename_preview,

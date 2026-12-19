@@ -1,13 +1,13 @@
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete"
 import { defaultKeymap, history, historyKeymap, indentWithTab, redo, undo } from "@codemirror/commands"
 import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, StreamLanguage, syntaxHighlighting } from "@codemirror/language"
-import { highlightSelectionMatches, searchKeymap } from "@codemirror/search"
+import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search"
 import { Compartment, EditorState, RangeSet, StateEffect, StateField, type Extension, type Range } from "@codemirror/state"
 import { Decoration, type DecorationSet, drawSelection, EditorView, gutter, GutterMarker, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, hoverTooltip, keymap, lineNumbers, showTooltip, type Tooltip, ViewPlugin, type ViewUpdate } from "@codemirror/view"
 import { tags as t } from "@lezer/highlight"
 import { symbolAtPosition } from "../../app/fcg"
 import { getHost } from "../../host"
-import type { FcgLspDiagnostic, FcgLspSignatureHelp } from "../../host/types"
+import type { FcgLspDiagnostic, FcgLspSignatureHelp, FcgLspTextEdit } from "../../host/types"
 
 /**
  * The Files pane's and IDE's editor (CodeMirror 6). Loaded only when a file is edited, with
@@ -33,6 +33,8 @@ export interface CodeEditor {
   setDiagnostics(items: readonly FcgLspDiagnostic[]): void
   /** Updates git diff change bars in the editor gutter. */
   setGitChanges(changes: ReadonlyMap<number, GitLineChangeKind>): void
+  /** Applies LSP formatting/refactor text edits in a single undoable transaction. */
+  applyTextEdits(edits: readonly FcgLspTextEdit[]): boolean
   /** Returns current 1-based cursor/selection range and identifier under cursor. */
   getSelectionInfo(): CursorSelectionInfo
   focus(): void
@@ -57,6 +59,8 @@ export interface CodeEditorOptions {
   readonly onRenameSymbol?: (line: number, col: number, symbol: string) => void
   /** Invoked whenever the primary cursor moves (1-based line & col). */
   readonly onCursorChange?: (line: number, col: number) => void
+  /** Invoked on Shift+Alt+F to format the current document via LSP. */
+  readonly onFormatDocument?: () => void
 }
 
 /** Strips hidden bidi controls and C0 controls (except newline/tab) from untrusted LSP payloads. */
@@ -595,9 +599,23 @@ const theme = EditorView.theme({
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": { backgroundColor: "var(--selection)" },
   ".cm-selectionMatch": { backgroundColor: "var(--accent-soft)" },
   ".cm-searchMatch": { backgroundColor: "var(--amber-soft)", outline: "1px solid var(--amber)" },
+  ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "var(--accent-soft)", outline: "1px solid var(--accent)" },
   ".cm-panels": { backgroundColor: "var(--surface-2)", color: "var(--text)", borderColor: "var(--border)" },
-  ".cm-panel input, .cm-panel button": { fontSize: "var(--fs-sm)" },
-  ".cm-foldPlaceholder": { backgroundColor: "var(--surface-2)", border: "none", color: "var(--text-3)" },
+  ".cm-panels.cm-panels-top": { borderBottom: "1px solid var(--border)" },
+  ".cm-panel.cm-search": { padding: "var(--sp-6) var(--sp-10)", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-6)", fontSize: "var(--fs-xs)", fontFamily: "var(--font-sans)" },
+  ".cm-panel.cm-search input, .cm-panel.cm-search button, .cm-panel.cm-search label": { fontSize: "var(--fs-xs)", margin: "0" },
+  ".cm-panel.cm-search input[main-field], .cm-panel.cm-search input[name='replace']": { backgroundColor: "var(--surface)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", padding: "3px 7px", fontFamily: "var(--font-mono)", outline: "none" },
+  ".cm-panel.cm-search input:focus": { borderColor: "var(--accent)" },
+  ".cm-panel.cm-search button": { backgroundColor: "var(--surface)", color: "var(--text-2)", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", padding: "2px 8px", cursor: "pointer", backgroundImage: "none" },
+  ".cm-panel.cm-search button:hover": { color: "var(--text)", borderColor: "var(--text-4)" },
+  ".cm-panel.cm-search button[name='close']": { backgroundColor: "transparent", border: "none", color: "var(--text-3)", fontSize: "15px", lineHeight: "1", padding: "0 4px" },
+  ".cm-panel.cm-search label": { display: "inline-flex", alignItems: "center", gap: "4px", color: "var(--text-3)", cursor: "pointer" },
+  ".cm-foldGutter": { width: "14px", minWidth: "14px" },
+  ".cm-foldGutter .cm-gutterElement": { padding: "0 2px", display: "flex", alignItems: "center", justifyContent: "center" },
+  ".cm-fold-marker": { display: "inline-flex", alignItems: "center", justifyContent: "center", width: "12px", height: "100%", fontSize: "10px", lineHeight: "1", color: "var(--text-4)", cursor: "pointer", userSelect: "none", transition: "color 120ms ease, opacity 120ms ease" },
+  ".cm-fold-marker:hover": { color: "var(--text)" },
+  ".cm-fold-marker.is-closed": { color: "var(--text-2)" },
+  ".cm-foldPlaceholder": { backgroundColor: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "3px", color: "var(--text-3)", padding: "0 4px", margin: "0 2px", fontSize: "var(--fs-xs)" },
   ".cm-tooltip": { backgroundColor: "var(--surface-2)", border: "1px solid var(--border)", color: "var(--text)", borderRadius: "var(--radius-sm)", boxShadow: "var(--shadow-2)" },
   ".cm-tooltip-autocomplete > ul": { fontFamily: "var(--font-mono)", fontSize: "var(--fs-xs)", maxHeight: "240px" },
   ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--accent-soft)", color: "var(--text)" },
@@ -922,7 +940,15 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
         highlightActiveLineGutter(),
         highlightSpecialChars(),
         history(),
-        foldGutter(),
+        foldGutter({
+          markerDOM: (open) => {
+            const el = document.createElement("span")
+            el.className = `cm-fold-marker ${open ? "is-open" : "is-closed"}`
+            el.textContent = open ? "▾" : "▸"
+            el.title = open ? "Fold block" : "Unfold block"
+            return el
+          },
+        }),
         drawSelection(),
         indentOnInput(),
         bracketMatching(),
@@ -934,6 +960,7 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
             : { override: [fcgLspCompletionSource(options.workspaceRoot, options.path)] }),
         }),
         highlightActiveLine(),
+        search({ top: true }),
         highlightSelectionMatches(),
         syntaxHighlighting(highlight),
         gitChangesField,
@@ -950,6 +977,15 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
             ]),
         keymap.of([
           { key: "Mod-s", preventDefault: true, run: () => (options.onSave(), true) },
+          {
+            key: "Shift-Alt-f",
+            preventDefault: true,
+            run: () => {
+              if (options.onFormatDocument === undefined) return false
+              options.onFormatDocument()
+              return true
+            },
+          },
           {
             key: "F12",
             preventDefault: true,
@@ -1059,6 +1095,35 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
     },
     setGitChanges: (changes) => {
       if (!destroyed) view.dispatch({ effects: setGitChangesEffect.of(changes) })
+    },
+    applyTextEdits: (edits) => {
+      if (destroyed || edits.length === 0) return false
+      const doc = view.state.doc
+      const changes: { from: number; to: number; insert: string }[] = []
+      for (const edit of edits) {
+        if (!Number.isFinite(edit.line) || edit.line < 1) continue
+        let from: number
+        if (edit.line > doc.lines) {
+          from = doc.length
+        } else {
+          const startLine = doc.line(Math.trunc(edit.line))
+          const startCol = Number.isFinite(edit.col) && edit.col >= 1 ? Math.min(Math.trunc(edit.col) - 1, startLine.length) : 0
+          from = Math.min(startLine.from + startCol, doc.length)
+        }
+        let to: number
+        if (Number.isFinite(edit.end_line) && edit.end_line > doc.lines) {
+          to = doc.length
+        } else {
+          const endLineNo = Number.isFinite(edit.end_line) && edit.end_line >= 1 ? Math.min(Math.trunc(edit.end_line), doc.lines) : Math.min(Math.trunc(edit.line), doc.lines)
+          const endLine = doc.line(endLineNo)
+          const endCol = Number.isFinite(edit.end_col) && edit.end_col >= 1 ? Math.min(Math.trunc(edit.end_col) - 1, endLine.length) : 0
+          to = Math.max(from, Math.min(endLine.from + endCol, doc.length))
+        }
+        changes.push({ from, to, insert: edit.new_text })
+      }
+      if (changes.length === 0) return false
+      view.dispatch({ changes })
+      return true
     },
     getSelectionInfo: () => readSelectionInfo(view),
     focus: () => {

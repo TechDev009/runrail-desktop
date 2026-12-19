@@ -1,7 +1,8 @@
-import { AlertCircle, AlertTriangle, ArrowDownLeft, ArrowUpRight, Info, Link2, PhoneCall, SquareTerminal, X } from "lucide-react"
+import { AlertCircle, AlertTriangle, ArrowDownLeft, ArrowUpRight, Info, Link2, PhoneCall, Search, SquareTerminal, X } from "lucide-react"
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import { openIdeFile, setIdeBottomTab, setIdeTerminalHeight, setIdeTerminalOpen, type IdeBottomTab } from "../../app/ide"
-import type { FcgLspCallEdge, FcgLspDiagnostic, FcgLspLocation } from "../../host/types"
+import { getHost, toHostError } from "../../host"
+import type { FcgFindHit, FcgLspCallEdge, FcgLspDiagnostic, FcgLspLocation } from "../../host/types"
 import { basename } from "../../lib/format"
 import { cx, IconButton, Spinner } from "../common"
 import { sanitizeLspText } from "../inspector/codeEditor"
@@ -24,6 +25,8 @@ export interface IdeCallsState {
 
 interface IdeBottomPanelProps {
   readonly threadId: string
+  readonly workspaceRoot?: string
+  readonly searchFocusNonce?: number
   readonly branchLabel: string
   readonly height: number
   readonly activeTab: IdeBottomTab
@@ -35,11 +38,13 @@ interface IdeBottomPanelProps {
 }
 
 /**
- * Vertically resizable IDE bottom panel: Terminal · Problems · References · Call Hierarchy.
+ * Vertically resizable IDE bottom panel: Terminal · Problems · References · Call Hierarchy · Search.
  * All LSP strings are sanitized (bidi/control stripped) and rendered as plain text.
  */
 export function IdeBottomPanel({
   threadId,
+  workspaceRoot,
+  searchFocusNonce,
   branchLabel,
   height,
   activeTab,
@@ -50,7 +55,69 @@ export function IdeBottomPanel({
   onCallsDirection,
 }: IdeBottomPanelProps) {
   const [severityFilter, setSeverityFilter] = useState<"all" | "error" | "warning">("all")
+  const [searchQuery, setSearchQuery] = useState("")
+  const [searchExact, setSearchExact] = useState(false)
+  const [searchLoading, setSearchLoading] = useState(false)
+  const [searchHits, setSearchHits] = useState<readonly FcgFindHit[]>([])
+  const [searchTotal, setSearchTotal] = useState(0)
+  const [searchError, setSearchError] = useState<string | undefined>(undefined)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const searchSeqRef = useRef(0)
   const resizeCleanupRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => {
+    if (activeTab !== "search") return
+    const id = window.requestAnimationFrame(() => {
+      searchInputRef.current?.focus()
+      searchInputRef.current?.select()
+    })
+    return () => window.cancelAnimationFrame(id)
+  }, [activeTab, searchFocusNonce])
+
+  useEffect(() => {
+    if (activeTab !== "search" || workspaceRoot === undefined) return
+    const trimmed = searchQuery.trim()
+    if (trimmed.length < 2) {
+      searchSeqRef.current++
+      setSearchLoading(false)
+      setSearchHits([])
+      setSearchTotal(0)
+      setSearchError(undefined)
+      return
+    }
+    const host = getHost()
+    const find = host.fcgFind
+    if (find === undefined) {
+      setSearchError("Project search unavailable in this host.")
+      return
+    }
+    const seq = ++searchSeqRef.current
+    setSearchLoading(true)
+    setSearchError(undefined)
+    const timer = window.setTimeout(() => {
+      void find({
+        root: workspaceRoot,
+        query: trimmed,
+        kind: "text",
+        exact: searchExact,
+        maxTokens: 2000,
+      })
+        .then((res) => {
+          if (searchSeqRef.current !== seq) return
+          setSearchHits(Array.isArray(res.hits) ? res.hits : [])
+          setSearchTotal(typeof res.total === "number" ? res.total : res.hits.length)
+          setSearchLoading(false)
+        })
+        .catch((err) => {
+          if (searchSeqRef.current !== seq) return
+          setSearchHits([])
+          setSearchTotal(0)
+          setSearchError(toHostError(err).message)
+          setSearchLoading(false)
+        })
+    }, 200)
+    return () => window.clearTimeout(timer)
+  }, [activeTab, workspaceRoot, searchQuery, searchExact])
 
   useEffect(() => () => {
     resizeCleanupRef.current?.()
@@ -131,6 +198,16 @@ export function IdeBottomPanel({
           >
             <PhoneCall size={12} /> Calls
             {calls !== null && !calls.loading && <span className="ide-bottom-count">{calls.items.length}</span>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "search"}
+            className={cx("ide-bottom-tab", activeTab === "search" && "is-active")}
+            onClick={() => setIdeBottomTab("search")}
+          >
+            <Search size={12} /> Search
+            {searchHits.length > 0 && <span className="ide-bottom-count">{searchTotal || searchHits.length}</span>}
           </button>
         </div>
 
@@ -229,6 +306,105 @@ export function IdeBottomPanel({
                 </button>
               ))
             )}
+          </div>
+        ) : activeTab === "search" ? (
+          <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                padding: "6px 10px",
+                borderBottom: "1px solid var(--border)",
+                flexShrink: 0,
+              }}
+            >
+              <Search size={13} style={{ color: "var(--text-3)", flexShrink: 0 }} />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search across project files (Cmd+Shift+F)…"
+                aria-label="Search across project files"
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  background: "var(--surface)",
+                  color: "var(--text)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "var(--radius-sm)",
+                  padding: "4px 8px",
+                  fontSize: "var(--fs-xs)",
+                  fontFamily: "var(--font-mono)",
+                  outline: "none",
+                }}
+              />
+              <button
+                type="button"
+                className={cx("segment", searchExact && "is-active")}
+                title="Toggle exact match"
+                onClick={() => setSearchExact((prev) => !prev)}
+                style={{
+                  padding: "3px 8px",
+                  fontSize: "var(--fs-xs)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "var(--radius-sm)",
+                  background: searchExact ? "var(--accent-soft)" : "var(--surface)",
+                  color: searchExact ? "var(--text)" : "var(--text-3)",
+                  cursor: "pointer",
+                }}
+              >
+                Exact
+              </button>
+              {searchLoading ? (
+                <Spinner size={12} />
+              ) : searchQuery.trim().length >= 2 ? (
+                <span style={{ fontSize: "var(--fs-xs)", color: "var(--text-3)", whiteSpace: "nowrap" }}>
+                  {searchTotal} {searchTotal === 1 ? "match" : "matches"}
+                </span>
+              ) : null}
+            </div>
+            <div className="ide-bottom-list" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+              {workspaceRoot === undefined ? (
+                <div className="sidebar-note">Open a local workspace to search across project files.</div>
+              ) : searchQuery.trim().length < 2 ? (
+                <div className="sidebar-note">Type at least 2 characters to search across the project via FCG.</div>
+              ) : searchError !== undefined ? (
+                <div className="sidebar-note">{searchError}</div>
+              ) : searchLoading && searchHits.length === 0 ? (
+                <div className="pane-loading">
+                  <Spinner size={12} /> Searching project…
+                </div>
+              ) : searchHits.length === 0 ? (
+                <div className="sidebar-note">No matches for “{searchQuery.trim()}”.</div>
+              ) : (
+                searchHits.map((hit, index) => {
+                  const hitPath = hit.path ?? hit.file_path ?? ""
+                  const hitLine = hit.line ?? hit.line_start ?? 1
+                  const snippet = sanitizeLspText(hit.snippet ?? hit.signature ?? hit.symbol ?? "", 240)
+                  return (
+                    <button
+                      key={`${hitPath}:${String(hitLine)}:${index}`}
+                      type="button"
+                      className="ide-bottom-row"
+                      disabled={hitPath.length === 0}
+                      onClick={() => {
+                        if (hitPath.length > 0) openIdeFile(threadId, hitPath, hitLine)
+                      }}
+                    >
+                      <span className="ide-bottom-meta" style={{ flexShrink: 0 }}>
+                        {basename(hitPath)}:{hitLine}
+                      </span>
+                      <span className="ide-bottom-msg" style={{ fontFamily: "var(--font-mono)", fontSize: "var(--fs-xs)" }}>
+                        {snippet || hitPath}
+                      </span>
+                      <span className="ide-bottom-loc">{hitPath}</span>
+                    </button>
+                  )
+                })
+              )}
+            </div>
           </div>
         ) : (
           <div className="ide-bottom-list">
