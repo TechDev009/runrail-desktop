@@ -358,33 +358,29 @@ export function IdeWorkspace() {
               }
             }}
           >
-            {openTabs.length === 0 ? (
-              <span className="ide-tabs-placeholder">Select a file from the sidebar to start editing</span>
-            ) : (
-              openTabs.map((tab) => (
-                <div
-                  key={tab.key}
-                  role="tab"
-                  aria-selected={tab.key === activeTabKey}
-                  className={cx("ide-tab", tab.key === activeTabKey && "is-active")}
-                  title={tab.path}
+            {openTabs.map((tab) => (
+              <div
+                key={tab.key}
+                role="tab"
+                aria-selected={tab.key === activeTabKey}
+                className={cx("ide-tab", tab.key === activeTabKey && "is-active")}
+                title={tab.path}
+              >
+                <button type="button" className="ide-tab-btn" onClick={() => setActiveIdeTab(tab.key)}>
+                  <FileText size={13} className="ide-tab-icon" />
+                  <span className={cx("ide-tab-label", tabGitClass(gitStatusMap.get(tab.path)))}>{basename(tab.path)}</span>
+                  {tab.dirty && <span className="ide-tab-dirty" aria-label="Unsaved changes" />}
+                </button>
+                <button
+                  type="button"
+                  className="ide-tab-close"
+                  aria-label={`Close ${basename(tab.path)}`}
+                  onClick={() => requestCloseTab(tab)}
                 >
-                  <button type="button" className="ide-tab-btn" onClick={() => setActiveIdeTab(tab.key)}>
-                    <FileText size={13} className="ide-tab-icon" />
-                    <span className={cx("ide-tab-label", tabGitClass(gitStatusMap.get(tab.path)))}>{basename(tab.path)}</span>
-                    {tab.dirty && <span className="ide-tab-dirty" aria-label="Unsaved changes" />}
-                  </button>
-                  <button
-                    type="button"
-                    className="ide-tab-close"
-                    aria-label={`Close ${basename(tab.path)}`}
-                    onClick={() => requestCloseTab(tab)}
-                  >
-                    <X size={12} />
-                  </button>
-                </div>
-              ))
-            )}
+                  <X size={12} />
+                </button>
+              </div>
+            ))}
           </div>
           {tabsCanScrollRight && (
             <button

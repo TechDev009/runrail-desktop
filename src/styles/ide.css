@@ -341,12 +341,6 @@
   color: var(--text);
 }
 
-.ide-tabs-placeholder {
-  color: var(--text-3);
-  font-size: var(--fs-sm);
-  padding-left: var(--sp-6);
-}
-
 .ide-tab {
   display: inline-flex;
   align-items: center;
@@ -445,6 +439,11 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+
+.ide-editor-main > .empty,
+.ide-buffer > .empty {
+  margin: auto;
 }
 
 .ide-buffer {
