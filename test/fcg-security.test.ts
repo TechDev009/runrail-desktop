@@ -10,14 +10,10 @@ describe("fcg security and performance gates", () => {
     const rustSource = readFileSync(join(REPO_ROOT, "src-tauri/src/fcg.rs"), "utf8")
     expect(rustSource).toContain("cmd.env_clear()")
     expect(rustSource).toContain("SAFE_ENV_ALLOWLIST")
+    expect(rustSource).toContain("LSP_SAFE_ENV_ALLOWLIST")
+    expect(rustSource).toContain("build_fcg_lsp_command")
     expect(rustSource).toContain("MAX_FRAME_BYTES: usize = 4 * 1024 * 1024")
     expect(rustSource).toContain("FCG_FRAME_TOO_LARGE")
-
-    const lspRustSource = readFileSync(join(REPO_ROOT, "src-tauri/src/fcg_lsp.rs"), "utf8")
-    expect(lspRustSource).toContain("cmd.env_clear()")
-    expect(lspRustSource).toContain("SAFE_ENV_ALLOWLIST")
-    expect(lspRustSource).toContain("MAX_FRAME_BYTES")
-    expect(lspRustSource).toContain("FCG_FRAME_TOO_LARGE")
 
     // Verify fcg and fcg_lsp commands are granted only to the main webview, never custom-screen or quick.
     const mainCap = JSON.parse(readFileSync(join(REPO_ROOT, "src-tauri/capabilities/default.json"), "utf8"))
