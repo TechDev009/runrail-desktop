@@ -211,7 +211,47 @@ export function IdeBottomPanel({
           {activeTab === "terminal" && (
             <>
               <SquareTerminal size={13} />
-              <span>Terminal</span>
+              <div className="ide-term-sessions" role="tablist" aria-label="Terminal sessions">
+                {terminals.map((term, idx) => {
+                  const active = term.id === activeTerminalId
+                  const canClose = idx > 0 && term.sticky !== true
+                  return (
+                    <div key={term.id} className={cx("ide-term-pill", active && "is-active")}>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        className="ide-term-pill-btn"
+                        onClick={() => setActiveIdeTerminal(threadId, term.id)}
+                      >
+                        {term.label}
+                      </button>
+                      {canClose && (
+                        <button
+                          type="button"
+                          className="ide-term-pill-close"
+                          aria-label={`Close ${term.label}`}
+                          onClick={() => {
+                            if (closeIdeTerminal(threadId, term.id)) closeTerminal(threadId, term.id)
+                          }}
+                        >
+                          <X size={11} />
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
+                <button
+                  type="button"
+                  className="ide-term-add"
+                  title={terminals.length >= PANEL_LIMITS.terminal ? `Maximum ${String(PANEL_LIMITS.terminal)} terminals` : "New terminal"}
+                  aria-label="New terminal"
+                  disabled={terminals.length >= PANEL_LIMITS.terminal}
+                  onClick={() => addIdeTerminal(threadId)}
+                >
+                  <Plus size={13} />
+                </button>
+              </div>
             </>
           )}
           {activeTab === "problems" && (
@@ -256,49 +296,6 @@ export function IdeBottomPanel({
         </div>
 
         <div className="ide-bottom-actions">
-          {activeTab === "terminal" && (
-            <div className="ide-term-sessions" role="tablist" aria-label="Terminal sessions">
-              {terminals.map((term, idx) => {
-                const active = term.id === activeTerminalId
-                const canClose = idx > 0 && term.sticky !== true
-                return (
-                  <div key={term.id} className={cx("ide-term-pill", active && "is-active")}>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      className="ide-term-pill-btn"
-                      onClick={() => setActiveIdeTerminal(threadId, term.id)}
-                    >
-                      {term.label}
-                    </button>
-                    {canClose && (
-                      <button
-                        type="button"
-                        className="ide-term-pill-close"
-                        aria-label={`Close ${term.label}`}
-                        onClick={() => {
-                          if (closeIdeTerminal(threadId, term.id)) closeTerminal(threadId, term.id)
-                        }}
-                      >
-                        <X size={11} />
-                      </button>
-                    )}
-                  </div>
-                )
-              })}
-              <button
-                type="button"
-                className="ide-term-add"
-                title={terminals.length >= PANEL_LIMITS.terminal ? `Maximum ${String(PANEL_LIMITS.terminal)} terminals` : "New terminal"}
-                aria-label="New terminal"
-                disabled={terminals.length >= PANEL_LIMITS.terminal}
-                onClick={() => addIdeTerminal(threadId)}
-              >
-                <Plus size={13} />
-              </button>
-            </div>
-          )}
           {activeTab === "problems" && diagnostics.length > 0 && (
             <div className="segmented segmented-sm">
               <button type="button" className={cx("segment", severityFilter === "all" && "is-active")} onClick={() => setSeverityFilter("all")}>
