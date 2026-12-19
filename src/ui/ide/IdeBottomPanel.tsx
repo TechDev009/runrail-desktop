@@ -1,12 +1,25 @@
-import { AlertCircle, AlertTriangle, ArrowDownLeft, ArrowUpRight, Info, Link2, PhoneCall, Search, SquareTerminal, X } from "lucide-react"
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
-import { openIdeFile, setIdeBottomTab, setIdeTerminalHeight, setIdeTerminalOpen, type IdeBottomTab } from "../../app/ide"
+import { AlertCircle, AlertTriangle, ArrowDownLeft, ArrowUpRight, Info, Link2, PhoneCall, Plus, Search, SquareTerminal, X } from "lucide-react"
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
+import {
+  addIdeTerminal,
+  closeIdeTerminal,
+  defaultIdeTerminal,
+  openIdeFile,
+  setActiveIdeTerminal,
+  setIdeBottomTab,
+  setIdeTerminalHeight,
+  setIdeTerminalOpen,
+  useIde,
+  type IdeBottomTab,
+} from "../../app/ide"
+import { PANEL_LIMITS } from "../../app/persist"
 import { getHost, toHostError } from "../../host"
 import type { FcgFindHit, FcgLspCallEdge, FcgLspDiagnostic, FcgLspLocation } from "../../host/types"
 import { basename } from "../../lib/format"
 import { cx, IconButton, Spinner } from "../common"
 import { sanitizeLspText } from "../inspector/codeEditor"
 import { TerminalView } from "../inspector/TerminalPane"
+import { closeTerminal } from "../inspector/terminalRegistry"
 
 export interface IdeReferencesState {
   readonly symbol: string
@@ -64,6 +77,17 @@ export function IdeBottomPanel({
   const searchInputRef = useRef<HTMLInputElement>(null)
   const searchSeqRef = useRef(0)
   const resizeCleanupRef = useRef<(() => void) | null>(null)
+
+  const rawTerminals = useIde((state) => state.terminalsByThread[threadId])
+  const rawActiveTerminalId = useIde((state) => state.activeTerminalByThread[threadId])
+  const terminals = useMemo(
+    () => (rawTerminals !== undefined && rawTerminals.length > 0 ? rawTerminals : [defaultIdeTerminal(threadId)]),
+    [rawTerminals, threadId],
+  )
+  const activeTerminalId = useMemo(() => {
+    if (rawActiveTerminalId !== undefined && terminals.some((t) => t.id === rawActiveTerminalId)) return rawActiveTerminalId
+    return terminals[0]?.id ?? defaultIdeTerminal(threadId).id
+  }, [rawActiveTerminalId, terminals, threadId])
 
   useEffect(() => {
     if (activeTab !== "search") return
@@ -163,7 +187,8 @@ export function IdeBottomPanel({
             className={cx("ide-bottom-tab", activeTab === "terminal" && "is-active")}
             onClick={() => setIdeBottomTab("terminal")}
           >
-            <SquareTerminal size={12} /> Terminal · {branchLabel}
+            <SquareTerminal size={13} /> Terminal · {branchLabel}
+            {terminals.length > 1 && <span className="ide-bottom-count">{terminals.length}</span>}
           </button>
           <button
             type="button"
@@ -172,7 +197,7 @@ export function IdeBottomPanel({
             className={cx("ide-bottom-tab", activeTab === "problems" && "is-active")}
             onClick={() => setIdeBottomTab("problems")}
           >
-            <AlertCircle size={12} /> Problems
+            <AlertCircle size={13} /> Problems
             {diagnostics.length > 0 && (
               <span className={cx("ide-bottom-count", errorCount > 0 && "is-error")}>{diagnostics.length}</span>
             )}
@@ -184,7 +209,7 @@ export function IdeBottomPanel({
             className={cx("ide-bottom-tab", activeTab === "references" && "is-active")}
             onClick={() => setIdeBottomTab("references")}
           >
-            <Link2 size={12} /> References
+            <Link2 size={13} /> References
             {references !== null && !references.loading && (
               <span className="ide-bottom-count">{references.items.length}</span>
             )}
@@ -196,7 +221,7 @@ export function IdeBottomPanel({
             className={cx("ide-bottom-tab", activeTab === "calls" && "is-active")}
             onClick={() => setIdeBottomTab("calls")}
           >
-            <PhoneCall size={12} /> Calls
+            <PhoneCall size={13} /> Calls
             {calls !== null && !calls.loading && <span className="ide-bottom-count">{calls.items.length}</span>}
           </button>
           <button
@@ -206,12 +231,55 @@ export function IdeBottomPanel({
             className={cx("ide-bottom-tab", activeTab === "search" && "is-active")}
             onClick={() => setIdeBottomTab("search")}
           >
-            <Search size={12} /> Search
+            <Search size={13} /> Search
             {searchHits.length > 0 && <span className="ide-bottom-count">{searchTotal || searchHits.length}</span>}
           </button>
         </div>
 
         <div className="ide-bottom-actions">
+          {activeTab === "terminal" && (
+            <div className="ide-term-sessions" role="tablist" aria-label="Terminal sessions">
+              {terminals.map((term, idx) => {
+                const active = term.id === activeTerminalId
+                const canClose = idx > 0 && term.sticky !== true
+                return (
+                  <div key={term.id} className={cx("ide-term-pill", active && "is-active")}>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className="ide-term-pill-btn"
+                      onClick={() => setActiveIdeTerminal(threadId, term.id)}
+                    >
+                      {term.label}
+                    </button>
+                    {canClose && (
+                      <button
+                        type="button"
+                        className="ide-term-pill-close"
+                        aria-label={`Close ${term.label}`}
+                        onClick={() => {
+                          if (closeIdeTerminal(threadId, term.id)) closeTerminal(threadId, term.id)
+                        }}
+                      >
+                        <X size={11} />
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+              <button
+                type="button"
+                className="ide-term-add"
+                title={terminals.length >= PANEL_LIMITS.terminal ? `Maximum ${String(PANEL_LIMITS.terminal)} terminals` : "New terminal"}
+                aria-label="New terminal"
+                disabled={terminals.length >= PANEL_LIMITS.terminal}
+                onClick={() => addIdeTerminal(threadId)}
+              >
+                <Plus size={13} />
+              </button>
+            </div>
+          )}
           {activeTab === "problems" && diagnostics.length > 0 && (
             <div className="segmented segmented-sm">
               <button type="button" className={cx("segment", severityFilter === "all" && "is-active")} onClick={() => setSeverityFilter("all")}>
@@ -236,14 +304,14 @@ export function IdeBottomPanel({
             </div>
           )}
           <IconButton label="Close bottom panel" size="sm" onClick={() => setIdeTerminalOpen(false)}>
-            <X size={13} />
+            <X size={14} />
           </IconButton>
         </div>
       </div>
 
       <div className="ide-terminal-body">
         {activeTab === "terminal" ? (
-          <TerminalView threadId={threadId} terminalId={`ide-term-${threadId}`} />
+          <TerminalView key={activeTerminalId} threadId={threadId} terminalId={activeTerminalId} />
         ) : activeTab === "problems" ? (
           <div className="ide-bottom-list">
             {activeFilePath === undefined ? (

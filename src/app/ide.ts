@@ -1,4 +1,5 @@
 import { create } from "zustand"
+import { PANEL_LIMITS } from "./persist"
 import { get, set, setLayout, threadById, type AppState } from "./store"
 
 /**
@@ -47,6 +48,12 @@ export interface IdeTab {
   readonly jumpNonce: number
 }
 
+export interface IdeTerminalTab {
+  readonly id: string
+  readonly label: string
+  readonly sticky?: boolean
+}
+
 export interface IdeState {
   readonly sidebarTab: IdeSidebarTab
   readonly openTabs: readonly IdeTab[]
@@ -59,10 +66,28 @@ export interface IdeState {
   readonly bottomTab: IdeBottomTab
   readonly terminalHeight: number
   readonly quickOpen: boolean
+  readonly terminalsByThread: Readonly<Record<string, readonly IdeTerminalTab[]>>
+  readonly activeTerminalByThread: Readonly<Record<string, string>>
 }
 
 export function ideTabKey(threadId: string, path: string): string {
   return `${threadId}:${path}`
+}
+
+export function defaultIdeTerminal(threadId: string): IdeTerminalTab {
+  return { id: `ide-term-${threadId}`, label: "Terminal 1", sticky: true }
+}
+
+export function getIdeTerminals(state: IdeState, threadId: string): readonly IdeTerminalTab[] {
+  const list = state.terminalsByThread[threadId]
+  return list !== undefined && list.length > 0 ? list : [defaultIdeTerminal(threadId)]
+}
+
+export function getActiveIdeTerminalId(state: IdeState, threadId: string): string {
+  const list = getIdeTerminals(state, threadId)
+  const active = state.activeTerminalByThread[threadId]
+  if (active !== undefined && list.some((item) => item.id === active)) return active
+  return list[0]?.id ?? defaultIdeTerminal(threadId).id
 }
 
 export const useIde = create<IdeState>()(() => ({
@@ -74,7 +99,77 @@ export const useIde = create<IdeState>()(() => ({
   bottomTab: "terminal",
   terminalHeight: 210,
   quickOpen: false,
+  terminalsByThread: {},
+  activeTerminalByThread: {},
 }))
+
+export function addIdeTerminal(threadId: string): string | null {
+  let createdId: string | null = null
+  useIde.setState((state) => {
+    const current = getIdeTerminals(state, threadId)
+    if (current.length >= PANEL_LIMITS.terminal) return state
+    const usedNums = new Set(
+      current.map((t) => {
+        const m = /(\d+)$/.exec(t.label)
+        return m ? Number.parseInt(m[1] ?? "1", 10) : 1
+      }),
+    )
+    let nextNum = current.length + 1
+    while (usedNums.has(nextNum)) nextNum++
+    const id = `ide-term-${threadId}-${Date.now().toString(36)}-${nextNum}`
+    createdId = id
+    return {
+      terminalOpen: true,
+      bottomTab: "terminal",
+      terminalsByThread: {
+        ...state.terminalsByThread,
+        [threadId]: [...current, { id, label: `Terminal ${nextNum}` }],
+      },
+      activeTerminalByThread: {
+        ...state.activeTerminalByThread,
+        [threadId]: id,
+      },
+    }
+  })
+  return createdId
+}
+
+export function setActiveIdeTerminal(threadId: string, terminalId: string): void {
+  useIde.setState((state) => {
+    const current = getIdeTerminals(state, threadId)
+    if (!current.some((item) => item.id === terminalId)) return state
+    return {
+      activeTerminalByThread: {
+        ...state.activeTerminalByThread,
+        [threadId]: terminalId,
+      },
+    }
+  })
+}
+
+export function closeIdeTerminal(threadId: string, terminalId: string): boolean {
+  let closed = false
+  useIde.setState((state) => {
+    const current = getIdeTerminals(state, threadId)
+    const index = current.findIndex((item) => item.id === terminalId)
+    if (index <= 0 || current[index]?.sticky === true) return state
+    const next = [...current.slice(0, index), ...current.slice(index + 1)]
+    const active = state.activeTerminalByThread[threadId]
+    const nextActive = active === terminalId ? (next[Math.min(index, next.length - 1)]?.id ?? next[0]?.id ?? defaultIdeTerminal(threadId).id) : active
+    closed = true
+    return {
+      terminalsByThread: {
+        ...state.terminalsByThread,
+        [threadId]: next,
+      },
+      activeTerminalByThread: {
+        ...state.activeTerminalByThread,
+        ...(nextActive === undefined ? {} : { [threadId]: nextActive }),
+      },
+    }
+  })
+  return closed
+}
 
 export function setIdeSidebarTab(sidebarTab: IdeSidebarTab): void {
   useIde.setState({ sidebarTab })
@@ -199,15 +294,17 @@ export function setActiveIdeTab(key: string): void {
  * Appends an `@path:Lstart-Lend` code reference to the thread's composer draft (bounded)
  * and opens the right Harness dock so the user can ask the agent about the selection.
  */
-export function appendIdeDraftReference(threadId: string, rawPath: string, startLine: number, endLine?: number): boolean {
+export function appendIdeDraftReference(threadId: string, rawPath: string, startLine: number, endLine?: number, note?: string): boolean {
   const path = sanitizeIdePath(rawPath)
   if (path === null) return false
   const start = Number.isFinite(startLine) && startLine >= 1 ? Math.trunc(startLine) : 1
   const end = endLine !== undefined && Number.isFinite(endLine) && endLine > start ? Math.trunc(endLine) : undefined
   const ref = end === undefined ? `@${path}:L${String(start)}` : `@${path}:L${String(start)}-L${String(end)}`
   const existing = get().drafts[threadId] ?? ""
-  const sep = existing.length === 0 || /\s$/.test(existing) ? "" : " "
-  const combined = `${existing}${sep}${ref} `
+  const sep = existing.length === 0 || /\s$/.test(existing) ? "" : "\n"
+  const cleanNote = note?.trim()
+  const chunk = cleanNote && cleanNote.length > 0 ? `${cleanNote} (${ref})` : `${ref} `
+  const combined = `${existing}${sep}${chunk}`
   if (combined.length > MAX_ASK_AGENT_DRAFT_CHARS) return false
   set((state) => ({ drafts: { ...state.drafts, [threadId]: combined } }))
   setIdeDockOpen(true)
@@ -263,5 +360,7 @@ export function resetIdeStateForTest(): void {
     bottomTab: "terminal",
     terminalHeight: 210,
     quickOpen: false,
+    terminalsByThread: {},
+    activeTerminalByThread: {},
   })
 }

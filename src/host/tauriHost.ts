@@ -6,6 +6,7 @@ import type {
   FcgFindResult,
   FcgImpactResult,
   FcgLspCallEdge,
+  FcgLspCodeAction,
   FcgLspCompletionItem,
   FcgLspDiagnostic,
   FcgLspHover,
@@ -281,6 +282,17 @@ export function createTauriHost(): Host {
         path,
         ...(tabSize === undefined ? {} : { tabSize }),
         ...(insertSpaces === undefined ? {} : { insertSpaces }),
+        ...(text === undefined ? {} : { text }),
+      }),
+    fcgLspCodeActions: ({ root, path, line, col, endLine, endCol, limit, text }) =>
+      call<readonly FcgLspCodeAction[]>("fcg_lsp_code_actions", {
+        root,
+        path,
+        line,
+        col,
+        ...(endLine === undefined ? {} : { endLine }),
+        ...(endCol === undefined ? {} : { endCol }),
+        ...(limit === undefined ? {} : { limit }),
         ...(text === undefined ? {} : { text }),
       }),
     fcgLspSymbols: ({ root, path, limit }) =>

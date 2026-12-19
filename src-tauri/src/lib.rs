@@ -2263,6 +2263,50 @@ async fn fcg_lsp_formatting(
     .map_err(|_| BridgeError::new("FCG_LSP_TASK_FAILED", "fcg lsp formatting task failed"))?
 }
 
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+async fn fcg_lsp_code_actions(
+    state: State<'_, Arc<fcg::FcgLspPool>>,
+    root: String,
+    path: String,
+    line: u32,
+    col: u32,
+    end_line: Option<u32>,
+    end_col: Option<u32>,
+    limit: Option<u32>,
+    text: Option<String>,
+) -> BridgeResult<Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let canonical = fcg::FcgLspPool::canonical_root(&root)?;
+        fcg::validate_relative_path(&canonical, &path)?;
+        if let Some(buf) = text.as_deref() {
+            if buf.len() > fcg::MAX_FRAME_BYTES {
+                return Err(BridgeError::new(
+                    "FCG_FRAME_TOO_LARGE",
+                    "buffer exceeds maximum size for code actions",
+                ));
+            }
+        }
+        let start_line = line.max(1);
+        let start_col = col.max(1);
+        let mut args = serde_json::json!({
+            "path": path,
+            "line": start_line,
+            "col": start_col,
+            "endLine": end_line.unwrap_or(start_line).max(start_line),
+            "endCol": end_col.unwrap_or(start_col).max(1),
+            "limit": limit.unwrap_or(20).clamp(1, 100)
+        });
+        if let Some(buf) = text {
+            args["text"] = Value::String(buf);
+        }
+        pool.call_method(&root, "lsp/code_actions", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_LSP_TASK_FAILED", "fcg lsp code actions task failed"))?
+}
+
 #[tauri::command]
 async fn fcg_lsp_symbols(
     state: State<'_, Arc<fcg::FcgLspPool>>,
@@ -2694,6 +2738,7 @@ pub fn run() {
             fcg_lsp_completion,
             fcg_lsp_signature_help,
             fcg_lsp_formatting,
+            fcg_lsp_code_actions,
             fcg_lsp_symbols,
             fcg_lsp_calls,
             fcg_lsp_rename_preview,

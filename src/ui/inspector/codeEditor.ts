@@ -19,6 +19,7 @@ export interface CursorSelectionInfo {
   readonly line: number
   readonly col: number
   readonly endLine: number
+  readonly endCol: number
   readonly symbol: string | null
 }
 
@@ -33,6 +34,8 @@ export interface CodeEditor {
   setDiagnostics(items: readonly FcgLspDiagnostic[]): void
   /** Updates git diff change bars in the editor gutter. */
   setGitChanges(changes: ReadonlyMap<number, GitLineChangeKind>): void
+  /** Updates parsed git diff hunks for interactive gutter peek and inline revert. */
+  setGitHunks(hunks: readonly GitDiffHunk[]): void
   /** Applies LSP formatting/refactor text edits in a single undoable transaction. */
   applyTextEdits(edits: readonly FcgLspTextEdit[]): boolean
   /** Returns current 1-based cursor/selection range and identifier under cursor. */
@@ -61,6 +64,10 @@ export interface CodeEditorOptions {
   readonly onCursorChange?: (line: number, col: number) => void
   /** Invoked on Shift+Alt+F to format the current document via LSP. */
   readonly onFormatDocument?: () => void
+  /** Invoked on Cmd+. / Ctrl+. to open Quick Fixes / Code Actions. */
+  readonly onQuickFix?: (info: CursorSelectionInfo) => void
+  /** Invoked after a git gutter hunk is reverted inline. */
+  readonly onGitHunkReverted?: () => void
 }
 
 /** Strips hidden bidi controls and C0 controls (except newline/tab) from untrusted LSP payloads. */
@@ -82,8 +89,25 @@ interface DiagnosticEntry {
 
 export type GitLineChangeKind = "added" | "modified" | "deleted"
 
+export interface GitDiffHunk {
+  readonly id: string
+  readonly kind: GitLineChangeKind
+  /** 1-based line in the current file where the gutter bar starts. */
+  readonly startLine: number
+  /** 1-based inclusive end line in the current file for hit-testing. */
+  readonly endLine: number
+  /** Exact 1-based line before which deleted lines belong (used when newCount === 0). */
+  readonly insertBeforeLine: number
+  /** Number of new/modified lines in the current file for this hunk (0 for pure deletion). */
+  readonly newCount: number
+  readonly oldLines: readonly string[]
+  readonly newLines: readonly string[]
+}
+
 const setDiagnosticsEffect = StateEffect.define<readonly FcgLspDiagnostic[]>()
 const setGitChangesEffect = StateEffect.define<ReadonlyMap<number, GitLineChangeKind>>()
+const setGitHunksEffect = StateEffect.define<readonly GitDiffHunk[]>()
+const setActiveHunkEffect = StateEffect.define<Tooltip | null>()
 
 class GitGutterMarker extends GutterMarker {
   constructor(readonly kind: GitLineChangeKind) {
@@ -95,6 +119,7 @@ class GitGutterMarker extends GutterMarker {
   override toDOM(): HTMLElement {
     const el = document.createElement("div")
     el.className = `cm-git-bar is-${this.kind}`
+    el.title = "Click to peek diff / revert hunk"
     return el
   }
 }
@@ -147,6 +172,66 @@ export function parsePatchChangedLines(patch: string | undefined): ReadonlyMap<n
   return map
 }
 
+/** Parses a unified diff patch into contiguous change hunks for inline gutter peek and revert. */
+export function parsePatchHunks(patch: string | undefined): readonly GitDiffHunk[] {
+  if (!patch) return []
+  const lines = patch.split(/\r?\n/)
+  const hunks: GitDiffHunk[] = []
+  let newLine = 0
+  let inHunk = false
+  let blockStart = 0
+  let oldBuf: string[] = []
+  let newBuf: string[] = []
+
+  const flushBlock = (): void => {
+    if (oldBuf.length === 0 && newBuf.length === 0) return
+    const kind: GitLineChangeKind = oldBuf.length === 0 ? "added" : newBuf.length === 0 ? "deleted" : "modified"
+    const startLine = Math.max(1, blockStart)
+    const endLine = newBuf.length > 0 ? startLine + newBuf.length - 1 : startLine
+    hunks.push({
+      id: `${String(startLine)}:${kind}:${String(hunks.length)}`,
+      kind,
+      startLine,
+      endLine,
+      insertBeforeLine: blockStart,
+      newCount: newBuf.length,
+      oldLines: oldBuf,
+      newLines: newBuf,
+    })
+    oldBuf = []
+    newBuf = []
+  }
+
+  for (const line of lines) {
+    const match = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line)
+    if (match !== null) {
+      flushBlock()
+      newLine = Number.parseInt(match[2] ?? "1", 10)
+      inHunk = true
+      continue
+    }
+    if (!inHunk) continue
+    if (line.startsWith("-")) {
+      if (oldBuf.length === 0 && newBuf.length === 0) blockStart = newLine
+      oldBuf.push(line.slice(1))
+    } else if (line.startsWith("+")) {
+      if (oldBuf.length === 0 && newBuf.length === 0) blockStart = newLine
+      newBuf.push(line.slice(1))
+      newLine++
+    } else if (line.startsWith(" ")) {
+      flushBlock()
+      newLine++
+    } else if (line.startsWith("\\")) {
+      continue
+    } else {
+      flushBlock()
+      inHunk = false
+    }
+  }
+  flushBlock()
+  return hunks
+}
+
 function buildGitGutterMarkers(doc: EditorState["doc"], changes: ReadonlyMap<number, GitLineChangeKind>): RangeSet<GutterMarker> {
   if (changes.size === 0 || doc.lines === 0) return RangeSet.empty
   const ranges: Range<GutterMarker>[] = []
@@ -171,6 +256,154 @@ const gitChangesField = StateField.define<RangeSet<GutterMarker>>({
   },
 })
 
+const gitHunksField = StateField.define<readonly GitDiffHunk[]>({
+  create: () => [],
+  update(value, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(setGitHunksEffect)) return effect.value
+    }
+    return value
+  },
+})
+
+const activeHunkTooltipField = StateField.define<Tooltip | null>({
+  create: () => null,
+  update(value, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(setActiveHunkEffect)) return effect.value
+    }
+    if (tr.docChanged) return null
+    return value
+  },
+  provide: (field) => showTooltip.from(field),
+})
+
+function revertGitHunk(view: EditorView, hunk: GitDiffHunk, onReverted?: () => void): void {
+  const doc = view.state.doc
+  if (hunk.newCount > 0) {
+    const startNo = Math.min(Math.max(1, hunk.startLine), doc.lines)
+    const endNo = Math.min(doc.lines, startNo + hunk.newCount - 1)
+    let from = doc.line(startNo).from
+    let to = doc.line(endNo).to
+    let insert: string
+    if (hunk.oldLines.length > 0) {
+      insert = hunk.oldLines.join("\n")
+    } else if (endNo < doc.lines) {
+      to = doc.line(endNo + 1).from
+      insert = ""
+    } else if (startNo > 1) {
+      from = doc.line(startNo - 1).to
+      insert = ""
+    } else {
+      from = 0
+      to = doc.length
+      insert = ""
+    }
+    view.dispatch({
+      changes: { from, to, insert },
+      effects: setActiveHunkEffect.of(null),
+    })
+  } else if (hunk.oldLines.length > 0) {
+    const restored = hunk.oldLines.join("\n")
+    let pos: number
+    let insert: string
+    if (hunk.insertBeforeLine <= 1) {
+      pos = 0
+      insert = doc.length > 0 ? `${restored}\n` : restored
+    } else if (hunk.insertBeforeLine > doc.lines) {
+      pos = doc.length
+      insert = doc.length > 0 ? `\n${restored}` : restored
+    } else {
+      pos = doc.line(hunk.insertBeforeLine).from
+      insert = `${restored}\n`
+    }
+    view.dispatch({
+      changes: { from: pos, to: pos, insert },
+      effects: setActiveHunkEffect.of(null),
+    })
+  }
+  onReverted?.()
+}
+
+function renderHunkPeekDom(view: EditorView, hunk: GitDiffHunk, onReverted?: () => void): HTMLElement {
+  const dom = document.createElement("div")
+  dom.className = "cm-hunk-peek"
+
+  const head = document.createElement("div")
+  head.className = "cm-hunk-peek-head"
+
+  const title = document.createElement("span")
+  title.className = "cm-hunk-peek-title"
+  const kindLabel = hunk.kind === "added" ? "Added" : hunk.kind === "deleted" ? "Deleted" : "Modified"
+  const rangeLabel = hunk.newCount > 1 ? `L${String(hunk.startLine)}-L${String(hunk.endLine)}` : `L${String(hunk.startLine)}`
+  title.textContent = `${kindLabel} · ${rangeLabel} (HEAD)`
+  head.append(title)
+
+  const actions = document.createElement("div")
+  actions.className = "cm-hunk-peek-actions"
+
+  const revertBtn = document.createElement("button")
+  revertBtn.type = "button"
+  revertBtn.className = "cm-hunk-peek-btn is-revert"
+  revertBtn.textContent = "Revert Hunk"
+  revertBtn.addEventListener("click", (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    revertGitHunk(view, hunk, onReverted)
+  })
+  actions.append(revertBtn)
+
+  const closeBtn = document.createElement("button")
+  closeBtn.type = "button"
+  closeBtn.className = "cm-hunk-peek-btn"
+  closeBtn.textContent = "×"
+  closeBtn.title = "Close (Esc)"
+  closeBtn.addEventListener("click", (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    view.dispatch({ effects: setActiveHunkEffect.of(null) })
+  })
+  actions.append(closeBtn)
+  head.append(actions)
+  dom.append(head)
+
+  const body = document.createElement("div")
+  body.className = "cm-hunk-peek-body"
+  if (hunk.oldLines.length === 0) {
+    const empty = document.createElement("div")
+    empty.className = "cm-hunk-peek-note"
+    empty.textContent = "Added in working tree (not in HEAD)"
+    body.append(empty)
+  } else {
+    for (const line of hunk.oldLines.slice(0, 24)) {
+      const row = document.createElement("div")
+      row.className = "cm-hunk-peek-line is-del"
+      row.textContent = `- ${line}`
+      body.append(row)
+    }
+    if (hunk.oldLines.length > 24) {
+      const more = document.createElement("div")
+      more.className = "cm-hunk-peek-note"
+      more.textContent = `… ${String(hunk.oldLines.length - 24)} more HEAD lines`
+      body.append(more)
+    }
+  }
+  for (const line of hunk.newLines.slice(0, 12)) {
+    const row = document.createElement("div")
+    row.className = "cm-hunk-peek-line is-add"
+    row.textContent = `+ ${line}`
+    body.append(row)
+  }
+  if (hunk.newLines.length > 12) {
+    const more = document.createElement("div")
+    more.className = "cm-hunk-peek-note"
+    more.textContent = `… ${String(hunk.newLines.length - 12)} more working lines`
+    body.append(more)
+  }
+  dom.append(body)
+  return dom
+}
+
 const GIT_MARKER_SPACER = new (class extends GutterMarker {
   override toDOM(): HTMLElement {
     const el = document.createElement("div")
@@ -179,12 +412,43 @@ const GIT_MARKER_SPACER = new (class extends GutterMarker {
   }
 })()
 
-const gitGutterExtension = gutter({
-  class: "cm-git-gutter",
-  markers: (view) => view.state.field(gitChangesField),
-  lineMarkerChange: (update) => update.state.field(gitChangesField) !== update.startState.field(gitChangesField),
-  initialSpacer: () => GIT_MARKER_SPACER,
-})
+function gitGutterExtension(onReverted?: () => void): Extension {
+  return gutter({
+    class: "cm-git-gutter",
+    markers: (view) => view.state.field(gitChangesField),
+    lineMarkerChange: (update) => update.state.field(gitChangesField) !== update.startState.field(gitChangesField),
+    initialSpacer: () => GIT_MARKER_SPACER,
+    domEventHandlers: {
+      mousedown(view, line, event) {
+        if ((event as MouseEvent).button !== 0) return false
+        const lineNo = view.state.doc.lineAt(line.from).number
+        const hunks = view.state.field(gitHunksField)
+        const matched = hunks.find((h) => (lineNo >= h.startLine && lineNo <= h.endLine) || (h.newCount === 0 && Math.abs(h.startLine - lineNo) <= 1))
+        if (matched === undefined) {
+          if (view.state.field(activeHunkTooltipField) !== null) {
+            view.dispatch({ effects: setActiveHunkEffect.of(null) })
+          }
+          return false
+        }
+        event.preventDefault()
+        const current = view.state.field(activeHunkTooltipField)
+        if (current !== null && current.pos === line.from) {
+          view.dispatch({ effects: setActiveHunkEffect.of(null) })
+          return true
+        }
+        view.dispatch({
+          effects: setActiveHunkEffect.of({
+            pos: line.from,
+            above: false,
+            strictSide: false,
+            create: () => ({ dom: renderHunkPeekDom(view, matched, onReverted) }),
+          }),
+        })
+        return true
+      },
+    },
+  })
+}
 
 /** Computes a fast 1-based line change map comparing an in-memory buffer against its base text. */
 export function diffBufferLines(baseText: string, currentText: string): ReadonlyMap<number, GitLineChangeKind> {
@@ -632,13 +896,27 @@ const theme = EditorView.theme({
   ".cm-diag-tooltip-row + .cm-diag-tooltip-row": { borderTop: "1px solid var(--border-subtle)", marginTop: "3px", paddingTop: "4px" },
   ".cm-diag-tooltip-row.is-error": { color: "var(--red)" },
   ".cm-diag-tooltip-row.is-warning": { color: "var(--amber)" },
-  ".cm-git-gutter": { width: "6px", minWidth: "6px", marginRight: "var(--sp-4)" },
-  ".cm-git-gutter .cm-gutterElement": { padding: "0", position: "relative", width: "6px", minWidth: "6px" },
-  ".cm-git-bar-spacer": { width: "6px", height: "1px" },
-  ".cm-git-bar": { position: "absolute", top: "0", bottom: "0", left: "1px", width: "4px", borderRadius: "0" },
+  ".cm-git-gutter": { width: "8px", minWidth: "8px", marginRight: "var(--sp-4)" },
+  ".cm-git-gutter .cm-gutterElement": { padding: "0", position: "relative", width: "8px", minWidth: "8px", cursor: "pointer" },
+  ".cm-git-bar-spacer": { width: "8px", height: "1px" },
+  ".cm-git-bar": { position: "absolute", top: "0", bottom: "0", left: "2px", width: "4px", borderRadius: "0", transition: "width 100ms ease, left 100ms ease" },
+  ".cm-git-gutter .cm-gutterElement:hover .cm-git-bar": { left: "1px", width: "6px" },
   ".cm-git-bar.is-added": { backgroundColor: "var(--green)" },
   ".cm-git-bar.is-modified": { backgroundColor: "var(--amber)" },
-  ".cm-git-bar.is-deleted": { backgroundColor: "var(--red)", top: "-2px", bottom: "auto", height: "4px", width: "6px", left: "0" },
+  ".cm-git-bar.is-deleted": { backgroundColor: "var(--red)", top: "-2px", bottom: "auto", height: "4px", width: "6px", left: "1px" },
+  ".cm-hunk-peek": { minWidth: "340px", maxWidth: "560px", backgroundColor: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", boxShadow: "var(--shadow-2)", overflow: "hidden", fontFamily: "var(--font-sans)" },
+  ".cm-hunk-peek-head": { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-8)", padding: "5px 8px", borderBottom: "1px solid var(--border-subtle)", backgroundColor: "var(--surface)" },
+  ".cm-hunk-peek-title": { fontSize: "11px", fontWeight: "600", color: "var(--text-2)" },
+  ".cm-hunk-peek-actions": { display: "inline-flex", alignItems: "center", gap: "4px" },
+  ".cm-hunk-peek-btn": { padding: "2px 7px", borderRadius: "var(--radius-xs)", border: "1px solid var(--border)", backgroundColor: "var(--surface-2)", color: "var(--text-2)", fontSize: "11px", cursor: "pointer" },
+  ".cm-hunk-peek-btn:hover": { backgroundColor: "var(--surface-hover)", color: "var(--text)" },
+  ".cm-hunk-peek-btn.is-revert": { borderColor: "var(--amber)", color: "var(--amber)", fontWeight: "500" },
+  ".cm-hunk-peek-btn.is-revert:hover": { backgroundColor: "var(--amber-soft)", color: "var(--text)" },
+  ".cm-hunk-peek-body": { maxHeight: "220px", overflow: "auto", padding: "4px 0", fontFamily: "var(--font-mono)", fontSize: "var(--fs-xs)", lineHeight: "1.45" },
+  ".cm-hunk-peek-line": { padding: "1px 8px", whiteSpace: "pre", overflowX: "auto" },
+  ".cm-hunk-peek-line.is-del": { backgroundColor: "var(--red-soft)", color: "var(--red)" },
+  ".cm-hunk-peek-line.is-add": { backgroundColor: "var(--green-soft)", color: "var(--green)" },
+  ".cm-hunk-peek-note": { padding: "3px 8px", color: "var(--text-3)", fontFamily: "var(--font-sans)", fontSize: "11px" },
 })
 
 const JSON_FILENAMES = new Set(["bun.lock", "flake.lock", "composer.lock", "package-lock.json", ".eslintrc", ".prettierrc", ".babelrc", ".swcrc", "tsconfig.json", "jsconfig.json"])
@@ -925,6 +1203,7 @@ function readSelectionInfo(view: EditorView): CursorSelectionInfo {
     line: startLine.number,
     col: col + 1,
     endLine: endLine.number,
+    endCol: sel.to - endLine.from + 1,
     symbol: symbolAtPosition(headLine.text, col),
   }
 }
@@ -964,7 +1243,9 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
         highlightSelectionMatches(),
         syntaxHighlighting(highlight),
         gitChangesField,
-        gitGutterExtension,
+        gitHunksField,
+        activeHunkTooltipField,
+        gitGutterExtension(options.onGitHunkReverted),
         diagnosticsField,
         diagnosticsHoverExtension(),
         theme,
@@ -977,6 +1258,23 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
             ]),
         keymap.of([
           { key: "Mod-s", preventDefault: true, run: () => (options.onSave(), true) },
+          {
+            key: "Mod-.",
+            preventDefault: true,
+            run: (view) => {
+              if (options.onQuickFix === undefined) return false
+              options.onQuickFix(readSelectionInfo(view))
+              return true
+            },
+          },
+          {
+            key: "Escape",
+            run: (view) => {
+              if (view.state.field(activeHunkTooltipField) === null) return false
+              view.dispatch({ effects: setActiveHunkEffect.of(null) })
+              return true
+            },
+          },
           {
             key: "Shift-Alt-f",
             preventDefault: true,
@@ -1095,6 +1393,9 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
     },
     setGitChanges: (changes) => {
       if (!destroyed) view.dispatch({ effects: setGitChangesEffect.of(changes) })
+    },
+    setGitHunks: (hunks) => {
+      if (!destroyed) view.dispatch({ effects: setGitHunksEffect.of(hunks) })
     },
     applyTextEdits: (edits) => {
       if (destroyed || edits.length === 0) return false

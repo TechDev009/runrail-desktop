@@ -470,6 +470,7 @@ export interface Host {
   fcgLspCompletion?(input: { root: string; path: string; line: number; col: number; limit?: number; text?: string }): Promise<readonly FcgLspCompletionItem[]>
   fcgLspSignatureHelp?(input: { root: string; path: string; line: number; col: number; text?: string }): Promise<FcgLspSignatureHelp | null>
   fcgLspFormatting?(input: { root: string; path: string; tabSize?: number; insertSpaces?: boolean; text?: string }): Promise<readonly FcgLspTextEdit[]>
+  fcgLspCodeActions?(input: { root: string; path: string; line: number; col: number; endLine?: number; endCol?: number; limit?: number; text?: string }): Promise<readonly FcgLspCodeAction[]>
   fcgLspSymbols?(input: { root: string; path: string; limit?: number }): Promise<readonly FcgLspSymbol[]>
   fcgLspCalls?(input: { root: string; path: string; line: number; col: number; direction?: "incoming" | "outgoing"; limit?: number }): Promise<readonly FcgLspCallEdge[]>
   fcgLspRenamePreview?(input: { root: string; path: string; line: number; col: number; newName: string }): Promise<FcgLspRenamePreview>
@@ -1068,6 +1069,13 @@ export interface FcgLspTextEdit {
   readonly end_line: number
   readonly end_col: number
   readonly new_text: string
+}
+
+export interface FcgLspCodeAction {
+  readonly title: string
+  readonly kind?: string
+  readonly is_preferred?: boolean
+  readonly edits: readonly FcgLspTextEdit[]
 }
 
 export interface FcgLspSymbol {

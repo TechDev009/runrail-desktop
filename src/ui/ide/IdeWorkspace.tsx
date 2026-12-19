@@ -1,4 +1,4 @@
-import { ChevronDown, Code2, Columns2, FileText, GitBranch, GitFork, Link2, MessageSquare, PencilLine, PhoneCall, Save, Search, Sparkles, SquareTerminal, TriangleAlert, Wand2, X } from "lucide-react"
+import { ChevronDown, ChevronLeft, ChevronRight, Code2, Columns2, FileText, GitBranch, GitFork, Lightbulb, Link2, MessageSquare, PencilLine, PhoneCall, Save, Search, Sparkles, SquareTerminal, TriangleAlert, Wand2, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { confirmAction, focusComposer, startNewThread } from "../../app/actions"
 import { fcgGoToDefinition } from "../../app/fcg"
@@ -22,12 +22,12 @@ import {
 } from "../../app/ide"
 import { toast, useApp } from "../../app/store"
 import { getHost, toHostError } from "../../host"
-import type { FcgLspDiagnostic, FcgLspStatus, FcgLspSymbol } from "../../host/types"
+import type { FcgLspCodeAction, FcgLspDiagnostic, FcgLspStatus, FcgLspSymbol } from "../../host/types"
 import { basename } from "../../lib/format"
 import { hasCapability, parseOr, WorkspaceReadSchema, WorkspaceWriteSchema, type GitEntry } from "../../protocol/schemas"
 import { Button, cx, EmptyState, IconButton, Resizer, Spinner } from "../common"
 import { useGit, useProject, useThread } from "../hooks"
-import { diffBufferLines, parsePatchChangedLines, sanitizeLspText, type CodeEditor, type GitLineChangeKind } from "../inspector/codeEditor"
+import { diffBufferLines, parsePatchChangedLines, parsePatchHunks, sanitizeLspText, type CodeEditor, type CursorSelectionInfo, type GitDiffHunk, type GitLineChangeKind } from "../inspector/codeEditor"
 import { FileFcgDrawer, type FcgDrawerTab } from "../inspector/FcgWidgets"
 import { ThreadView } from "../thread/ThreadView"
 import { IdeBottomPanel, type IdeCallsState, type IdeReferencesState } from "./IdeBottomPanel"
@@ -104,10 +104,24 @@ export function IdeWorkspace() {
   const [formatOnSave, setFormatOnSave] = useState<boolean>(readFormatOnSave)
   const [searchFocusNonce, setSearchFocusNonce] = useState(0)
   const [outlineOpenNonce, setOutlineOpenNonce] = useState(0)
+  const [tabsCanScrollLeft, setTabsCanScrollLeft] = useState(false)
+  const [tabsCanScrollRight, setTabsCanScrollRight] = useState(false)
 
+  const tabsScrollRef = useRef<HTMLDivElement>(null)
   const refsSeqRef = useRef(0)
   const callsSeqRef = useRef(0)
   const lastCallsQueryRef = useRef<{ readonly path: string; readonly line: number; readonly col: number; readonly symbol: string } | null>(null)
+
+  const updateTabsScroll = useCallback((): void => {
+    const el = tabsScrollRef.current
+    if (el === null) {
+      setTabsCanScrollLeft(false)
+      setTabsCanScrollRight(false)
+      return
+    }
+    setTabsCanScrollLeft(el.scrollLeft > 2)
+    setTabsCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 2)
+  }, [])
 
   const activeTab = openTabs.find((tab) => tab.key === activeTabKey)
   const splitTab = splitTabKey !== undefined && splitTabKey !== activeTabKey ? openTabs.find((tab) => tab.key === splitTabKey) : undefined
@@ -152,6 +166,23 @@ export function IdeWorkspace() {
       if (!liveKeys.has(key)) unsavedIdeDrafts.delete(key)
     }
   }, [openTabs])
+
+  useEffect(() => {
+    const el = tabsScrollRef.current
+    if (el === null) return
+    updateTabsScroll()
+    const observer = new ResizeObserver(updateTabsScroll)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [openTabs.length, updateTabsScroll])
+
+  useEffect(() => {
+    const el = tabsScrollRef.current
+    if (el === null || activeTabKey === undefined) return
+    const activeEl = el.querySelector<HTMLElement>(".ide-tab.is-active")
+    activeEl?.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" })
+    window.requestAnimationFrame(updateTabsScroll)
+  }, [activeTabKey, openTabs.length, updateTabsScroll])
 
   useEffect(() => {
     setRenameTarget(null)
@@ -296,33 +327,69 @@ export function IdeWorkspace() {
   return (
     <div className="ide-workspace">
       <div className="ide-topbar" data-tauri-drag-region>
-        <div className="ide-tabs" role="tablist" aria-label="Open files">
-          {openTabs.length === 0 ? (
-            <span className="ide-tabs-placeholder">Select a file from the sidebar to start editing</span>
-          ) : (
-            openTabs.map((tab) => (
-              <div
-                key={tab.key}
-                role="tab"
-                aria-selected={tab.key === activeTabKey}
-                className={cx("ide-tab", tab.key === activeTabKey && "is-active")}
-                title={tab.path}
-              >
-                <button type="button" className="ide-tab-btn" onClick={() => setActiveIdeTab(tab.key)}>
-                  <FileText size={13} className="ide-tab-icon" />
-                  <span className={cx("ide-tab-label", tabGitClass(gitStatusMap.get(tab.path)))}>{basename(tab.path)}</span>
-                  {tab.dirty && <span className="ide-tab-dirty" aria-label="Unsaved changes" />}
-                </button>
-                <button
-                  type="button"
-                  className="ide-tab-close"
-                  aria-label={`Close ${basename(tab.path)}`}
-                  onClick={() => requestCloseTab(tab)}
+        <div className="ide-tabs-wrap">
+          {tabsCanScrollLeft && (
+            <button
+              type="button"
+              className="ide-tabs-scroll-btn"
+              aria-label="Scroll tabs left"
+              onClick={() => tabsScrollRef.current?.scrollBy({ left: -220, behavior: "smooth" })}
+            >
+              <ChevronLeft size={14} />
+            </button>
+          )}
+          <div
+            ref={tabsScrollRef}
+            className="ide-tabs"
+            role="tablist"
+            aria-label="Open files"
+            onScroll={updateTabsScroll}
+            onWheel={(event) => {
+              const el = tabsScrollRef.current
+              if (el === null || el.scrollWidth <= el.clientWidth) return
+              if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+                el.scrollLeft += event.deltaY
+                event.preventDefault()
+              }
+            }}
+          >
+            {openTabs.length === 0 ? (
+              <span className="ide-tabs-placeholder">Select a file from the sidebar to start editing</span>
+            ) : (
+              openTabs.map((tab) => (
+                <div
+                  key={tab.key}
+                  role="tab"
+                  aria-selected={tab.key === activeTabKey}
+                  className={cx("ide-tab", tab.key === activeTabKey && "is-active")}
+                  title={tab.path}
                 >
-                  <X size={12} />
-                </button>
-              </div>
-            ))
+                  <button type="button" className="ide-tab-btn" onClick={() => setActiveIdeTab(tab.key)}>
+                    <FileText size={13} className="ide-tab-icon" />
+                    <span className={cx("ide-tab-label", tabGitClass(gitStatusMap.get(tab.path)))}>{basename(tab.path)}</span>
+                    {tab.dirty && <span className="ide-tab-dirty" aria-label="Unsaved changes" />}
+                  </button>
+                  <button
+                    type="button"
+                    className="ide-tab-close"
+                    aria-label={`Close ${basename(tab.path)}`}
+                    onClick={() => requestCloseTab(tab)}
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+          {tabsCanScrollRight && (
+            <button
+              type="button"
+              className="ide-tabs-scroll-btn"
+              aria-label="Scroll tabs right"
+              onClick={() => tabsScrollRef.current?.scrollBy({ left: 220, behavior: "smooth" })}
+            >
+              <ChevronRight size={14} />
+            </button>
           )}
         </div>
 
@@ -506,20 +573,29 @@ export function IdeWorkspace() {
 
       <footer className="ide-statusbar" aria-label="Editor status">
         <div className="ide-status-group">
-          <span className="ide-status-item">
-            <GitBranch size={12} /> {branchLabel}
+          <span className="ide-status-pill ide-status-branch">
+            <GitBranch size={13} /> {branchLabel}
           </span>
-          <span className="ide-status-item">
+          <span className={cx("ide-status-pill", "ide-status-lsp", lspStatus?.available && "is-ready")}>
+            <span className="ide-status-dot" />
             {lspStatus?.available ? `FCG LSP · ${String(lspStatus.active_servers ?? 0)} active` : "FCG Graph"}
           </span>
           {activeTab !== undefined && (
             <button
               type="button"
-              className={cx("ide-status-item", "ide-status-btn", errorCount > 0 && "is-error")}
+              className="ide-status-item ide-status-btn"
               title="Open Problems panel"
               onClick={() => openIdeBottomTab("problems")}
             >
-              {errorCount} errors · {warnCount} warnings
+              {errorCount === 0 && warnCount === 0 ? (
+                <span className="ide-status-clean">0 issues</span>
+              ) : (
+                <>
+                  <span className={errorCount > 0 ? "ide-status-err" : undefined}>{errorCount} errors</span>
+                  <span>·</span>
+                  <span className={warnCount > 0 ? "ide-status-warn" : undefined}>{warnCount} warnings</span>
+                </>
+              )}
             </button>
           )}
         </div>
@@ -527,18 +603,17 @@ export function IdeWorkspace() {
           {workspaceRoot !== undefined && (
             <button
               type="button"
-              className="ide-status-item ide-status-btn"
+              className={cx("ide-status-item", "ide-status-btn", "ide-status-fmt", formatOnSave && "is-on")}
               title="Toggle Format on Save (Shift+Alt+F to format manually)"
               onClick={toggleFormatOnSave}
-              style={formatOnSave ? { color: "var(--accent)" } : undefined}
             >
               Fmt on Save: {formatOnSave ? "On" : "Off"}
             </button>
           )}
           {activeTab !== undefined && (
             <>
-              <span className="ide-status-item">{activeTab.path}</span>
-              <span className="ide-status-item">
+              <span className="ide-status-item ide-status-path">{activeTab.path}</span>
+              <span className="ide-status-item ide-status-pos">
                 Ln {cursor.line}, Col {cursor.col}
               </span>
             </>
@@ -583,6 +658,7 @@ function IdeCodeBuffer({
   const [formatting, setFormatting] = useState(false)
   const [conflict, setConflict] = useState(false)
   const [gitChanges, setGitChanges] = useState<ReadonlyMap<number, GitLineChangeKind>>(() => new Map())
+  const [gitHunks, setGitHunks] = useState<readonly GitDiffHunk[]>([])
   const [gitNonce, setGitNonce] = useState(0)
   const [localCursorLine, setLocalCursorLine] = useState(tab.line ?? 1)
   const [symbols, setSymbols] = useState<readonly FcgLspSymbol[]>([])
@@ -590,8 +666,15 @@ function IdeCodeBuffer({
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [outlineQuery, setOutlineQuery] = useState("")
   const [outlineIndex, setOutlineIndex] = useState(0)
+  const [quickFixOpen, setQuickFixOpen] = useState(false)
+  const [quickFixLoading, setQuickFixLoading] = useState(false)
+  const [quickFixActions, setQuickFixActions] = useState<readonly FcgLspCodeAction[]>([])
+  const [quickFixError, setQuickFixError] = useState<string | undefined>(undefined)
+  const [quickFixRange, setQuickFixRange] = useState<{ readonly startLine: number; readonly endLine: number }>({ startLine: 1, endLine: 1 })
   const outlineBoxRef = useRef<HTMLDivElement>(null)
   const outlineInputRef = useRef<HTMLInputElement>(null)
+  const quickFixBoxRef = useRef<HTMLDivElement>(null)
+  const quickFixSeqRef = useRef(0)
   const formatOnSaveRef = useRef(formatOnSave)
   formatOnSaveRef.current = formatOnSave
   const writable = useApp((state) => hasCapability(state.runtime[tab.threadId]?.contract, "workspace.write"))
@@ -604,6 +687,8 @@ function IdeCodeBuffer({
   const savedGitChangesRef = useRef<ReadonlyMap<number, GitLineChangeKind>>(gitChanges)
   const gitChangesRef = useRef(gitChanges)
   gitChangesRef.current = gitChanges
+  const gitHunksRef = useRef<readonly GitDiffHunk[]>(gitHunks)
+  gitHunksRef.current = gitHunks
   const onBufferChangeRef = useRef(onBufferChange)
   onBufferChangeRef.current = onBufferChange
 
@@ -628,14 +713,17 @@ function IdeCodeBuffer({
       .then((file) => {
         if (!live) return
         const parsed = parsePatchChangedLines(file?.patch)
+        const hunks = parsePatchHunks(file?.patch)
         savedGitChangesRef.current = parsed
         setGitChanges(parsed)
+        setGitHunks(hunks)
       })
       .catch(() => {
         if (!live) return
         const empty = new Map<number, GitLineChangeKind>()
         savedGitChangesRef.current = empty
         setGitChanges(empty)
+        setGitHunks([])
       })
     return () => {
       live = false
@@ -651,6 +739,10 @@ function IdeCodeBuffer({
       editorRef.current?.setGitChanges(gitChanges)
     }
   }, [gitChanges])
+
+  useEffect(() => {
+    editorRef.current?.setGitHunks(gitHunks)
+  }, [gitHunks])
 
   useEffect(() => {
     let live = true
@@ -715,6 +807,95 @@ function IdeCodeBuffer({
       document.removeEventListener("mousedown", onDown)
     }
   }, [outlineOpen])
+
+  useEffect(() => {
+    if (!quickFixOpen) return
+    const onDown = (event: MouseEvent): void => {
+      if (quickFixBoxRef.current !== null && !quickFixBoxRef.current.contains(event.target as Node)) {
+        setQuickFixOpen(false)
+      }
+    }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        setQuickFixOpen(false)
+        editorRef.current?.focus()
+      }
+    }
+    document.addEventListener("mousedown", onDown)
+    window.addEventListener("keydown", onKey)
+    return () => {
+      document.removeEventListener("mousedown", onDown)
+      window.removeEventListener("keydown", onKey)
+    }
+  }, [quickFixOpen])
+
+  const lineDiagnostics = useMemo(
+    () => diagnostics.filter((d) => localCursorLine >= d.line && localCursorLine <= Math.max(d.line, d.end_line)),
+    [diagnostics, localCursorLine],
+  )
+
+  const openQuickFix = (overrideInfo?: CursorSelectionInfo): void => {
+    const info = overrideInfo ?? editorRef.current?.getSelectionInfo()
+    const startLine = info?.line ?? localCursorLine
+    const endLine = info?.endLine ?? startLine
+    setQuickFixRange({ startLine, endLine })
+    setQuickFixOpen(true)
+    setQuickFixActions([])
+    setQuickFixError(undefined)
+    if (workspaceRoot === undefined) {
+      setQuickFixLoading(false)
+      return
+    }
+    const host = getHost()
+    const fetchActions = host.fcgLspCodeActions
+    if (fetchActions === undefined) {
+      setQuickFixLoading(false)
+      return
+    }
+    const seq = ++quickFixSeqRef.current
+    setQuickFixLoading(true)
+    void fetchActions({
+      root: workspaceRoot,
+      path: tab.path,
+      line: startLine,
+      col: info?.col ?? 1,
+      endLine,
+      endCol: info?.endCol ?? (info?.col ?? 1),
+      text: editorRef.current?.text(),
+    })
+      .then((items) => {
+        if (quickFixSeqRef.current !== seq) return
+        setQuickFixActions(Array.isArray(items) ? items : [])
+        setQuickFixLoading(false)
+      })
+      .catch((err) => {
+        if (quickFixSeqRef.current !== seq) return
+        setQuickFixActions([])
+        setQuickFixError(toHostError(err).message)
+        setQuickFixLoading(false)
+      })
+  }
+
+  const applyQuickFix = (action: FcgLspCodeAction): void => {
+    const ok = editorRef.current?.applyTextEdits(action.edits) ?? false
+    setQuickFixOpen(false)
+    editorRef.current?.focus()
+    if (!ok) toast("info", `No edits to apply for “${action.title}”.`)
+  }
+
+  const handleFixWithAgent = (): void => {
+    const primaryDiag = diagnosticsRef.current.find((d) => quickFixRange.startLine >= d.line && quickFixRange.startLine <= Math.max(d.line, d.end_line))
+    const note = primaryDiag
+      ? `Fix this ${primaryDiag.severity.toLowerCase()}: ${sanitizeLspText(primaryDiag.message, 240)}`
+      : "Fix the issue here"
+    const ok = appendIdeDraftReference(tab.threadId, tab.path, quickFixRange.startLine, quickFixRange.endLine, note)
+    setQuickFixOpen(false)
+    if (!ok) {
+      toast("error", "Draft is too long to append another code reference.")
+      return
+    }
+    focusComposer()
+  }
 
   const activeSymbol = useMemo(() => {
     let best: FcgLspSymbol | undefined
@@ -807,6 +988,8 @@ function IdeCodeBuffer({
   saveRef.current = () => writeBuffer(baseHashRef.current)
   const formatRef = useRef<(silent: boolean) => Promise<void>>(() => Promise.resolve())
   formatRef.current = (silent: boolean) => formatBuffer(silent)
+  const quickFixRef = useRef<(info?: CursorSelectionInfo) => void>(() => undefined)
+  quickFixRef.current = (info?: CursorSelectionInfo) => openQuickFix(info)
   const findRefsRef = useRef(onFindReferences)
   findRefsRef.current = onFindReferences
   const renameRef = useRef(onRenameSymbol)
@@ -834,6 +1017,8 @@ function IdeCodeBuffer({
         },
         onSave: () => void saveRef.current(),
         onFormatDocument: () => void formatRef.current(false),
+        onQuickFix: (info) => quickFixRef.current(info),
+        onGitHunkReverted: () => toast("info", "Reverted hunk to HEAD (⌘Z to undo, ⌘S to save)."),
         onCursorChange: (line, col) => {
           setLocalCursorLine(line)
           onCursorChange(line, col)
@@ -870,6 +1055,7 @@ function IdeCodeBuffer({
       editorRef.current = editor
       if (diagnosticsRef.current.length > 0) editor.setDiagnostics(diagnosticsRef.current)
       if (gitChangesRef.current.size > 0) editor.setGitChanges(gitChangesRef.current)
+      if (gitHunksRef.current.length > 0) editor.setGitHunks(gitHunksRef.current)
       if (tab.line !== undefined) editor.scrollToLine(tab.line)
       if (onCloseSplit === undefined) editor.focus()
     })
@@ -1103,6 +1289,54 @@ function IdeCodeBuffer({
         <div className="ide-lsp-actions">
           {workspaceRoot !== undefined && (
             <>
+              <div ref={quickFixBoxRef} className="ide-quickfix-wrap">
+                <IconButton
+                  label="Quick Fixes & Code Actions (⌘.)"
+                  size="sm"
+                  active={quickFixOpen}
+                  className={cx("ide-quickfix-trigger", lineDiagnostics.length > 0 && "has-diag")}
+                  onClick={() => (quickFixOpen ? setQuickFixOpen(false) : openQuickFix())}
+                >
+                  <Lightbulb size={13} />
+                </IconButton>
+                {quickFixOpen && (
+                  <div className="ide-quickfix-popover" role="dialog" aria-label="Quick fixes">
+                    <div className="ide-quickfix-head">
+                      <span>Quick Fixes · L{quickFixRange.startLine}</span>
+                      {quickFixLoading && <Spinner size={11} />}
+                    </div>
+                    {lineDiagnostics[0] !== undefined && (
+                      <div className={cx("ide-quickfix-diag", lineDiagnostics[0].severity.toLowerCase() === "warning" && "is-warning")}>
+                        {sanitizeLspText(lineDiagnostics[0].message, 220)}
+                      </div>
+                    )}
+                    <div className="ide-quickfix-list">
+                      {quickFixError !== undefined && <div className="sidebar-note">{quickFixError}</div>}
+                      {!quickFixLoading && quickFixActions.length === 0 && quickFixError === undefined && (
+                        <div className="sidebar-note">No LSP quick fixes at this position.</div>
+                      )}
+                      {quickFixActions.map((action, idx) => (
+                        <button
+                          key={`${action.title}:${String(idx)}`}
+                          type="button"
+                          className="ide-quickfix-item"
+                          onClick={() => applyQuickFix(action)}
+                        >
+                          <Lightbulb size={12} style={{ color: "var(--amber)", flexShrink: 0 }} />
+                          <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {sanitizeLspText(action.title, 140)}
+                          </span>
+                          {action.is_preferred && <span className="ide-quickfix-badge">preferred</span>}
+                        </button>
+                      ))}
+                      <button type="button" className="ide-quickfix-item is-agent" onClick={handleFixWithAgent}>
+                        <Sparkles size={12} style={{ flexShrink: 0 }} />
+                        <span>Fix with Agent in Harness dock</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
               <IconButton label="Find references (Shift+F12)" size="sm" onClick={() => triggerAtCursor("references")}>
                 <Link2 size={13} />
               </IconButton>
