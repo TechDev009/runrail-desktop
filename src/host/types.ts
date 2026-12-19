@@ -466,7 +466,7 @@ export interface Host {
   fcgLspDefinition?(input: { root: string; path: string; line: number; col: number; limit?: number }): Promise<readonly FcgLspLocation[]>
   fcgLspReferences?(input: { root: string; path: string; line: number; col: number; includeDeclaration?: boolean; limit?: number }): Promise<readonly FcgLspLocation[]>
   fcgLspHover?(input: { root: string; path: string; line: number; col: number }): Promise<FcgLspHover | null>
-  fcgLspDiagnostics?(input: { root: string; path: string; severity?: string; limit?: number }): Promise<readonly FcgLspDiagnostic[]>
+  fcgLspDiagnostics?(input: { root: string; path: string; severity?: string; limit?: number; text?: string }): Promise<readonly FcgLspDiagnostic[]>
   fcgLspSymbols?(input: { root: string; path: string; limit?: number }): Promise<readonly FcgLspSymbol[]>
   fcgLspCalls?(input: { root: string; path: string; line: number; col: number; direction?: "incoming" | "outgoing"; limit?: number }): Promise<readonly FcgLspCallEdge[]>
   fcgLspRenamePreview?(input: { root: string; path: string; line: number; col: number; newName: string }): Promise<FcgLspRenamePreview>

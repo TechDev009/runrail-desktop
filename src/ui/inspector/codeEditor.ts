@@ -167,10 +167,45 @@ const gitChangesField = StateField.define<RangeSet<GutterMarker>>({
   },
 })
 
+const GIT_MARKER_SPACER = new (class extends GutterMarker {
+  override toDOM(): HTMLElement {
+    const el = document.createElement("div")
+    el.className = "cm-git-bar-spacer"
+    return el
+  }
+})()
+
 const gitGutterExtension = gutter({
   class: "cm-git-gutter",
   markers: (view) => view.state.field(gitChangesField),
+  lineMarkerChange: (update) => update.state.field(gitChangesField) !== update.startState.field(gitChangesField),
+  initialSpacer: () => GIT_MARKER_SPACER,
 })
+
+/** Computes a fast 1-based line change map comparing an in-memory buffer against its base text. */
+export function diffBufferLines(baseText: string, currentText: string): ReadonlyMap<number, GitLineChangeKind> {
+  const map = new Map<number, GitLineChangeKind>()
+  if (baseText === currentText) return map
+  const a = baseText.split(/\r?\n/)
+  const b = currentText.split(/\r?\n/)
+  let prefix = 0
+  while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) prefix++
+  let suffix = 0
+  while (suffix < a.length - prefix && suffix < b.length - prefix && a[a.length - 1 - suffix] === b[b.length - 1 - suffix]) suffix++
+  const aEnd = a.length - suffix
+  const bEnd = b.length - suffix
+  if (aEnd === prefix && bEnd > prefix) {
+    for (let i = prefix; i < bEnd; i++) map.set(i + 1, "added")
+  } else if (bEnd === prefix && aEnd > prefix) {
+    map.set(Math.max(1, prefix), "deleted")
+  } else {
+    const common = Math.min(aEnd - prefix, bEnd - prefix)
+    for (let i = 0; i < common; i++) map.set(prefix + i + 1, "modified")
+    for (let i = prefix + common; i < bEnd; i++) map.set(i + 1, "added")
+    if (aEnd - prefix > bEnd - prefix) map.set(Math.max(1, bEnd), "deleted")
+  }
+  return map
+}
 
 function normalizeSeverity(raw: string): "error" | "warning" | "info" {
   const lower = raw.toLowerCase()
@@ -342,11 +377,13 @@ const theme = EditorView.theme({
   ".cm-diag-tooltip-row + .cm-diag-tooltip-row": { borderTop: "1px solid var(--border-subtle)", marginTop: "3px", paddingTop: "4px" },
   ".cm-diag-tooltip-row.is-error": { color: "var(--red)" },
   ".cm-diag-tooltip-row.is-warning": { color: "var(--amber)" },
-  ".cm-git-gutter": { width: "4px", marginRight: "var(--sp-4)" },
-  ".cm-git-bar": { width: "3px", height: "100%", borderRadius: "1px" },
+  ".cm-git-gutter": { width: "6px", minWidth: "6px", marginRight: "var(--sp-4)" },
+  ".cm-git-gutter .cm-gutterElement": { padding: "0", position: "relative", width: "6px", minWidth: "6px" },
+  ".cm-git-bar-spacer": { width: "6px", height: "1px" },
+  ".cm-git-bar": { position: "absolute", top: "0", bottom: "0", left: "1px", width: "4px", borderRadius: "0" },
   ".cm-git-bar.is-added": { backgroundColor: "var(--green)" },
   ".cm-git-bar.is-modified": { backgroundColor: "var(--amber)" },
-  ".cm-git-bar.is-deleted": { backgroundColor: "var(--red)", height: "3px", marginTop: "-1px" },
+  ".cm-git-bar.is-deleted": { backgroundColor: "var(--red)", top: "-2px", bottom: "auto", height: "4px", width: "6px", left: "0" },
 })
 
 const JSON_FILENAMES = new Set(["bun.lock", "flake.lock", "composer.lock", "package-lock.json", ".eslintrc", ".prettierrc", ".babelrc", ".swcrc", "tsconfig.json", "jsconfig.json"])

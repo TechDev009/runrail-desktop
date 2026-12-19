@@ -266,8 +266,8 @@ export function createTauriHost(): Host {
       call<readonly FcgLspLocation[]>("fcg_lsp_references", { root, path, line, col, ...(includeDeclaration === undefined ? {} : { includeDeclaration }), ...(limit === undefined ? {} : { limit }) }),
     fcgLspHover: ({ root, path, line, col }) =>
       call<FcgLspHover | null>("fcg_lsp_hover", { root, path, line, col }),
-    fcgLspDiagnostics: ({ root, path, severity, limit }) =>
-      call<readonly FcgLspDiagnostic[]>("fcg_lsp_diagnostics", { root, path, ...(severity === undefined ? {} : { severity }), ...(limit === undefined ? {} : { limit }) }),
+    fcgLspDiagnostics: ({ root, path, severity, limit, text }) =>
+      call<readonly FcgLspDiagnostic[]>("fcg_lsp_diagnostics", { root, path, ...(severity === undefined ? {} : { severity }), ...(limit === undefined ? {} : { limit }), ...(text === undefined ? {} : { text }) }),
     fcgLspSymbols: ({ root, path, limit }) =>
       call<readonly FcgLspSymbol[]>("fcg_lsp_symbols", { root, path, ...(limit === undefined ? {} : { limit }) }),
     fcgLspCalls: ({ root, path, line, col, direction, limit }) =>

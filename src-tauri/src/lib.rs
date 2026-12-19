@@ -2118,6 +2118,7 @@ async fn fcg_lsp_diagnostics(
     path: String,
     severity: Option<String>,
     limit: Option<u32>,
+    text: Option<String>,
 ) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
@@ -2131,12 +2132,23 @@ async fn fcg_lsp_diagnostics(
                 ));
             }
         }
+        if let Some(buf) = text.as_deref() {
+            if buf.len() > fcg::MAX_FRAME_BYTES {
+                return Err(BridgeError::new(
+                    "FCG_FRAME_TOO_LARGE",
+                    "buffer exceeds maximum size for live diagnostics",
+                ));
+            }
+        }
         let mut args = serde_json::json!({
             "path": path,
             "limit": limit.unwrap_or(100).clamp(1, 500)
         });
         if let Some(sev) = severity {
             args["severity"] = Value::String(sev);
+        }
+        if let Some(buf) = text {
+            args["text"] = Value::String(buf);
         }
         pool.call_method(&root, "lsp/diagnostics", args)
     })

@@ -27,7 +27,7 @@ import { basename } from "../../lib/format"
 import { hasCapability, parseOr, WorkspaceReadSchema, WorkspaceWriteSchema, type GitEntry } from "../../protocol/schemas"
 import { Button, cx, EmptyState, IconButton, Resizer, Spinner } from "../common"
 import { useGit, useProject, useThread } from "../hooks"
-import { parsePatchChangedLines, type CodeEditor, type GitLineChangeKind } from "../inspector/codeEditor"
+import { diffBufferLines, parsePatchChangedLines, type CodeEditor, type GitLineChangeKind } from "../inspector/codeEditor"
 import { FileFcgDrawer, type FcgDrawerTab } from "../inspector/FcgWidgets"
 import { ThreadView } from "../thread/ThreadView"
 import { IdeBottomPanel, type IdeCallsState, type IdeReferencesState } from "./IdeBottomPanel"
@@ -88,6 +88,7 @@ export function IdeWorkspace() {
   const [lspStatus, setLspStatus] = useState<FcgLspStatus | null>(null)
   const [diagnostics, setDiagnostics] = useState<readonly FcgLspDiagnostic[]>([])
   const [diagNonce, setDiagNonce] = useState(0)
+  const [liveDiagText, setLiveDiagText] = useState<string | undefined>(undefined)
   const [references, setReferences] = useState<IdeReferencesState | null>(null)
   const [calls, setCalls] = useState<IdeCallsState | null>(null)
   const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null)
@@ -110,6 +111,7 @@ export function IdeWorkspace() {
 
   useEffect(() => {
     setRenameTarget(null)
+    setLiveDiagText(undefined)
   }, [activeTab?.key])
 
   useEffect(() => {
@@ -139,20 +141,29 @@ export function IdeWorkspace() {
       return
     }
     const host = getHost()
-    if (host.fcgLspDiagnostics === undefined) return
+    const fetchDiagnostics = host.fcgLspDiagnostics
+    if (fetchDiagnostics === undefined) return
     let live = true
-    void host
-      .fcgLspDiagnostics({ root: workspaceRoot, path: activeTab.path, limit: 150 })
-      .then((items) => {
-        if (live) setDiagnostics(Array.isArray(items) ? items : [])
+    const delay = liveDiagText === undefined ? 0 : 450
+    const timer = window.setTimeout(() => {
+      void fetchDiagnostics({
+        root: workspaceRoot,
+        path: activeTab.path,
+        limit: 150,
+        ...(liveDiagText === undefined ? {} : { text: liveDiagText }),
       })
-      .catch(() => {
-        if (live) setDiagnostics([])
-      })
+        .then((items) => {
+          if (live) setDiagnostics(Array.isArray(items) ? items : [])
+        })
+        .catch(() => {
+          if (live) setDiagnostics([])
+        })
+    }, delay)
     return () => {
       live = false
+      window.clearTimeout(timer)
     }
-  }, [workspaceRoot, activeTab?.path, diagNonce])
+  }, [workspaceRoot, activeTab?.path, diagNonce, liveDiagText])
 
   const handleFindReferences = useCallback(
     (path: string, line: number, col: number, symbol: string): void => {
@@ -371,7 +382,11 @@ export function IdeWorkspace() {
                     tab={activeTab}
                     workspaceRoot={workspaceRoot}
                     diagnostics={diagnostics}
-                    onSaved={() => setDiagNonce((n) => n + 1)}
+                    onSaved={() => {
+                      setLiveDiagText(undefined)
+                      setDiagNonce((n) => n + 1)
+                    }}
+                    onBufferChange={(text) => setLiveDiagText(text)}
                     onCursorChange={(line, col) => setCursor({ line, col })}
                     onFindReferences={(line, col, symbol) => handleFindReferences(activeTab.path, line, col, symbol)}
                     onFindCalls={(line, col, symbol) => handleFindCalls(activeTab.path, line, col, symbol, calls?.direction ?? "incoming")}
@@ -399,7 +414,11 @@ export function IdeWorkspace() {
                 tab={activeTab}
                 workspaceRoot={workspaceRoot}
                 diagnostics={diagnostics}
-                onSaved={() => setDiagNonce((n) => n + 1)}
+                onSaved={() => {
+                  setLiveDiagText(undefined)
+                  setDiagNonce((n) => n + 1)
+                }}
+                onBufferChange={(text) => setLiveDiagText(text)}
                 onCursorChange={(line, col) => setCursor({ line, col })}
                 onFindReferences={(line, col, symbol) => handleFindReferences(activeTab.path, line, col, symbol)}
                 onFindCalls={(line, col, symbol) => handleFindCalls(activeTab.path, line, col, symbol, calls?.direction ?? "incoming")}
@@ -475,6 +494,7 @@ function IdeCodeBuffer({
   workspaceRoot,
   diagnostics,
   onSaved,
+  onBufferChange,
   onCursorChange,
   onFindReferences,
   onFindCalls,
@@ -485,6 +505,7 @@ function IdeCodeBuffer({
   readonly workspaceRoot?: string
   readonly diagnostics: readonly FcgLspDiagnostic[]
   readonly onSaved: () => void
+  readonly onBufferChange?: (text: string) => void
   readonly onCursorChange: (line: number, col: number) => void
   readonly onFindReferences: (line: number, col: number, symbol: string) => void
   readonly onFindCalls: (line: number, col: number, symbol: string) => void
@@ -503,18 +524,41 @@ function IdeCodeBuffer({
   const baseHashRef = useRef("")
   const diagnosticsRef = useRef(diagnostics)
   diagnosticsRef.current = diagnostics
+  const savedGitChangesRef = useRef<ReadonlyMap<number, GitLineChangeKind>>(gitChanges)
   const gitChangesRef = useRef(gitChanges)
   gitChangesRef.current = gitChanges
+  const onBufferChangeRef = useRef(onBufferChange)
+  onBufferChangeRef.current = onBufferChange
+
+  const applyMergedGitChanges = (liveText: string): void => {
+    const base = savedGitChangesRef.current
+    if (liveText === diskRef.current) {
+      gitChangesRef.current = base
+      editorRef.current?.setGitChanges(base)
+      return
+    }
+    const merged = new Map(base)
+    for (const [line, kind] of diffBufferLines(diskRef.current, liveText)) {
+      merged.set(line, kind)
+    }
+    gitChangesRef.current = merged
+    editorRef.current?.setGitChanges(merged)
+  }
 
   useEffect(() => {
     let live = true
     void readFileChange(tab.threadId, tab.path)
       .then((file) => {
         if (!live) return
-        setGitChanges(parsePatchChangedLines(file?.patch))
+        const parsed = parsePatchChangedLines(file?.patch)
+        savedGitChangesRef.current = parsed
+        setGitChanges(parsed)
       })
       .catch(() => {
-        if (live) setGitChanges(new Map())
+        if (!live) return
+        const empty = new Map<number, GitLineChangeKind>()
+        savedGitChangesRef.current = empty
+        setGitChanges(empty)
       })
     return () => {
       live = false
@@ -522,7 +566,13 @@ function IdeCodeBuffer({
   }, [tab.threadId, tab.path, gitNonce])
 
   useEffect(() => {
-    editorRef.current?.setGitChanges(gitChanges)
+    const liveText = editorRef.current?.text()
+    if (liveText !== undefined) {
+      applyMergedGitChanges(liveText)
+    } else {
+      gitChangesRef.current = gitChanges
+      editorRef.current?.setGitChanges(gitChanges)
+    }
   }, [gitChanges])
 
   useEffect(() => {
@@ -591,6 +641,8 @@ function IdeCodeBuffer({
           setIdeTabDirty(tab.key, changed)
           if (changed) unsavedIdeDrafts.set(tab.key, { text, baseHash: baseHashRef.current })
           else unsavedIdeDrafts.delete(tab.key)
+          applyMergedGitChanges(text)
+          onBufferChangeRef.current?.(text)
         },
         onSave: () => void saveRef.current(),
         onCursorChange,
