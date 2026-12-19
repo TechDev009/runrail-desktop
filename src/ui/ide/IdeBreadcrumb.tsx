@@ -4,7 +4,7 @@ import { loadFiles } from "../../app/catalog"
 import { isSensitiveIdePath, openIdeFile, toggleIdePinnedContext, useIde } from "../../app/ide"
 import { toast } from "../../app/store"
 import type { FcgLspSymbol } from "../../host/types"
-import { basename } from "../../lib/format"
+import { basename, shortcut } from "../../lib/format"
 import type { WorkspaceEntry } from "../../protocol/schemas"
 import { cx, Spinner } from "../common"
 import { sanitizeLspText } from "../inspector/codeEditor"
@@ -252,7 +252,7 @@ export function IdeBreadcrumb({
           <button
             type="button"
             className={cx("ide-bc-seg", "is-symbol", openKey === "outline" && "is-open")}
-            title="Jump to symbol in file (⌘⇧O)"
+            title={`Jump to symbol in file (${shortcut("mod+shift+o")})`}
             onClick={() => {
               if (openKey === "outline") {
                 setOpenKey(null)

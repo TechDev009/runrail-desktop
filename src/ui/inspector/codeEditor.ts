@@ -81,7 +81,8 @@ const UNSAFE_LSP_TEXT = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200E\u20
 
 export function sanitizeLspText(raw: string | undefined, maxLen = 1200): string {
   if (raw === undefined) return ""
-  return raw.replace(UNSAFE_LSP_TEXT, "").trim().slice(0, maxLen)
+  const clean = raw.replace(UNSAFE_LSP_TEXT, "").trim()
+  return clean.length > maxLen ? `${clean.slice(0, maxLen)}…` : clean
 }
 
 interface DiagnosticEntry {

@@ -36,7 +36,7 @@ import { logIde, useIdeLogs } from "../../app/ideLogs"
 import { get, openThread, set, toast, useApp } from "../../app/store"
 import { getHost, toHostError } from "../../host"
 import type { FcgLspCodeAction, FcgLspDiagnostic, FcgLspStatus, FcgLspSymbol } from "../../host/types"
-import { basename } from "../../lib/format"
+import { basename, shortcut } from "../../lib/format"
 import { hasCapability, parseOr, WorkspaceReadSchema, WorkspaceWriteSchema, type GitEntry } from "../../protocol/schemas"
 import { Button, cx, EmptyState, IconButton, Resizer, Spinner, StatusIcon, statusLabel } from "../common"
 import { useGit, useProject, useThread } from "../hooks"
@@ -51,7 +51,7 @@ import { IdeRenameBar, type RenameTarget } from "./IdeRenameBar"
 /**
  * Full IDE workspace surface: multi-tab CodeMirror 6 editor with FCG LSP hover,
  * inline diagnostics, Go-to-Definition, References, Call Hierarchy, Rename preview,
- * tabbed bottom panel (Terminal · Problems · References · Calls), and right Harness dock.
+ * tabbed bottom panel (Terminal · Problems · References · Calls), and right Agent dock.
  *
  * All reads and writes go through the bounded engine (`workspace.read` / `workspace.write`
  * with `baseHash` conflict checks) so agent edits and human edits never silently overwrite.
@@ -681,7 +681,7 @@ export function IdeWorkspace() {
           <div className="ide-editor-main">
             {activeTab === undefined ? (
               <EmptyState icon={<Code2 size={22} />} title="Runrail IDE">
-                Pick a file from the left tree, press ⌘P to quick-open files or @symbols, or keep editing alongside your active Harness thread on the right.
+                Pick a file from the left tree, press {shortcut("mod+p")} to quick-open files or @symbols, or keep editing alongside your active Agent thread on the right.
                 {threadId === undefined && project !== undefined && (
                   <div className="empty-actions">
                     <Button variant="primary" size="sm" onClick={() => startNewThread(project.id)}>
@@ -782,7 +782,7 @@ export function IdeWorkspace() {
         </div>
 
         {dockOpen && (
-          <aside className="ide-dock" style={{ width: dockWidth }} aria-label="Harness thread dock">
+          <aside className="ide-dock" style={{ width: dockWidth }} aria-label="Agent thread panel">
             <Resizer side="left" width={dockWidth} min={300} max={640} onResize={setIdeDockWidth} />
             {threadId !== undefined && pinnedContext.length > 0 && (
               <div className="ide-pinned-bar" role="region" aria-label="Pinned Agent context">
@@ -1025,7 +1025,7 @@ export function IdeWorkspace() {
                 <button
                   type="button"
                   className={cx("ide-sb-btn", "ide-sb-icon", terminalOpen && bottomTab === "terminal" && "is-active")}
-                  title="Terminal (⌘J)"
+                  title={`Terminal (${shortcut("mod+j")})`}
                   aria-label="Terminal"
                   aria-pressed={terminalOpen && bottomTab === "terminal"}
                   disabled={threadId === undefined}
@@ -1040,8 +1040,8 @@ export function IdeWorkspace() {
           <button
             type="button"
             className={cx("ide-sb-btn", "ide-sb-icon", "ide-sb-agent", dockOpen && "is-active")}
-            title={dockOpen ? "Hide Agent Dock" : "Show Agent Dock"}
-            aria-label={dockOpen ? "Hide Agent Dock" : "Show Agent Dock"}
+            title={dockOpen ? "Hide Agent Panel" : "Show Agent Panel"}
+            aria-label={dockOpen ? "Hide Agent Panel" : "Show Agent Panel"}
             aria-pressed={dockOpen}
             onClick={() => setIdeDockOpen(!dockOpen)}
           >
@@ -1523,7 +1523,7 @@ function IdeCodeBuffer({
         onFormatDocument: () => void formatRef.current(false),
         onQuickFix: (info) => quickFixRef.current(info),
         onInlineSteering: (info) => steerRef.current(info),
-        onGitHunkReverted: () => { logIde("editor", "info", "git", `Reverted hunk in ${tab.path}`); toast("info", "Reverted hunk to HEAD (⌘Z to undo, ⌘S to save).") },
+        onGitHunkReverted: () => { logIde("editor", "info", "git", `Reverted hunk in ${tab.path}`); toast("info", `Reverted hunk to HEAD (${shortcut("mod+z")} to undo, ${shortcut("mod+s")} to save).`) },
         onGitHunkAsk: (hunk) => askHunkRef.current(hunk),
         onCursorChange: (line, col) => {
           setLocalCursorLine(line)
@@ -1722,7 +1722,7 @@ function IdeCodeBuffer({
         {!conflict && saving && <span className="ide-save-state">Saving…</span>}
         <div className="ide-lsp-actions">
           <IconButton
-            label="Ask Agent or queue review comment (⌘K)"
+            label={`Ask Agent or queue review comment (${shortcut("mod+k")})`}
             size="sm"
             active={steerOpen}
             onClick={() => (steerOpen ? setSteerOpen(false) : openInlineSteering())}
@@ -1733,7 +1733,7 @@ function IdeCodeBuffer({
             <>
               <div ref={quickFixBoxRef} className="ide-quickfix-wrap">
                 <IconButton
-                  label="Quick Fixes & Code Actions (⌘.)"
+                  label={`Quick Fixes & Code Actions (${shortcut("mod+.")})`}
                   size="sm"
                   active={quickFixOpen}
                   className={cx("ide-quickfix-trigger", lineDiagnostics.length > 0 && "has-diag")}
@@ -1773,7 +1773,7 @@ function IdeCodeBuffer({
                       ))}
                       <button type="button" className="ide-quickfix-item is-agent" onClick={handleFixWithAgent}>
                         <Sparkles size={12} style={{ flexShrink: 0 }} />
-                        <span>Fix with Agent in Harness dock</span>
+                        <span>Fix with Agent</span>
                       </button>
                     </div>
                   </div>

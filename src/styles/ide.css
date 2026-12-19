@@ -1,4 +1,4 @@
-/* IDE mode: titlebar switcher, swapped IDE sidebar, multi-tab CodeMirror editor, terminal drawer, and Harness dock. */
+/* IDE mode: titlebar switcher, swapped IDE sidebar, multi-tab CodeMirror editor, terminal drawer, and Agent dock. */
 
 .mode-switch {
   flex: none;
@@ -82,9 +82,9 @@
 .ide-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 2px;
+  gap: var(--sp-2);
   margin: 0 var(--sp-8) var(--sp-6);
-  padding: 2px;
+  padding: var(--sp-2);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--surface);
@@ -114,7 +114,7 @@
 }
 
 .ide-strip-badge {
-  font-size: 10px;
+  font-size: var(--fs-ide-2xs);
   font-weight: 600;
   color: var(--amber);
   font-variant-numeric: tabular-nums;
@@ -230,7 +230,7 @@
   background: var(--surface-2);
   color: var(--text-3);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--fs-ide-2xs);
 }
 
 .ide-sym-main {
@@ -489,15 +489,15 @@
 .ide-bc-seg {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--sp-5);
   height: 22px;
-  padding: 0 6px;
+  padding: 0 var(--sp-6);
   border: 0;
   border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text-3);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--fs-ide-md);
   line-height: 1;
   max-width: 220px;
   transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
@@ -559,15 +559,15 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px;
+  gap: var(--sp-8);
+  padding: var(--sp-6) var(--sp-8);
   border-bottom: 1px solid var(--border-subtle);
   background: var(--surface);
 }
 
 .ide-bc-pop-path {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-ide-sm);
   color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -575,13 +575,13 @@
 }
 
 .ide-bc-up {
-  padding: 1px 6px;
+  padding: 1px var(--sp-6);
   border-radius: var(--radius-xs);
   border: 1px solid var(--border-subtle);
   background: transparent;
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-ide-sm);
   flex: none;
 }
 
@@ -593,21 +593,21 @@
 .ide-bc-search {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
+  gap: var(--sp-6);
+  padding: var(--sp-6) var(--sp-8);
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .ide-bc-search input {
   flex: 1;
   min-width: 0;
-  padding: 4px 7px;
+  padding: var(--sp-4) var(--sp-7);
   border: 1px solid var(--border);
   border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--fs-ide-md);
   outline: none;
 }
 
@@ -619,14 +619,14 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
-  padding: 4px;
+  padding: var(--sp-4);
   overflow-y: auto;
   flex: 1;
   min-height: 0;
 }
 
 .ide-bc-pop-foot {
-  padding: 4px;
+  padding: var(--sp-4);
   border-top: 1px solid var(--border-subtle);
   background: var(--surface);
 }
@@ -634,14 +634,14 @@
 .ide-bc-item {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--sp-7);
   width: 100%;
-  padding: 5px 8px;
+  padding: var(--sp-5) var(--sp-8);
   border: 0;
   border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   text-align: left;
   transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }
@@ -671,7 +671,7 @@
 
 .ide-bc-item-name.is-mono {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--fs-ide-md);
 }
 
 .ide-bc-item-arrow {
@@ -682,7 +682,7 @@
 .ide-bc-line {
   flex: none;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-ide-sm);
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
@@ -690,17 +690,17 @@
 .ide-bc-empty {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 10px;
-  font-size: 11.5px;
+  gap: var(--sp-6);
+  padding: var(--sp-8) var(--sp-10);
+  font-size: var(--fs-ide-md);
   color: var(--text-3);
 }
 
 .ide-save-state {
-  font-size: 11px;
+  font-size: var(--fs-ide-sm);
   font-weight: 500;
   color: var(--text-3);
-  padding: 0 6px;
+  padding: 0 var(--sp-6);
   white-space: nowrap;
 }
 
@@ -754,18 +754,18 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-6);
-  font-size: 12.5px;
+  font-size: var(--fs-ide-lg);
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
 }
 
 .ide-bottom-count {
-  padding: 1px 6px;
+  padding: 1px var(--sp-6);
   border-radius: var(--radius-full);
   background: var(--surface-active);
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--fs-ide-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -785,7 +785,7 @@
 .ide-term-sessions {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--sp-2);
 }
 
 .ide-term-pill {
@@ -796,7 +796,7 @@
   background: transparent;
   color: var(--text-3);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--fs-ide-md);
   overflow: hidden;
   transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }
@@ -829,7 +829,7 @@
   justify-content: center;
   width: 18px;
   height: 18px;
-  margin-right: 2px;
+  margin-right: var(--sp-2);
   border-radius: var(--radius-xs);
   color: var(--text-3);
 }
@@ -929,7 +929,7 @@
   flex: none;
   color: var(--text-3);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--fs-ide-2xs);
 }
 
 .ide-bottom-loc {
@@ -1106,7 +1106,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-8);
-  padding: 6px 10px;
+  padding: var(--sp-6) var(--sp-10);
   border-bottom: 1px solid var(--border-subtle);
   background: var(--surface);
   font-size: var(--fs-xs);
@@ -1115,7 +1115,7 @@
 }
 
 .ide-quickfix-diag {
-  padding: 6px 10px;
+  padding: var(--sp-6) var(--sp-10);
   border-bottom: 1px solid var(--border-subtle);
   background: var(--red-soft);
   color: var(--red);
@@ -1131,8 +1131,8 @@
 .ide-quickfix-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 4px;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
   overflow-y: auto;
 }
 
@@ -1141,7 +1141,7 @@
   align-items: center;
   gap: var(--sp-8);
   width: 100%;
-  padding: 6px 8px;
+  padding: var(--sp-6) var(--sp-8);
   border-radius: var(--radius-xs);
   color: var(--text);
   font-size: var(--fs-xs);
@@ -1154,20 +1154,20 @@
 
 .ide-quickfix-item.is-agent {
   border-top: 1px solid var(--border-subtle);
-  margin-top: 2px;
-  padding-top: 7px;
+  margin-top: var(--sp-2);
+  padding-top: var(--sp-7);
   color: var(--accent);
   font-weight: 500;
 }
 
 .ide-quickfix-badge {
   margin-left: auto;
-  padding: 1px 5px;
+  padding: 1px var(--sp-5);
   border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--text-3);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--fs-ide-2xs);
   flex: none;
 }
 
@@ -1181,7 +1181,7 @@
   border-top: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   user-select: none;
   flex: none;
 }
@@ -1189,14 +1189,14 @@
 .ide-sb-group {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--sp-2);
   min-width: 0;
 }
 
 .ide-sb-divider {
   width: 1px;
   height: 14px;
-  margin: 0 5px;
+  margin: 0 var(--sp-5);
   background: var(--border);
   flex: none;
 }
@@ -1204,14 +1204,14 @@
 .ide-sb-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--sp-5);
   height: 22px;
-  padding: 0 7px;
+  padding: 0 var(--sp-7);
   border: 0;
   border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: var(--fs-ide-md);
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -1279,7 +1279,7 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-sb-warn {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--sp-3);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1303,10 +1303,10 @@ button.ide-sb-btn:hover:not(:disabled) {
 }
 
 .ide-sb-meta {
-  padding: 0 6px;
+  padding: 0 var(--sp-6);
   color: var(--text-3);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--fs-ide-md);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1321,12 +1321,12 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-log-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-8);
   min-height: 24px;
-  padding: 2px 8px;
+  padding: var(--sp-2) var(--sp-8);
   border-radius: var(--radius-xs);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--fs-ide-md);
   line-height: 1.4;
   color: var(--text-2);
 }
@@ -1346,7 +1346,7 @@ button.ide-sb-btn:hover:not(:disabled) {
 }
 
 .ide-log-level {
-  font-size: 10px;
+  font-size: var(--fs-ide-2xs);
   font-weight: 700;
   width: 38px;
   flex: none;
@@ -1365,11 +1365,11 @@ button.ide-sb-btn:hover:not(:disabled) {
 }
 
 .ide-log-channel {
-  padding: 0 5px;
+  padding: 0 var(--sp-5);
   border-radius: var(--radius-xs);
   background: var(--surface-2);
   color: var(--text-3);
-  font-size: 10px;
+  font-size: var(--fs-ide-2xs);
   text-transform: uppercase;
   flex: none;
 }
@@ -1417,14 +1417,14 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-agent-action {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--sp-5);
   height: 22px;
-  padding: 0 8px;
+  padding: 0 var(--sp-8);
   border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
   border-radius: var(--radius-xs);
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 11.5px;
+  font-size: var(--fs-ide-md);
   font-weight: 500;
   white-space: nowrap;
   transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
@@ -1443,7 +1443,7 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-bottom-row-wrap {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-4);
   border-radius: var(--radius-xs);
 }
 
@@ -1469,12 +1469,12 @@ button.ide-sb-btn:hover:not(:disabled) {
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-8);
-  padding: 6px 10px;
-  margin-bottom: 4px;
+  padding: var(--sp-6) var(--sp-10);
+  margin-bottom: var(--sp-4);
   border-radius: var(--radius-xs);
   border: 1px solid var(--border-subtle);
   background: var(--surface);
-  font-size: 11.5px;
+  font-size: var(--fs-ide-md);
   color: var(--text-2);
   flex: none;
 }
@@ -1482,7 +1482,7 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-blast-stats {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-8);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1490,11 +1490,11 @@ button.ide-sb-btn:hover:not(:disabled) {
 }
 
 .ide-blast-pill {
-  padding: 1px 6px;
+  padding: 1px var(--sp-6);
   border-radius: var(--radius-full);
   background: var(--amber-soft);
   color: var(--amber);
-  font-size: 10.5px;
+  font-size: var(--fs-ide-xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -1505,7 +1505,7 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-ws-status {
   display: inline-flex;
   align-items: center;
-  margin-left: 2px;
+  margin-left: var(--sp-2);
 }
 
 .ide-tab-pin {
@@ -1539,14 +1539,14 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-pin-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-4);
   height: 22px;
-  padding: 0 7px;
+  padding: 0 var(--sp-7);
   border: 1px solid var(--border);
   border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: var(--fs-ide-md);
   font-weight: 500;
   white-space: nowrap;
   transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
@@ -1571,7 +1571,7 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-bc-sym-row {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--sp-2);
   border-radius: var(--radius-xs);
 }
 
@@ -1595,7 +1595,7 @@ button.ide-sb-btn:hover:not(:disabled) {
   justify-content: center;
   width: 22px;
   height: 22px;
-  margin-right: 4px;
+  margin-right: var(--sp-4);
   border-radius: var(--radius-xs);
   color: var(--text-3);
   opacity: 0;
@@ -1620,8 +1620,8 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-steer-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
+  gap: var(--sp-6);
+  padding: var(--sp-5) var(--sp-10);
   border-bottom: 1px solid var(--border);
   background: var(--surface-2);
   flex: none;
@@ -1629,7 +1629,7 @@ button.ide-sb-btn:hover:not(:disabled) {
 
 .ide-steer-loc {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-ide-sm);
   font-weight: 600;
   color: var(--accent);
   white-space: nowrap;
@@ -1640,12 +1640,12 @@ button.ide-sb-btn:hover:not(:disabled) {
   flex: 1;
   min-width: 0;
   height: 24px;
-  padding: 0 8px;
+  padding: 0 var(--sp-8);
   border: 1px solid var(--border);
   border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   outline: none;
 }
 
@@ -1656,8 +1656,8 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-review-queue {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 10px;
+  gap: var(--sp-8);
+  padding: var(--sp-5) var(--sp-10);
   border-bottom: 1px solid var(--border-subtle);
   background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface));
   flex: none;
@@ -1666,8 +1666,8 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-review-queue-label {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
+  gap: var(--sp-5);
+  font-size: var(--fs-ide-md);
   font-weight: 600;
   color: var(--accent);
   white-space: nowrap;
@@ -1677,7 +1677,7 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-review-chips {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-4);
   flex: 1;
   min-width: 0;
   overflow-x: auto;
@@ -1687,14 +1687,14 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-review-chip {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--sp-2);
   height: 20px;
-  padding: 0 4px 0 6px;
+  padding: 0 var(--sp-4) 0 var(--sp-6);
   border-radius: var(--radius-full);
   border: 1px solid var(--border);
   background: var(--surface);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--fs-ide-xs);
   color: var(--text-2);
   flex: none;
 }
@@ -1727,7 +1727,7 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-review-queue-actions {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-4);
   flex: none;
 }
 
@@ -1773,10 +1773,10 @@ button.ide-sb-btn:hover:not(:disabled) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 10px;
+  padding: var(--sp-6) var(--sp-10);
   border-bottom: 1px solid var(--border-subtle);
   background: var(--surface);
-  font-size: 11.5px;
+  font-size: var(--fs-ide-md);
   font-weight: 600;
   color: var(--text);
 }
@@ -1784,16 +1784,16 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-overlap-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 6px;
+  gap: var(--sp-6);
+  padding: var(--sp-6);
   overflow-y: auto;
 }
 
 .ide-overlap-item {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 5px 6px;
+  gap: var(--sp-3);
+  padding: var(--sp-5) var(--sp-6);
   border-radius: var(--radius-xs);
   border: 1px solid var(--border-subtle);
   background: var(--surface);
@@ -1802,9 +1802,9 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-overlap-file {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--sp-5);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-ide-sm);
   color: var(--text);
   text-align: left;
   overflow: hidden;
@@ -1819,17 +1819,17 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-overlap-siblings {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--sp-2);
 }
 
 .ide-overlap-sib {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-6);
   width: 100%;
-  padding: 3px 6px;
+  padding: var(--sp-3) var(--sp-6);
   border-radius: var(--radius-xs);
-  font-size: 11px;
+  font-size: var(--fs-ide-sm);
   color: var(--text-2);
   text-align: left;
 }
@@ -1849,7 +1849,7 @@ button.ide-sb-btn:hover:not(:disabled) {
 
 .ide-overlap-sib-branch {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--fs-ide-2xs);
   color: var(--amber);
   flex: none;
 }
@@ -1857,8 +1857,8 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-pinned-bar {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 7px 10px;
+  gap: var(--sp-6);
+  padding: var(--sp-7) var(--sp-10);
   border-bottom: 1px solid var(--border-subtle);
   background: var(--surface-2);
   flex: none;
@@ -1868,14 +1868,14 @@ button.ide-sb-btn:hover:not(:disabled) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: var(--sp-6);
 }
 
 .ide-pinned-title {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
+  gap: var(--sp-5);
+  font-size: var(--fs-ide-md);
   font-weight: 600;
   color: var(--text-2);
 }
@@ -1883,13 +1883,13 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-pinned-actions {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-4);
 }
 
 .ide-pinned-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--sp-4);
   max-height: 76px;
   overflow-y: auto;
 }
@@ -1897,15 +1897,15 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-pinned-chip {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--sp-3);
   max-width: 100%;
   height: 21px;
-  padding: 0 4px 0 6px;
+  padding: 0 var(--sp-4) 0 var(--sp-6);
   border-radius: var(--radius-full);
   border: 1px solid var(--border);
   background: var(--surface);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--fs-ide-xs);
   color: var(--text-2);
 }
 
@@ -1920,7 +1920,7 @@ button.ide-sb-btn:hover:not(:disabled) {
 .ide-pinned-chip-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-4);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

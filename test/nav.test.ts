@@ -32,7 +32,7 @@ describe("pinned rows", () => {
         kinds.push(view.kind)
       }
     }
-    expect(kinds).toEqual(["today", "reviews", "workflows", "evals", "agents", "integrations", "memory", "usage", "machines", "office"])
+    expect(kinds).toEqual(["today", "reviews", "issues", "workflows", "bots", "evals", "agents", "integrations", "memory", "usage", "machines", "office"])
   })
 
   test("marks the row a view belongs to, and none for threads or account pages", () => {
@@ -51,7 +51,7 @@ describe("pinned rows", () => {
   })
 
   test("page tabs are the pages sharing a row", () => {
-    expect(pageTabs(EVALS).map(({ view }) => view.kind)).toEqual(["workflows", "evals"])
+    expect(pageTabs(EVALS).map(({ view }) => view.kind)).toEqual(["workflows", "bots", "evals"])
     for (const view of [THREAD, COMPARE, USAGE, MACHINES, OFFICE]) expect(pageTabs(view)).toEqual([])
   })
 

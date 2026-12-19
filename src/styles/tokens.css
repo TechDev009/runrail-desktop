@@ -277,6 +277,7 @@
 
   /* Type */
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, sans-serif;
+  --font-sans: var(--font-ui);
   --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
   /* Type ramp, one size per role: caption, label, UI, body, title, heading, display; code and
      terminal have their own. Nothing else is used. */
@@ -291,13 +292,21 @@
   --fs-2xl: 28px;
   /* Letters inside a fixed 28px ring; they do not grow with the text size. */
   --fs-ring: 10px;
+  --fs-ide-2xs: 10px;
+  --fs-ide-xs: 10.5px;
+  --fs-ide-sm: 11px;
+  --fs-ide-md: 11.5px;
+  --fs-ide-lg: 12.5px;
   --lh-ui: 1.4;
   --lh-msg: 1.6;
 
   /* Spacing: every padding, margin and gap is one of these steps (1px hairlines aside). */
   --sp-2: 2px;
+  --sp-3: 3px;
   --sp-4: 4px;
+  --sp-5: 5px;
   --sp-6: 6px;
+  --sp-7: 7px;
   --sp-8: 8px;
   --sp-10: 10px;
   --sp-12: 12px;

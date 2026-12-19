@@ -68,7 +68,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "go-integrations", keys: "mod+6", label: "Integrations", group: "Go to" },
   { id: "go-office", keys: "mod+8", label: "Office, when office mode is on", group: "Go to" },
   { id: "sidebar", keys: "mod+b", label: "Show or hide the sidebar", group: "Layout" },
-  { id: "toggle-ide", keys: "mod+e", label: "Switch between Harness and IDE", group: "Layout" },
+  { id: "toggle-ide", keys: "mod+e", label: "Switch between Agent and IDE", group: "Layout" },
   { id: "inspector", keys: "mod+alt+b", label: "Toggle side panel", group: "Layout" },
   { id: "review", keys: "mod+shift+d", label: "Review changes", group: "Layout" },
   { id: "files", keys: "mod+p", label: "Files", group: "Layout" },

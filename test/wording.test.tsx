@@ -24,6 +24,14 @@ const SOURCE = join(ROOT, "src")
 const WORD = /harness/i
 /** Control methods of the engine, sent over RPC and never shown. */
 const RPC_METHODS: ReadonlySet<string> = new Set(["harness.list", "harness.status"])
+/** Persisted workspace-mode values. Keep their count exact so user-facing copy cannot hide here. */
+const INTERNAL_MODE_VALUES: ReadonlyMap<string, number> = new Map([
+  ["src/app/ide.ts", 3],
+  ["src/app/persist.ts", 2],
+  ["src/ui/ide/ModeSwitch.tsx", 3],
+  ["src/ui/shell/App.tsx", 1],
+  ["src/ui/shell/Sidebar.tsx", 1],
+])
 
 function files(dir: string, extensions: readonly string[]): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -60,11 +68,22 @@ describe("the word harness", () => {
     // The scan is only worth something if it sees the app.
     expect(sources.length).toBeGreaterThan(40)
     expect(sources.some((path) => path.endsWith("ModelPicker.tsx"))).toBe(true)
-    const hits = sources.flatMap((path) =>
-      texts(path)
-        .filter((entry) => WORD.test(entry.text) && !RPC_METHODS.has(entry.text))
-        .map((entry) => `${relative(ROOT, path)}:${String(entry.line)} ${JSON.stringify(entry.text.trim().slice(0, 80))}`),
-    )
+    const internalValues = new Map<string, number>()
+    const hits = sources.flatMap((path) => {
+      const file = relative(ROOT, path)
+      return texts(path)
+        .filter((entry) => {
+          if (entry.text === "harness" && INTERNAL_MODE_VALUES.has(file)) {
+            internalValues.set(file, (internalValues.get(file) ?? 0) + 1)
+            return false
+          }
+          return WORD.test(entry.text) && !RPC_METHODS.has(entry.text)
+        })
+        .map((entry) => `${file}:${String(entry.line)} ${JSON.stringify(entry.text.trim().slice(0, 80))}`)
+    })
+    const actualInternalValues = Object.fromEntries([...internalValues].sort(([left], [right]) => left.localeCompare(right)))
+    const expectedInternalValues = Object.fromEntries([...INTERNAL_MODE_VALUES].sort(([left], [right]) => left.localeCompare(right)))
+    expect(actualInternalValues).toEqual(expectedInternalValues)
     expect(hits).toEqual([])
   })
 
