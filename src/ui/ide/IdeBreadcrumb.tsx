@@ -1,7 +1,7 @@
-import { ChevronDown, ChevronRight, Copy, FileText, Folder } from "lucide-react"
+import { ChevronDown, ChevronRight, Copy, FileText, Folder, Pin } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { loadFiles } from "../../app/catalog"
-import { openIdeFile } from "../../app/ide"
+import { isSensitiveIdePath, openIdeFile, toggleIdePinnedContext, useIde } from "../../app/ide"
 import { toast } from "../../app/store"
 import type { FcgLspSymbol } from "../../host/types"
 import { basename } from "../../lib/format"
@@ -71,6 +71,7 @@ export function IdeBreadcrumb({
   const [outlineIndex, setOutlineIndex] = useState(0)
   const rootRef = useRef<HTMLDivElement>(null)
   const outlineInputRef = useRef<HTMLInputElement>(null)
+  const pinnedItems = useIde((state) => state.pinnedContextByThread[threadId])
 
   useEffect(() => {
     setOpenKey(null)
@@ -215,6 +216,24 @@ export function IdeBreadcrumb({
                 </div>
                 {isFile && (
                   <div className="ide-bc-pop-foot">
+                    {!isSensitiveIdePath(path) && (
+                      <button
+                        type="button"
+                        className="ide-bc-item"
+                        onClick={() => {
+                          const res = toggleIdePinnedContext(threadId, { kind: "file", label: basename(path), path })
+                          if (res === "limit") toast("info", "Pinned context limit reached (12 items).")
+                          else if (res === "blocked") toast("error", "Cannot pin sensitive files.")
+                          else toast("info", res === "pinned" ? `Pinned ${basename(path)} to Agent context.` : `Unpinned ${basename(path)}.`)
+                          setOpenKey(null)
+                        }}
+                      >
+                        <Pin size={12} className="ide-bc-item-icon" aria-hidden />
+                        <span className="ide-bc-item-name">
+                          {pinnedItems?.some((p) => p.kind === "file" && p.path === path) ? "Unpin file from Agent" : "Pin file to Agent context"}
+                        </span>
+                      </button>
+                    )}
                     <button type="button" className="ide-bc-item" onClick={() => void copyPath()}>
                       <Copy size={12} className="ide-bc-item-icon" aria-hidden />
                       <span className="ide-bc-item-name">Copy path ({basename(path)})</span>
@@ -283,22 +302,50 @@ export function IdeBreadcrumb({
                 {filteredSymbols.length === 0 ? (
                   <div className="ide-bc-empty">{symbolsLoading ? "Loading symbols…" : "No symbols found."}</div>
                 ) : (
-                  filteredSymbols.map((sym, idx) => (
-                    <button
-                      key={`${sym.name}:${String(sym.line)}:${String(idx)}`}
-                      type="button"
-                      className={cx("ide-bc-item", idx === outlineIndex && "is-active")}
-                      onMouseEnter={() => setOutlineIndex(idx)}
-                      onClick={() => {
-                        setOpenKey(null)
-                        onJumpSymbol(sym)
-                      }}
-                    >
-                      <span className="ide-sym-kind">{sanitizeLspText(sym.kind, 16)}</span>
-                      <span className="ide-bc-item-name is-mono">{sanitizeLspText(sym.name, 100)}</span>
-                      <span className="ide-bc-line">:{sym.line}</span>
-                    </button>
-                  ))
+                  filteredSymbols.map((sym, idx) => {
+                    const symName = sanitizeLspText(sym.name, 100)
+                    const isPinned = pinnedItems?.some((p) => p.kind === "symbol" && p.path === path && p.line === sym.line && p.symbol === symName) === true
+                    return (
+                      <div key={`${sym.name}:${String(sym.line)}:${String(idx)}`} className={cx("ide-bc-sym-row", idx === outlineIndex && "is-active")}>
+                        <button
+                          type="button"
+                          className="ide-bc-item"
+                          onMouseEnter={() => setOutlineIndex(idx)}
+                          onClick={() => {
+                            setOpenKey(null)
+                            onJumpSymbol(sym)
+                          }}
+                        >
+                          <span className="ide-sym-kind">{sanitizeLspText(sym.kind, 16)}</span>
+                          <span className="ide-bc-item-name is-mono">{symName}</span>
+                          <span className="ide-bc-line">:{sym.line}</span>
+                        </button>
+                        {!isSensitiveIdePath(path) && (
+                          <button
+                            type="button"
+                            className={cx("ide-bc-pin", isPinned && "is-pinned")}
+                            title={isPinned ? `Unpin ${symName}` : `Pin ${symName} to Agent context`}
+                            aria-label={isPinned ? `Unpin ${symName}` : `Pin ${symName} to Agent context`}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              const res = toggleIdePinnedContext(threadId, {
+                                kind: "symbol",
+                                label: `${symName} (${basename(path)}:${sym.line})`,
+                                path,
+                                line: sym.line,
+                                symbol: symName,
+                              })
+                              if (res === "limit") toast("info", "Pinned context limit reached (12 items).")
+                              else if (res === "blocked") toast("error", "Cannot pin sensitive files.")
+                              else toast("info", res === "pinned" ? `Pinned ${symName} to Agent context.` : `Unpinned ${symName}.`)
+                            }}
+                          >
+                            <Pin size={11} />
+                          </button>
+                        )}
+                      </div>
+                    )
+                  })
                 )}
               </div>
             </div>

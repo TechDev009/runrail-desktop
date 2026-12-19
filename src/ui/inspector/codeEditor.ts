@@ -36,6 +36,8 @@ export interface CodeEditor {
   setGitChanges(changes: ReadonlyMap<number, GitLineChangeKind>): void
   /** Updates parsed git diff hunks for interactive gutter peek and inline revert. */
   setGitHunks(hunks: readonly GitDiffHunk[]): void
+  /** Briefly highlights lines modified by the agent (Follow-the-Agent mode). */
+  pulseLines(lines: readonly number[]): void
   /** Applies LSP formatting/refactor text edits in a single undoable transaction. */
   applyTextEdits(edits: readonly FcgLspTextEdit[]): boolean
   /** Returns current 1-based cursor/selection range and identifier under cursor. */
@@ -66,8 +68,12 @@ export interface CodeEditorOptions {
   readonly onFormatDocument?: () => void
   /** Invoked on Cmd+. / Ctrl+. to open Quick Fixes / Code Actions. */
   readonly onQuickFix?: (info: CursorSelectionInfo) => void
+  /** Invoked on Cmd+K / Ctrl+K to open inline agent steering / review comment bar. */
+  readonly onInlineSteering?: (info: CursorSelectionInfo) => void
   /** Invoked after a git gutter hunk is reverted inline. */
   readonly onGitHunkReverted?: () => void
+  /** Invoked when the user clicks "Ask Agent" inside a git gutter hunk popover. */
+  readonly onGitHunkAsk?: (hunk: GitDiffHunk) => void
 }
 
 /** Strips hidden bidi controls and C0 controls (except newline/tab) from untrusted LSP payloads. */
@@ -108,6 +114,25 @@ const setDiagnosticsEffect = StateEffect.define<readonly FcgLspDiagnostic[]>()
 const setGitChangesEffect = StateEffect.define<ReadonlyMap<number, GitLineChangeKind>>()
 const setGitHunksEffect = StateEffect.define<readonly GitDiffHunk[]>()
 const setActiveHunkEffect = StateEffect.define<Tooltip | null>()
+const setPulseLinesEffect = StateEffect.define<readonly number[]>()
+
+const AGENT_PULSE_LINE = Decoration.line({ class: "cm-agent-pulse" })
+
+const pulseLinesField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(setPulseLinesEffect)) {
+        if (effect.value.length === 0 || tr.state.doc.lines === 0) return Decoration.none
+        const unique = [...new Set(effect.value.filter((n) => Number.isFinite(n) && n >= 1).map((n) => Math.min(Math.trunc(n), tr.state.doc.lines)))].sort((a, b) => a - b)
+        const ranges = unique.slice(0, 120).map((lineNo) => AGENT_PULSE_LINE.range(tr.state.doc.line(lineNo).from))
+        return Decoration.set(ranges, true)
+      }
+    }
+    return tr.docChanged ? value.map(tr.changes) : value
+  },
+  provide: (field) => EditorView.decorations.from(field),
+})
 
 class GitGutterMarker extends GutterMarker {
   constructor(readonly kind: GitLineChangeKind) {
@@ -325,7 +350,7 @@ function revertGitHunk(view: EditorView, hunk: GitDiffHunk, onReverted?: () => v
   onReverted?.()
 }
 
-function renderHunkPeekDom(view: EditorView, hunk: GitDiffHunk, onReverted?: () => void): HTMLElement {
+function renderHunkPeekDom(view: EditorView, hunk: GitDiffHunk, onReverted?: () => void, onAskHunk?: (hunk: GitDiffHunk) => void): HTMLElement {
   const dom = document.createElement("div")
   dom.className = "cm-hunk-peek"
 
@@ -341,6 +366,21 @@ function renderHunkPeekDom(view: EditorView, hunk: GitDiffHunk, onReverted?: () 
 
   const actions = document.createElement("div")
   actions.className = "cm-hunk-peek-actions"
+
+  if (onAskHunk !== undefined) {
+    const askBtn = document.createElement("button")
+    askBtn.type = "button"
+    askBtn.className = "cm-hunk-peek-btn is-ask"
+    askBtn.textContent = "Ask Agent"
+    askBtn.title = "Quote this hunk in the Agent dock"
+    askBtn.addEventListener("click", (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      view.dispatch({ effects: setActiveHunkEffect.of(null) })
+      onAskHunk(hunk)
+    })
+    actions.append(askBtn)
+  }
 
   const revertBtn = document.createElement("button")
   revertBtn.type = "button"
@@ -412,7 +452,7 @@ const GIT_MARKER_SPACER = new (class extends GutterMarker {
   }
 })()
 
-function gitGutterExtension(onReverted?: () => void): Extension {
+function gitGutterExtension(onReverted?: () => void, onAskHunk?: (hunk: GitDiffHunk) => void): Extension {
   return gutter({
     class: "cm-git-gutter",
     markers: (view) => view.state.field(gitChangesField),
@@ -441,7 +481,7 @@ function gitGutterExtension(onReverted?: () => void): Extension {
             pos: line.from,
             above: false,
             strictSide: false,
-            create: () => ({ dom: renderHunkPeekDom(view, matched, onReverted) }),
+            create: () => ({ dom: renderHunkPeekDom(view, matched, onReverted, onAskHunk) }),
           }),
         })
         return true
@@ -910,8 +950,11 @@ const theme = EditorView.theme({
   ".cm-hunk-peek-actions": { display: "inline-flex", alignItems: "center", gap: "4px" },
   ".cm-hunk-peek-btn": { padding: "2px 7px", borderRadius: "var(--radius-xs)", border: "1px solid var(--border)", backgroundColor: "var(--surface-2)", color: "var(--text-2)", fontSize: "11px", cursor: "pointer" },
   ".cm-hunk-peek-btn:hover": { backgroundColor: "var(--surface-hover)", color: "var(--text)" },
+  ".cm-hunk-peek-btn.is-ask": { borderColor: "var(--accent)", color: "var(--accent)", fontWeight: "500" },
+  ".cm-hunk-peek-btn.is-ask:hover": { backgroundColor: "var(--accent-soft)", color: "var(--text)" },
   ".cm-hunk-peek-btn.is-revert": { borderColor: "var(--amber)", color: "var(--amber)", fontWeight: "500" },
   ".cm-hunk-peek-btn.is-revert:hover": { backgroundColor: "var(--amber-soft)", color: "var(--text)" },
+  ".cm-agent-pulse": { backgroundColor: "color-mix(in srgb, var(--accent) 22%, transparent)", transition: "background-color 600ms ease" },
   ".cm-hunk-peek-body": { maxHeight: "220px", overflow: "auto", padding: "4px 0", fontFamily: "var(--font-mono)", fontSize: "var(--fs-xs)", lineHeight: "1.45" },
   ".cm-hunk-peek-line": { padding: "1px 8px", whiteSpace: "pre", overflowX: "auto" },
   ".cm-hunk-peek-line.is-del": { backgroundColor: "var(--red-soft)", color: "var(--red)" },
@@ -1245,7 +1288,8 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
         gitChangesField,
         gitHunksField,
         activeHunkTooltipField,
-        gitGutterExtension(options.onGitHunkReverted),
+        pulseLinesField,
+        gitGutterExtension(options.onGitHunkReverted, options.onGitHunkAsk),
         diagnosticsField,
         diagnosticsHoverExtension(),
         theme,
@@ -1258,6 +1302,15 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
             ]),
         keymap.of([
           { key: "Mod-s", preventDefault: true, run: () => (options.onSave(), true) },
+          {
+            key: "Mod-k",
+            preventDefault: true,
+            run: (view) => {
+              if (options.onInlineSteering === undefined) return false
+              options.onInlineSteering(readSelectionInfo(view))
+              return true
+            },
+          },
           {
             key: "Mod-.",
             preventDefault: true,
@@ -1359,6 +1412,7 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
     })
   const view = new EditorView({ state: state(options.text), parent: options.parent })
   let destroyed = false
+  let pulseTimer: number | undefined
   const onEditEvent = (event: Event): void => {
     if (destroyed || !view.hasFocus) return
     const cmd = (event as CustomEvent<string>).detail
@@ -1397,6 +1451,20 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
     setGitHunks: (hunks) => {
       if (!destroyed) view.dispatch({ effects: setGitHunksEffect.of(hunks) })
     },
+    pulseLines: (lines) => {
+      if (destroyed) return
+      if (pulseTimer !== undefined) {
+        window.clearTimeout(pulseTimer)
+        pulseTimer = undefined
+      }
+      view.dispatch({ effects: setPulseLinesEffect.of(lines) })
+      if (lines.length > 0) {
+        pulseTimer = window.setTimeout(() => {
+          pulseTimer = undefined
+          if (!destroyed) view.dispatch({ effects: setPulseLinesEffect.of([]) })
+        }, 1600)
+      }
+    },
     applyTextEdits: (edits) => {
       if (destroyed || edits.length === 0) return false
       const doc = view.state.doc
@@ -1432,6 +1500,10 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
     },
     destroy: () => {
       destroyed = true
+      if (pulseTimer !== undefined) {
+        window.clearTimeout(pulseTimer)
+        pulseTimer = undefined
+      }
       window.removeEventListener("runrail:edit", onEditEvent)
       view.destroy()
     },

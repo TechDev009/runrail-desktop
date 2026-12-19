@@ -235,6 +235,30 @@ function ensureTerminal(threadId: string, id: string): Live {
   return session
 }
 
+/** Reads the current selection in a terminal, or its last `maxLines` non-empty scrollback lines. */
+export function readTerminalText(terminalId: string, maxLines = 80): { readonly text: string; readonly fromSelection: boolean } {
+  const session = live.get(terminalId)
+  if (session === undefined) return { text: "", fromSelection: false }
+  if (session.term.hasSelection()) {
+    const selected = session.term.getSelection().trim()
+    if (selected.length > 0) return { text: selected, fromSelection: true }
+  }
+  const buf = session.term.buffer.active
+  const total = buf.length
+  const lines: string[] = []
+  let end = total - 1
+  while (end >= 0 && (buf.getLine(end)?.translateToString(true).trim().length ?? 0) === 0) {
+    end -= 1
+  }
+  const start = Math.max(0, end - maxLines + 1)
+  for (let i = start; i <= end; i += 1) {
+    const line = buf.getLine(i)
+    if (line === undefined) continue
+    lines.push(line.translateToString(true))
+  }
+  return { text: lines.join("\n").trim(), fromSelection: false }
+}
+
 async function restart(threadId: string, id: string): Promise<void> {
   const session = live.get(id)
   if (session === undefined) return

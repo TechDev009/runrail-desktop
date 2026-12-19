@@ -5,13 +5,13 @@ import { pickProject, startNewThread } from "../../app/actions"
 import { useFiles } from "../../app/catalog"
 import { fcgFetchOutline, sanitizeFcgQuery } from "../../app/fcg"
 import { openIdeFile, resolveIdeThreadId, setIdeSidebarTab, useIde, type IdeSidebarTab } from "../../app/ide"
-import { openThread, useApp } from "../../app/store"
+import { get, openThread, useApp } from "../../app/store"
 import { getHost } from "../../host"
 import type { FcgFindHit, FcgLspSymbol, FcgOutlineEntry } from "../../host/types"
 import { basename } from "../../lib/format"
 import { rank } from "../../lib/fuzzy"
 import type { GitEntry, WorkspaceEntry } from "../../protocol/schemas"
-import { Button, cx, IconButton, Menu, Spinner, type MenuEntry } from "../common"
+import { Button, cx, IconButton, Menu, Spinner, StatusIcon, statusLabel, type MenuEntry } from "../common"
 import { useDebounced, useGit, useProject, useThread } from "../hooks"
 
 /**
@@ -85,6 +85,13 @@ const ROW_HEIGHT = 26
 export function IdeSidebar() {
   const projects = useApp((state) => state.projects)
   const threads = useApp((state) => state.threads)
+  const statusSig = useApp((state) =>
+    state.threads
+      .filter((t) => t.archived !== true)
+      .map((t) => `${t.id}:${state.runtime[t.id]?.timeline.status ?? "idle"}`)
+      .join("|"),
+  )
+  const runtime = useMemo(() => get().runtime, [statusSig])
   const threadId = useApp((state) => resolveIdeThreadId(state))
   const thread = useThread(threadId)
   const project = useProject(thread?.projectId ?? projects[0]?.id)
@@ -121,9 +128,13 @@ export function IdeSidebar() {
       })
     } else {
       for (const t of projectThreads) {
+        const status = runtime[t.id]?.timeline.status ?? "idle"
+        const statusIcon = status !== "idle" ? <StatusIcon status={status} size={13} /> : undefined
         pickerItems.push({
           id: t.id,
           label: t.titled ? t.title : "New thread",
+          ...(statusIcon === undefined ? {} : { icon: statusIcon }),
+          ...(status === "idle" ? {} : { hint: statusLabel(status) }),
           ...(t.worktree?.branch === undefined ? {} : { description: t.worktree.branch }),
           checked: t.id === threadId,
           onSelect: () => openThread(t.id),
@@ -154,6 +165,14 @@ export function IdeSidebar() {
                 <span className="ide-ws-branch">
                   <GitBranch size={11} />
                   <span>{branchLabel}</span>
+                  {threadId !== undefined && (() => {
+                    const activeStatus = runtime[threadId]?.timeline.status ?? "idle"
+                    return activeStatus !== "idle" ? (
+                      <span className="ide-ws-status" title={statusLabel(activeStatus)}>
+                        <StatusIcon status={activeStatus} size={11} />
+                      </span>
+                    ) : null
+                  })()}
                 </span>
               </span>
               <ChevronDown size={13} className="ide-ws-caret" />

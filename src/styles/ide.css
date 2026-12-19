@@ -1411,3 +1411,540 @@ button.ide-sb-btn:hover:not(:disabled) {
   background: var(--accent-soft);
   color: var(--accent);
 }
+
+/* ---------- Closed-Loop Agent Handoff & Blast Radius ---------- */
+
+.ide-agent-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.ide-agent-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: var(--accent);
+}
+
+.ide-agent-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ide-bottom-row-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--radius-xs);
+}
+
+.ide-bottom-row-wrap:hover {
+  background: var(--surface-hover);
+}
+
+.ide-bottom-row-wrap .ide-bottom-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.ide-bottom-row-wrap .ide-bottom-row:hover {
+  background: transparent;
+}
+
+.ide-bottom-row-wrap:hover .ide-log-send {
+  opacity: 1;
+}
+
+.ide-blast-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  padding: 6px 10px;
+  margin-bottom: 4px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  font-size: 11.5px;
+  color: var(--text-2);
+  flex: none;
+}
+
+.ide-blast-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ide-blast-pill {
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+
+/* ---------- Sections 1, 2, 4: Steering, Follow, Collision Radar, Pinned Context ---------- */
+
+.ide-ws-status {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 2px;
+}
+
+.ide-tab-pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-xs);
+  color: var(--text-3);
+  opacity: 0;
+  flex: none;
+  transition: opacity var(--t-fast) var(--ease), background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.ide-tab:hover .ide-tab-pin,
+.ide-tab-pin.is-pinned,
+.ide-tab-pin:focus-visible {
+  opacity: 1;
+}
+
+.ide-tab-pin:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.ide-tab-pin.is-pinned {
+  color: var(--accent);
+}
+
+.ide-pin-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.ide-pin-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.ide-pin-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ide-pin-btn.is-pinned {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ide-bc-sym-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--radius-xs);
+}
+
+.ide-bc-sym-row:hover,
+.ide-bc-sym-row.is-active {
+  background: var(--surface-active);
+}
+
+.ide-bc-sym-row .ide-bc-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.ide-bc-sym-row .ide-bc-item:hover {
+  background: transparent;
+}
+
+.ide-bc-pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 4px;
+  border-radius: var(--radius-xs);
+  color: var(--text-3);
+  opacity: 0;
+  flex: none;
+}
+
+.ide-bc-sym-row:hover .ide-bc-pin,
+.ide-bc-pin.is-pinned,
+.ide-bc-pin:focus-visible {
+  opacity: 1;
+}
+
+.ide-bc-pin:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.ide-bc-pin.is-pinned {
+  color: var(--accent);
+}
+
+.ide-steer-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  flex: none;
+}
+
+.ide-steer-loc {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+  flex: none;
+}
+
+.ide-steer-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+}
+
+.ide-steer-input:focus {
+  border-color: var(--accent);
+}
+
+.ide-review-queue {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface));
+  flex: none;
+}
+
+.ide-review-queue-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+  flex: none;
+}
+
+.ide-review-chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ide-review-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+  padding: 0 4px 0 6px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-2);
+  flex: none;
+}
+
+.ide-review-chip-btn {
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.ide-review-chip-btn:hover {
+  color: var(--text);
+}
+
+.ide-review-chip-rm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  color: var(--text-3);
+}
+
+.ide-review-chip-rm:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.ide-review-queue-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.ide-sb-follow.is-on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ide-overlap-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ide-sb-overlap {
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.ide-sb-overlap:hover,
+.ide-sb-overlap.is-active {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.ide-overlap-popover {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 50;
+  width: 340px;
+  max-height: 300px;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
+}
+
+.ide-overlap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ide-overlap-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  overflow-y: auto;
+}
+
+.ide-overlap-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+}
+
+.ide-overlap-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ide-overlap-file:hover {
+  color: var(--accent);
+}
+
+.ide-overlap-siblings {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ide-overlap-sib {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 3px 6px;
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  color: var(--text-2);
+  text-align: left;
+}
+
+.ide-overlap-sib:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.ide-overlap-sib-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ide-overlap-sib-branch {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--amber);
+  flex: none;
+}
+
+.ide-pinned-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-2);
+  flex: none;
+}
+
+.ide-pinned-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ide-pinned-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.ide-pinned-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ide-pinned-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 76px;
+  overflow-y: auto;
+}
+
+.ide-pinned-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  height: 21px;
+  padding: 0 4px 0 6px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-2);
+}
+
+.ide-pinned-chip.is-symbol {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+}
+
+.ide-pinned-chip.is-terminal {
+  border-color: color-mix(in srgb, var(--green) 35%, var(--border));
+}
+
+.ide-pinned-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: inherit;
+  font: inherit;
+}
+
+.ide-pinned-chip-btn:hover {
+  color: var(--text);
+}
+
+.ide-pinned-chip-rm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  color: var(--text-3);
+  flex: none;
+}
+
+.ide-pinned-chip-rm:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}

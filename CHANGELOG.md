@@ -4,6 +4,15 @@ All notable changes to Runrail Desktop will be documented here.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-19
+
+- Add a native IDE workspace with project navigation, split editors, Quick
+  Open, search, Git views, and FCG language intelligence for diagnostics,
+  navigation, completion, formatting, and guarded rename previews.
+- Add managed daemon, Bots, and GitHub Issues views for background agent work.
+- Add multiple terminals, output logs, editor breadcrumbs, auto-save, and live
+  project sync, with layout and interaction polish across the IDE.
+
 ## [0.5.0] - 2026-12-17
 
 - One sidebar replaces the left rail: New thread, Office, Search, Inbox,

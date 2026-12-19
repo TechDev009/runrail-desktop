@@ -1,35 +1,47 @@
-import { AlertCircle, AlertTriangle, AlignLeft, Check, ChevronLeft, ChevronRight, Code2, Columns2, FileText, GitBranch, GitFork, Lightbulb, PencilLine, ScrollText, Search, SearchCode, Sparkles, SquareTerminal, TriangleAlert, X } from "lucide-react"
+import { AlertCircle, AlertTriangle, AlignLeft, Check, ChevronLeft, ChevronRight, Code2, Columns2, Eye, FileText, GitBranch, GitFork, Lightbulb, MessageSquarePlus, PencilLine, Pin, ScrollText, Search, SearchCode, Send, Sparkles, SquareTerminal, TriangleAlert, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { confirmAction, focusComposer, startNewThread } from "../../app/actions"
 import { fcgGoToDefinition } from "../../app/fcg"
 import { readFileChange } from "../../app/fileChanges"
 import { folderRpc } from "../../app/folderGit"
 import {
+  addIdeReviewComment,
   appendIdeDraftReference,
+  clearIdePinnedContext,
+  clearIdeReviewComments,
   closeIdeTab,
+  formatFencedBlock,
+  isSensitiveIdePath,
   openIdeBottomTab,
   openIdeFile,
+  removeIdePinnedContext,
+  removeIdeReviewComment,
   resolveIdeThreadId,
   setActiveIdeTab,
   setIdeDockOpen,
   setIdeDockWidth,
+  setIdeFollowAgent,
   setIdeQuickOpen,
   setIdeSplitTab,
   setIdeTabDirty,
   setIdeTerminalOpen,
+  toggleIdePinnedContext,
   useIde,
   type IdeBottomTab,
+  type IdePinnedContext,
+  type IdeReviewComment,
   type IdeTab,
 } from "../../app/ide"
 import { logIde, useIdeLogs } from "../../app/ideLogs"
-import { toast, useApp } from "../../app/store"
+import { get, openThread, set, toast, useApp } from "../../app/store"
 import { getHost, toHostError } from "../../host"
 import type { FcgLspCodeAction, FcgLspDiagnostic, FcgLspStatus, FcgLspSymbol } from "../../host/types"
 import { basename } from "../../lib/format"
 import { hasCapability, parseOr, WorkspaceReadSchema, WorkspaceWriteSchema, type GitEntry } from "../../protocol/schemas"
-import { Button, cx, EmptyState, IconButton, Resizer, Spinner } from "../common"
+import { Button, cx, EmptyState, IconButton, Resizer, Spinner, StatusIcon, statusLabel } from "../common"
 import { useGit, useProject, useThread } from "../hooks"
 import { diffBufferLines, parsePatchChangedLines, parsePatchHunks, sanitizeLspText, type CodeEditor, type CursorSelectionInfo, type GitDiffHunk, type GitLineChangeKind } from "../inspector/codeEditor"
+import { readTerminalText } from "../inspector/TerminalPane"
 import { ThreadView } from "../thread/ThreadView"
 import { IdeBottomPanel, type IdeCallsState, type IdeReferencesState } from "./IdeBottomPanel"
 import { IdeBreadcrumb } from "./IdeBreadcrumb"
@@ -46,6 +58,8 @@ import { IdeRenameBar, type RenameTarget } from "./IdeRenameBar"
  */
 
 const unsavedIdeDrafts = new Map<string, { readonly text: string; readonly baseHash: string }>()
+const EMPTY_REVIEW_COMMENTS: readonly IdeReviewComment[] = []
+const EMPTY_PINNED_CONTEXT: readonly IdePinnedContext[] = []
 const FORMAT_ON_SAVE_KEY = "runrail:ide:formatOnSave"
 const AUTO_SAVE_DELAY_MS = 750
 const LIVE_POLL_MS = 2500
@@ -95,6 +109,23 @@ export function IdeWorkspace() {
   const bottomTab = useIde((state) => state.bottomTab)
   const terminalHeight = useIde((state) => state.terminalHeight)
   const quickOpen = useIde((state) => state.quickOpen)
+  const followAgent = useIde((state) => state.followAgent)
+  const reviewComments = useIde((state) => (threadId === undefined ? EMPTY_REVIEW_COMMENTS : state.reviewCommentsByThread[threadId] ?? EMPTY_REVIEW_COMMENTS))
+  const pinnedContext = useIde((state) => (threadId === undefined ? EMPTY_PINNED_CONTEXT : state.pinnedContextByThread[threadId] ?? EMPTY_PINNED_CONTEXT))
+  const allThreads = useApp((state) => state.threads)
+  const allGit = useApp((state) => state.git)
+  const activeChangesCount = useApp((state) => (threadId === undefined ? 0 : Object.keys(state.runtime[threadId]?.changes ?? {}).length))
+  const siblingRuntimeSig = useApp((state) => {
+    const pid = thread?.projectId
+    if (pid === undefined) return ""
+    return state.threads
+      .filter((t) => t.id !== threadId && t.projectId === pid && t.archived !== true)
+      .map((t) => {
+        const rt = state.runtime[t.id]
+        return `${t.id}:${rt?.timeline.status ?? "idle"}:${String(Object.keys(rt?.changes ?? {}).length)}`
+      })
+      .join("|")
+  })
 
   const [cursor, setCursor] = useState<{ readonly line: number; readonly col: number }>({ line: 1, col: 1 })
   const [lspStatus, setLspStatus] = useState<FcgLspStatus | null>(null)
@@ -109,8 +140,12 @@ export function IdeWorkspace() {
   const [outlineOpenNonce, setOutlineOpenNonce] = useState(0)
   const [tabsCanScrollLeft, setTabsCanScrollLeft] = useState(false)
   const [tabsCanScrollRight, setTabsCanScrollRight] = useState(false)
+  const [overlapOpen, setOverlapOpen] = useState(false)
+  const [followPulseNonce, setFollowPulseNonce] = useState(0)
 
   const tabsScrollRef = useRef<HTMLDivElement>(null)
+  const overlapBoxRef = useRef<HTMLDivElement>(null)
+  const prevFollowRef = useRef<{ threadId?: string; paths: Set<string>; changeCount: number }>({ paths: new Set(), changeCount: 0 })
   const refsSeqRef = useRef(0)
   const callsSeqRef = useRef(0)
   const lastCallsQueryRef = useRef<{ readonly path: string; readonly line: number; readonly col: number; readonly symbol: string } | null>(null)
@@ -129,6 +164,141 @@ export function IdeWorkspace() {
   const activeTab = openTabs.find((tab) => tab.key === activeTabKey)
   const splitTab = splitTabKey !== undefined && splitTabKey !== activeTabKey ? openTabs.find((tab) => tab.key === splitTabKey) : undefined
   const workspaceRoot = project && project.remote === undefined ? thread?.worktree?.cwd ?? project.path : undefined
+
+  const changedPaths = useMemo(
+    () => (git.status?.entries ?? []).filter((e) => e.index !== "D" && e.worktree !== "D" && !isSensitiveIdePath(e.path)).map((e) => e.path),
+    [git.status?.entries],
+  )
+
+  // Section 2: Worktree Collision Radar — detect overlapping modified files across sibling threads in the same project.
+  const worktreeOverlaps = useMemo(() => {
+    if (threadId === undefined || thread === undefined || changedPaths.length === 0) return []
+    const mySet = new Set(changedPaths)
+    const siblings = allThreads.filter((t) => t.id !== threadId && t.projectId === thread.projectId && t.archived !== true)
+    if (siblings.length === 0) return []
+    const runtimeSnapshot = get().runtime
+    const byFile = new Map<string, { readonly threadId: string; readonly title: string; readonly branch: string; readonly status: ReturnType<typeof useApp.getState>["runtime"][string]["timeline"]["status"] }[]>()
+    for (const sib of siblings) {
+      const sibPaths = new Set<string>()
+      for (const entry of allGit[sib.id]?.status?.entries ?? []) {
+        if (entry.index !== "D" && entry.worktree !== "D" && !isSensitiveIdePath(entry.path)) sibPaths.add(entry.path)
+      }
+      const changes = runtimeSnapshot[sib.id]?.changes
+      if (changes !== undefined) {
+        for (const turn of Object.values(changes)) {
+          for (const p of turn.paths) {
+            if (!isSensitiveIdePath(p)) sibPaths.add(p)
+          }
+        }
+      }
+      const sibStatus = runtimeSnapshot[sib.id]?.timeline.status ?? "idle"
+      const sibBranch = sib.worktree?.branch ?? allGit[sib.id]?.status?.branch ?? "HEAD"
+      for (const path of sibPaths) {
+        if (!mySet.has(path)) continue
+        const list = byFile.get(path) ?? []
+        list.push({ threadId: sib.id, title: sib.titled ? sib.title : "New thread", branch: sibBranch, status: sibStatus })
+        byFile.set(path, list)
+      }
+    }
+    return [...byFile.entries()].map(([path, threads]) => ({ path, threads })).slice(0, 30)
+  }, [threadId, thread, changedPaths, allThreads, allGit, siblingRuntimeSig])
+
+  useEffect(() => {
+    if (!overlapOpen) return
+    const onDown = (event: MouseEvent): void => {
+      if (overlapBoxRef.current !== null && !overlapBoxRef.current.contains(event.target as Node)) setOverlapOpen(false)
+    }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") setOverlapOpen(false)
+    }
+    document.addEventListener("mousedown", onDown)
+    window.addEventListener("keydown", onKey)
+    return () => {
+      document.removeEventListener("mousedown", onDown)
+      window.removeEventListener("keydown", onKey)
+    }
+  }, [overlapOpen])
+
+  // Section 1: Follow-the-Agent — open newly modified non-sensitive files and pulse their changed lines.
+  useEffect(() => {
+    if (threadId === undefined) return
+    const activeRuntimeChanges = get().runtime[threadId]?.changes
+    const changeEntries = activeRuntimeChanges === undefined ? [] : Object.values(activeRuntimeChanges)
+    const totalTurns = activeChangesCount
+    const prev = prevFollowRef.current
+    if (prev.threadId !== threadId) {
+      prevFollowRef.current = { threadId, paths: new Set(changedPaths), changeCount: totalTurns }
+      return
+    }
+    const newlyChanged: string[] = []
+    for (const p of changedPaths) {
+      if (!prev.paths.has(p)) newlyChanged.push(p)
+    }
+    if (newlyChanged.length === 0 && totalTurns > prev.changeCount) {
+      const latestTurn = changeEntries[changeEntries.length - 1]
+      for (const p of latestTurn?.paths ?? []) {
+        if (!isSensitiveIdePath(p)) newlyChanged.push(p)
+      }
+    }
+    prevFollowRef.current = { threadId, paths: new Set(changedPaths), changeCount: totalTurns }
+    if (!followAgent || newlyChanged.length === 0) return
+    const target = newlyChanged[newlyChanged.length - 1]
+    if (target !== undefined) {
+      openIdeFile(threadId, target)
+      setFollowPulseNonce((n) => n + 1)
+    }
+  }, [threadId, followAgent, changedPaths, activeChangesCount])
+
+  const sendAllReviewComments = (): void => {
+    if (threadId === undefined || reviewComments.length === 0) return
+    const lines = reviewComments.map((item, idx) => {
+      const loc = item.endLine > item.startLine ? `@${item.path}:L${item.startLine}-L${item.endLine}` : `@${item.path}:L${item.startLine}`
+      return `${idx + 1}. ${loc} — ${item.comment}`
+    })
+    const block = `Please address these ${reviewComments.length} inline review comment${reviewComments.length === 1 ? "" : "s"}:\n${lines.join("\n")}`
+    const prev = get().drafts[threadId] ?? ""
+    const next = prev.trim().length > 0 ? `${prev}\n\n${block}` : block
+    if (next.length > 24_000) {
+      toast("error", "Draft is too long to append all review comments.")
+      return
+    }
+    set({ drafts: { ...get().drafts, [threadId]: next } })
+    clearIdeReviewComments(threadId)
+    setIdeDockOpen(true)
+    focusComposer()
+  }
+
+  const attachPinnedContextToDraft = (): void => {
+    if (threadId === undefined || pinnedContext.length === 0) return
+    const sections: string[] = []
+    for (const item of pinnedContext) {
+      if (item.kind === "file" && item.path !== undefined && !isSensitiveIdePath(item.path)) {
+        sections.push(`- File: @${item.path}`)
+      } else if (item.kind === "symbol" && item.path !== undefined && !isSensitiveIdePath(item.path)) {
+        const loc = item.line !== undefined ? `@${item.path}:L${item.line}` : `@${item.path}`
+        sections.push(`- Symbol: ${item.symbol ?? item.label} (${loc})`)
+      } else if (item.kind === "terminal" && item.terminalId !== undefined) {
+        const { text } = readTerminalText(item.terminalId, 50)
+        if (text.length > 0) {
+          sections.push(`- ${item.label} output:\n${formatFencedBlock(text, 4_000)}`)
+        } else {
+          sections.push(`- ${item.label} (no output yet)`)
+        }
+      }
+    }
+    if (sections.length === 0) return
+    const block = `Pinned workspace context:\n${sections.join("\n")}`
+    const prev = get().drafts[threadId] ?? ""
+    const next = prev.trim().length > 0 ? `${prev}\n\n${block}` : block
+    if (next.length > 24_000) {
+      toast("error", "Draft is too long to attach all pinned context.")
+      return
+    }
+    set({ drafts: { ...get().drafts, [threadId]: next } })
+    setIdeDockOpen(true)
+    focusComposer()
+    toast("info", `Attached ${sections.length} pinned context item${sections.length === 1 ? "" : "s"} to draft.`)
+  }
 
   const toggleFormatOnSave = useCallback((): void => {
     setFormatOnSave((prev) => {
@@ -358,29 +528,58 @@ export function IdeWorkspace() {
               }
             }}
           >
-            {openTabs.map((tab) => (
-              <div
-                key={tab.key}
-                role="tab"
-                aria-selected={tab.key === activeTabKey}
-                className={cx("ide-tab", tab.key === activeTabKey && "is-active")}
-                title={tab.path}
-              >
-                <button type="button" className="ide-tab-btn" onClick={() => setActiveIdeTab(tab.key)}>
-                  <FileText size={13} className="ide-tab-icon" />
-                  <span className={cx("ide-tab-label", tabGitClass(gitStatusMap.get(tab.path)))}>{basename(tab.path)}</span>
-                  {tab.dirty && <span className="ide-tab-dirty" aria-label="Unsaved changes" />}
-                </button>
-                <button
-                  type="button"
-                  className="ide-tab-close"
-                  aria-label={`Close ${basename(tab.path)}`}
-                  onClick={() => requestCloseTab(tab)}
+            {openTabs.map((tab) => {
+              const sensitive = isSensitiveIdePath(tab.path)
+              const isPinned = !sensitive && pinnedContext.some((p) => p.kind === "file" && p.path === tab.path)
+              return (
+                <div
+                  key={tab.key}
+                  role="tab"
+                  aria-selected={tab.key === activeTabKey}
+                  className={cx("ide-tab", tab.key === activeTabKey && "is-active")}
+                  title={tab.path}
                 >
-                  <X size={12} />
-                </button>
-              </div>
-            ))}
+                  <button
+                    type="button"
+                    className="ide-tab-btn"
+                    onClick={() => {
+                      if (followAgent && tab.key !== activeTabKey) {
+                        setIdeFollowAgent(false)
+                        toast("info", "Paused Follow-the-Agent.")
+                      }
+                      setActiveIdeTab(tab.key)
+                    }}
+                  >
+                    <FileText size={13} className="ide-tab-icon" />
+                    <span className={cx("ide-tab-label", tabGitClass(gitStatusMap.get(tab.path)))}>{basename(tab.path)}</span>
+                    {tab.dirty && <span className="ide-tab-dirty" aria-label="Unsaved changes" />}
+                  </button>
+                  {!sensitive && (
+                    <button
+                      type="button"
+                      className={cx("ide-tab-pin", isPinned && "is-pinned")}
+                      title={isPinned ? `Unpin ${basename(tab.path)} from Agent context` : `Pin ${basename(tab.path)} to Agent context`}
+                      aria-label={isPinned ? `Unpin ${basename(tab.path)}` : `Pin ${basename(tab.path)}`}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        const res = toggleIdePinnedContext(tab.threadId, { kind: "file", label: basename(tab.path), path: tab.path })
+                        if (res === "limit") toast("info", "Pinned context limit reached (12 items).")
+                      }}
+                    >
+                      <Pin size={11} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="ide-tab-close"
+                    aria-label={`Close ${basename(tab.path)}`}
+                    onClick={() => requestCloseTab(tab)}
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              )
+            })}
           </div>
           {tabsCanScrollRight && (
             <button
@@ -441,6 +640,44 @@ export function IdeWorkspace() {
             />
           )}
 
+          {threadId !== undefined && reviewComments.length > 0 && (
+            <div className="ide-review-queue" role="region" aria-label="Queued review comments">
+              <span className="ide-review-queue-label">
+                <MessageSquarePlus size={12} />
+                <span>{reviewComments.length} queued</span>
+              </span>
+              <div className="ide-review-chips">
+                {reviewComments.map((rc) => (
+                  <span key={rc.id} className="ide-review-chip" title={rc.comment}>
+                    <button
+                      type="button"
+                      className="ide-review-chip-btn"
+                      onClick={() => openIdeFile(threadId, rc.path, rc.startLine)}
+                    >
+                      {basename(rc.path)}:{rc.startLine}
+                    </button>
+                    <button
+                      type="button"
+                      className="ide-review-chip-rm"
+                      aria-label="Remove review comment"
+                      onClick={() => removeIdeReviewComment(threadId, rc.id)}
+                    >
+                      <X size={10} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="ide-review-queue-actions">
+                <button type="button" className="ide-agent-action" onClick={sendAllReviewComments}>
+                  <Send size={11} /> Send all
+                </button>
+                <button type="button" className="ide-pin-btn" onClick={() => clearIdeReviewComments(threadId)}>
+                  Clear
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="ide-editor-main">
             {activeTab === undefined ? (
               <EmptyState icon={<Code2 size={22} />} title="Runrail IDE">
@@ -464,11 +701,18 @@ export function IdeWorkspace() {
                     diagnostics={diagnostics}
                     formatOnSave={formatOnSave}
                     outlineOpenNonce={outlineOpenNonce}
+                    followPulseNonce={followPulseNonce}
                     onSaved={() => {
                       setLiveDiagText(undefined)
                       setDiagNonce((n) => n + 1)
                     }}
-                    onBufferChange={(text) => setLiveDiagText(text)}
+                    onBufferChange={(text) => {
+                      if (followAgent) {
+                        setIdeFollowAgent(false)
+                        toast("info", "Paused Follow-the-Agent while you edit.")
+                      }
+                      setLiveDiagText(text)
+                    }}
                     onCursorChange={(line, col) => setCursor({ line, col })}
                     onFindReferences={(line, col, symbol) => handleFindReferences(activeTab.path, line, col, symbol)}
                     onRenameSymbol={(line, col, symbol) => setRenameTarget({ path: activeTab.path, line, col, symbol })}
@@ -499,11 +743,18 @@ export function IdeWorkspace() {
                 diagnostics={diagnostics}
                 formatOnSave={formatOnSave}
                 outlineOpenNonce={outlineOpenNonce}
+                followPulseNonce={followPulseNonce}
                 onSaved={() => {
                   setLiveDiagText(undefined)
                   setDiagNonce((n) => n + 1)
                 }}
-                onBufferChange={(text) => setLiveDiagText(text)}
+                onBufferChange={(text) => {
+                  if (followAgent) {
+                    setIdeFollowAgent(false)
+                    toast("info", "Paused Follow-the-Agent while you edit.")
+                  }
+                  setLiveDiagText(text)
+                }}
                 onCursorChange={(line, col) => setCursor({ line, col })}
                 onFindReferences={(line, col, symbol) => handleFindReferences(activeTab.path, line, col, symbol)}
                 onRenameSymbol={(line, col, symbol) => setRenameTarget({ path: activeTab.path, line, col, symbol })}
@@ -518,6 +769,7 @@ export function IdeWorkspace() {
               activeTab={bottomTab}
               activeFilePath={activeTab?.path}
               workspaceRoot={workspaceRoot}
+              changedPaths={changedPaths}
               diagnostics={diagnostics}
               references={references}
               calls={calls}
@@ -532,6 +784,49 @@ export function IdeWorkspace() {
         {dockOpen && (
           <aside className="ide-dock" style={{ width: dockWidth }} aria-label="Harness thread dock">
             <Resizer side="left" width={dockWidth} min={300} max={640} onResize={setIdeDockWidth} />
+            {threadId !== undefined && pinnedContext.length > 0 && (
+              <div className="ide-pinned-bar" role="region" aria-label="Pinned Agent context">
+                <div className="ide-pinned-head">
+                  <span className="ide-pinned-title">
+                    <Pin size={11} />
+                    <span>Pinned context ({pinnedContext.length})</span>
+                  </span>
+                  <div className="ide-pinned-actions">
+                    <button type="button" className="ide-agent-action" onClick={attachPinnedContextToDraft} title="Insert pinned files, symbols, and terminal output into composer">
+                      <Sparkles size={11} /> Attach
+                    </button>
+                    <button type="button" className="ide-pin-btn" onClick={() => clearIdePinnedContext(threadId)}>
+                      Clear
+                    </button>
+                  </div>
+                </div>
+                <div className="ide-pinned-chips">
+                  {pinnedContext.map((item: IdePinnedContext) => (
+                    <span key={item.id} className={cx("ide-pinned-chip", `is-${item.kind}`)} title={item.path ?? item.label}>
+                      <button
+                        type="button"
+                        className="ide-pinned-chip-btn"
+                        onClick={() => {
+                          if (item.path !== undefined) openIdeFile(threadId, item.path, item.line)
+                          else if (item.kind === "terminal") openIdeBottomTab("terminal")
+                        }}
+                      >
+                        {item.kind === "terminal" ? <SquareTerminal size={10} /> : <FileText size={10} />}
+                        <span>{item.label}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="ide-pinned-chip-rm"
+                        aria-label={`Remove ${item.label}`}
+                        onClick={() => removeIdePinnedContext(threadId, item.id)}
+                      >
+                        <X size={10} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
             <ThreadView />
           </aside>
         )}
@@ -578,6 +873,77 @@ export function IdeWorkspace() {
             <span className="ide-status-dot" />
             <span>{lspStatus?.available ? "FCG LSP" : "FCG Graph"}</span>
           </span>
+          {worktreeOverlaps.length > 0 && (
+            <div ref={overlapBoxRef} className="ide-overlap-wrap">
+              <button
+                type="button"
+                className={cx("ide-sb-btn", "ide-sb-overlap", overlapOpen && "is-active")}
+                title="Sibling worktrees modified the same files"
+                aria-expanded={overlapOpen}
+                onClick={() => setOverlapOpen((v) => !v)}
+              >
+                <AlertTriangle size={12} />
+                <span>
+                  {worktreeOverlaps.length} overlap{worktreeOverlaps.length === 1 ? "" : "s"}
+                </span>
+              </button>
+              {overlapOpen && (
+                <div className="ide-overlap-popover" role="dialog" aria-label="Worktree file overlaps">
+                  <div className="ide-overlap-head">
+                    <span>Worktree Collision Radar</span>
+                    <span className="muted">{worktreeOverlaps.length} file{worktreeOverlaps.length === 1 ? "" : "s"}</span>
+                  </div>
+                  <div className="ide-overlap-list">
+                    {worktreeOverlaps.map((ov) => (
+                      <div key={ov.path} className="ide-overlap-item">
+                        <button
+                          type="button"
+                          className="ide-overlap-file"
+                          onClick={() => {
+                            if (threadId !== undefined) openIdeFile(threadId, ov.path)
+                            setOverlapOpen(false)
+                          }}
+                        >
+                          <FileText size={12} />
+                          <span>{ov.path}</span>
+                        </button>
+                        <div className="ide-overlap-siblings">
+                          {ov.threads.map((sib) => (
+                            <button
+                              key={sib.threadId}
+                              type="button"
+                              className="ide-overlap-sib"
+                              title={`Switch to ${sib.title} (${sib.branch})`}
+                              onClick={() => {
+                                setOverlapOpen(false)
+                                openThread(sib.threadId)
+                              }}
+                            >
+                              {sib.status !== "idle" && <StatusIcon status={sib.status} size={11} />}
+                              <span className="ide-overlap-sib-name">{sib.title}</span>
+                              <span className="ide-overlap-sib-branch">{sib.branch}</span>
+                              {sib.status !== "idle" && <span className="muted">{statusLabel(sib.status)}</span>}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          <button
+            type="button"
+            className={cx("ide-sb-btn", "ide-sb-follow", followAgent && "is-on")}
+            title={followAgent ? "Follow-the-Agent: On (auto-opens files modified by the active agent)" : "Follow-the-Agent: Off"}
+            aria-pressed={followAgent}
+            disabled={threadId === undefined}
+            onClick={() => setIdeFollowAgent(!followAgent)}
+          >
+            <Eye size={12} />
+            <span>Follow</span>
+          </button>
         </div>
 
         <div className="ide-sb-group">
@@ -696,6 +1062,7 @@ function IdeCodeBuffer({
   diagnostics,
   formatOnSave = false,
   outlineOpenNonce = 0,
+  followPulseNonce = 0,
   onSaved,
   onBufferChange,
   onCursorChange,
@@ -709,6 +1076,7 @@ function IdeCodeBuffer({
   readonly diagnostics: readonly FcgLspDiagnostic[]
   readonly formatOnSave?: boolean
   readonly outlineOpenNonce?: number
+  readonly followPulseNonce?: number
   readonly onSaved: () => void
   readonly onBufferChange?: (text: string) => void
   readonly onCursorChange: (line: number, col: number) => void
@@ -731,6 +1099,10 @@ function IdeCodeBuffer({
   const [quickFixActions, setQuickFixActions] = useState<readonly FcgLspCodeAction[]>([])
   const [quickFixError, setQuickFixError] = useState<string | undefined>(undefined)
   const [quickFixRange, setQuickFixRange] = useState<{ readonly startLine: number; readonly endLine: number }>({ startLine: 1, endLine: 1 })
+  const [steerOpen, setSteerOpen] = useState(false)
+  const [steerRange, setSteerRange] = useState<{ readonly startLine: number; readonly endLine: number }>({ startLine: 1, endLine: 1 })
+  const [steerText, setSteerText] = useState("")
+  const steerInputRef = useRef<HTMLInputElement>(null)
   const autoSaveTimerRef = useRef<number | null>(null)
   const savingRef = useRef(false)
   const conflictRef = useRef(false)
@@ -1053,6 +1425,65 @@ function IdeCodeBuffer({
   formatRef.current = (silent: boolean) => formatBuffer(silent)
   const quickFixRef = useRef<(info?: CursorSelectionInfo) => void>(() => undefined)
   quickFixRef.current = (info?: CursorSelectionInfo) => openQuickFix(info)
+
+  const openInlineSteering = (overrideInfo?: CursorSelectionInfo): void => {
+    const info = overrideInfo ?? editorRef.current?.getSelectionInfo()
+    const startLine = info?.line ?? localCursorLine
+    const endLine = info?.endLine ?? startLine
+    setSteerRange({ startLine, endLine })
+    setSteerOpen(true)
+    window.requestAnimationFrame(() => steerInputRef.current?.focus())
+  }
+  const steerRef = useRef<(info?: CursorSelectionInfo) => void>(() => undefined)
+  steerRef.current = (info?: CursorSelectionInfo) => openInlineSteering(info)
+
+  const submitSteering = (mode: "send" | "queue"): void => {
+    const note = steerText.trim()
+    if (note.length === 0) return
+    if (mode === "queue") {
+      const created = addIdeReviewComment(tab.threadId, tab.path, steerRange.startLine, steerRange.endLine, note)
+      if (created === null) {
+        toast("error", "Could not queue review comment (limit reached or invalid path).")
+        return
+      }
+      setSteerText("")
+      setSteerOpen(false)
+      editorRef.current?.focus()
+      return
+    }
+    const ok = appendIdeDraftReference(tab.threadId, tab.path, steerRange.startLine, steerRange.endLine, note)
+    if (!ok) {
+      toast("error", "Draft is too long to append another reference.")
+      return
+    }
+    setSteerText("")
+    setSteerOpen(false)
+    focusComposer()
+  }
+
+  const handleAskHunk = (hunk: GitDiffHunk): void => {
+    if (isSensitiveIdePath(tab.path)) {
+      toast("error", "Cannot send sensitive file diffs to Agent.")
+      return
+    }
+    const range = hunk.newCount > 1 ? `L${hunk.startLine}-L${hunk.endLine}` : `L${hunk.startLine}`
+    const diffLines = [
+      ...hunk.oldLines.slice(0, 20).map((l) => `- ${l}`),
+      ...hunk.newLines.slice(0, 20).map((l) => `+ ${l}`),
+    ].join("\n")
+    const prompt = `Why was this ${hunk.kind} change made in @${tab.path}:${range}?\n${formatFencedBlock(diffLines || "(empty hunk)", 4_000, "diff")}`
+    const prev = get().drafts[tab.threadId] ?? ""
+    const next = prev.trim().length > 0 ? `${prev}\n\n${prompt}` : prompt
+    if (next.length > 24_000) {
+      toast("error", "Draft is too long to append this hunk.")
+      return
+    }
+    set({ drafts: { ...get().drafts, [tab.threadId]: next } })
+    setIdeDockOpen(true)
+    focusComposer()
+  }
+  const askHunkRef = useRef<(hunk: GitDiffHunk) => void>(() => undefined)
+  askHunkRef.current = (hunk: GitDiffHunk) => handleAskHunk(hunk)
   const findRefsRef = useRef(onFindReferences)
   findRefsRef.current = onFindReferences
   const renameRef = useRef(onRenameSymbol)
@@ -1091,7 +1522,9 @@ function IdeCodeBuffer({
         onSave: () => void saveRef.current(true),
         onFormatDocument: () => void formatRef.current(false),
         onQuickFix: (info) => quickFixRef.current(info),
+        onInlineSteering: (info) => steerRef.current(info),
         onGitHunkReverted: () => { logIde("editor", "info", "git", `Reverted hunk in ${tab.path}`); toast("info", "Reverted hunk to HEAD (⌘Z to undo, ⌘S to save).") },
+        onGitHunkAsk: (hunk) => askHunkRef.current(hunk),
         onCursorChange: (line, col) => {
           setLocalCursorLine(line)
           onCursorChange(line, col)
@@ -1151,6 +1584,16 @@ function IdeCodeBuffer({
     }
   }, [tab.line, tab.jumpNonce])
 
+  useEffect(() => {
+    if (followPulseNonce <= 0 || gitChanges.size === 0) return
+    const changedLines = [...gitChanges.keys()].sort((a, b) => a - b)
+    const first = changedLines[0]
+    if (first !== undefined) {
+      editorRef.current?.scrollToLine(first)
+      editorRef.current?.pulseLines(changedLines)
+    }
+  }, [followPulseNonce, gitChanges])
+
   // Live disk sync: silently reload clean buffers when changed by an agent on disk;
   // flag conflict immediately if dirty so auto-save never clobbers external edits.
   useEffect(() => {
@@ -1166,6 +1609,7 @@ function IdeCodeBuffer({
           const currentText = editorRef.current?.text()
           const isClean = currentText === undefined || currentText === diskRef.current
           if (isClean) {
+            const changedLines = [...diffBufferLines(diskRef.current, loaded.content).keys()].sort((a, b) => a - b)
             baseHashRef.current = loaded.hash
             diskRef.current = loaded.content
             unsavedIdeDrafts.delete(tab.key)
@@ -1173,6 +1617,11 @@ function IdeCodeBuffer({
             setConflict(false)
             conflictRef.current = false
             editorRef.current?.reset(loaded.content)
+            if (changedLines.length > 0 && useIde.getState().followAgent) {
+              const first = changedLines[0]
+              if (first !== undefined) editorRef.current?.scrollToLine(first)
+              editorRef.current?.pulseLines(changedLines)
+            }
             setBuffer((prev) => ({ ...prev, content: loaded.content, hash: loaded.hash }))
             logIde("editor", "info", "watch", `Reloaded ${tab.path} from disk`)
             setGitNonce((n) => n + 1)
@@ -1272,6 +1721,14 @@ function IdeCodeBuffer({
         {conflict && <span className="ide-save-state is-conflict">Conflict</span>}
         {!conflict && saving && <span className="ide-save-state">Saving…</span>}
         <div className="ide-lsp-actions">
+          <IconButton
+            label="Ask Agent or queue review comment (⌘K)"
+            size="sm"
+            active={steerOpen}
+            onClick={() => (steerOpen ? setSteerOpen(false) : openInlineSteering())}
+          >
+            <MessageSquarePlus size={13} />
+          </IconButton>
           {workspaceRoot !== undefined && (
             <>
               <div ref={quickFixBoxRef} className="ide-quickfix-wrap">
@@ -1339,6 +1796,42 @@ function IdeCodeBuffer({
           </IconButton>
         )}
       </div>
+
+      {steerOpen && (
+        <div className="ide-steer-bar" role="region" aria-label="Inline Agent steering">
+          <span className="ide-steer-loc">
+            @{basename(tab.path)}:L{steerRange.startLine}
+            {steerRange.endLine > steerRange.startLine ? `-L${steerRange.endLine}` : ""}
+          </span>
+          <input
+            ref={steerInputRef}
+            type="text"
+            className="ide-steer-input"
+            value={steerText}
+            placeholder="Ask Agent about these lines or queue a review comment… (Enter to send, ⇧Enter to queue)"
+            onChange={(event) => setSteerText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault()
+                setSteerOpen(false)
+                editorRef.current?.focus()
+              } else if (event.key === "Enter") {
+                event.preventDefault()
+                submitSteering(event.shiftKey ? "queue" : "send")
+              }
+            }}
+          />
+          <button type="button" className="ide-agent-action" disabled={steerText.trim().length === 0} onClick={() => submitSteering("send")}>
+            <Send size={11} /> Send
+          </button>
+          <button type="button" className="ide-pin-btn" disabled={steerText.trim().length === 0} onClick={() => submitSteering("queue")}>
+            Queue
+          </button>
+          <IconButton label="Close inline steering" size="sm" onClick={() => setSteerOpen(false)}>
+            <X size={12} />
+          </IconButton>
+        </div>
+      )}
 
       {conflict && (
         <div className="file-editor-conflict" role="alert">

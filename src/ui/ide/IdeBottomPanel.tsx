@@ -1,14 +1,18 @@
-import { AlertCircle, AlertTriangle, GitFork, Info, ListTree, Plus, ScrollText, SearchCode, Sparkles, SquareTerminal, Trash2, X } from "lucide-react"
+import { AlertCircle, AlertTriangle, GitFork, Info, ListTree, Pin, Plus, ScrollText, SearchCode, Sparkles, SquareTerminal, Trash2, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import { focusComposer } from "../../app/actions"
 import {
   addIdeTerminal,
   closeIdeTerminal,
   defaultIdeTerminal,
+  formatFencedBlock,
+  isSensitiveIdePath,
   openIdeFile,
   setActiveIdeTerminal,
+  setIdeDockOpen,
   setIdeTerminalHeight,
   setIdeTerminalOpen,
+  toggleIdePinnedContext,
   useIde,
   type IdeBottomTab,
 } from "../../app/ide"
@@ -21,7 +25,7 @@ import { cx, IconButton, Spinner } from "../common"
 import { fcgFetchImpact, fcgFetchOutline, fcgFetchStats, FCG_INSTALL_HINT, getFcgStatus, summarizeImpact, type ImpactSummary } from "../../app/fcg"
 import type { FcgOutlineEntry, FcgStatsResult, FcgStatus } from "../../host/types"
 import { sanitizeLspText } from "../inspector/codeEditor"
-import { TerminalView } from "../inspector/TerminalPane"
+import { readTerminalText, TerminalView } from "../inspector/TerminalPane"
 import { closeTerminal } from "../inspector/terminalRegistry"
 
 export interface IdeReferencesState {
@@ -45,6 +49,7 @@ interface IdeBottomPanelProps {
   readonly activeTab: IdeBottomTab
   readonly activeFilePath?: string
   readonly workspaceRoot?: string
+  readonly changedPaths?: readonly string[]
   readonly diagnostics: readonly FcgLspDiagnostic[]
   readonly references: IdeReferencesState | null
   readonly calls: IdeCallsState | null
@@ -59,17 +64,61 @@ function formatLogTime(ts: number): string {
   return `${hh}:${mm}:${ss}`
 }
 
-function sendLogToAgent(threadId: string, entry: IdeLogEntry): void {
-  const line = `[${formatLogTime(entry.ts)}] [${entry.channel.toUpperCase()} ${entry.level.toUpperCase()}] ${entry.source}: ${entry.message}`
-  const snippet = `Please investigate this IDE log:\n\`\`\`\n${line}\n\`\`\``
+function appendPromptToAgent(threadId: string, snippet: string, tooLongMsg: string): void {
   const prev = get().drafts[threadId] ?? ""
   const next = prev.trim().length > 0 ? `${prev}\n\n${snippet}` : snippet
   if (next.length > 24_000) {
-    toast("error", "Draft is too long to append this log entry.")
+    toast("error", tooLongMsg)
     return
   }
   set({ drafts: { ...get().drafts, [threadId]: next } })
+  setIdeDockOpen(true)
   focusComposer()
+}
+
+function sendLogToAgent(threadId: string, entry: IdeLogEntry): void {
+  const line = `[${formatLogTime(entry.ts)}] [${entry.channel.toUpperCase()} ${entry.level.toUpperCase()}] ${sanitizeLspText(entry.source, 64)}: ${sanitizeLspText(entry.message, 600)}`
+  appendPromptToAgent(threadId, `Please investigate this IDE log:\n${formatFencedBlock(line, 2_000)}`, "Draft is too long to append this log entry.")
+}
+
+function sendDiagnosticsToAgent(threadId: string, items: readonly FcgLspDiagnostic[], fallbackPath?: string): void {
+  if (items.length === 0) return
+  const seen = new Set<string>()
+  const lines: string[] = []
+  for (const diag of items) {
+    const file = sanitizeLspText(diag.path || fallbackPath || "file", 256)
+    const sev = sanitizeLspText(diag.severity.toLowerCase(), 16)
+    const code = [sanitizeLspText(diag.source, 32), sanitizeLspText(diag.code, 32)].filter(Boolean).join(" ")
+    const msg = sanitizeLspText(diag.message, 300)
+    const line = `- ${file}:${diag.line}:${diag.col} [${sev}${code ? ` ${code}` : ""}] ${msg}`
+    if (seen.has(line)) continue
+    seen.add(line)
+    lines.push(line)
+    if (lines.length >= 40) break
+  }
+  const heading = lines.length === 1 ? "Please fix this diagnostic:" : `Please fix these ${lines.length} diagnostics:`
+  appendPromptToAgent(threadId, `${heading}\n${lines.join("\n")}`, "Draft is too long to append these diagnostics.")
+}
+
+function sendTerminalToAgent(threadId: string, terminalId: string, label: string): void {
+  const { text, fromSelection } = readTerminalText(terminalId, 80)
+  if (text.length === 0) {
+    toast("info", `${label} has no output yet to send.`)
+    return
+  }
+  const safeLabel = sanitizeLspText(label, 64) || "Terminal"
+  const header = fromSelection ? `Selected output from ${safeLabel}:` : `Recent output from ${safeLabel} — please inspect any errors:`
+  appendPromptToAgent(threadId, `${header}\n${formatFencedBlock(text, 8_000)}`, "Draft is too long to append terminal output.")
+}
+
+const EMPTY_PATHS: readonly string[] = []
+
+interface WorktreeBlastSummary {
+  readonly modifiedCount: number
+  readonly callerCount: number
+  readonly testCount: number
+  readonly topCallers: readonly { readonly file: string; readonly line: number; readonly symbol: string; readonly edge: string }[]
+  readonly testFiles: readonly string[]
 }
 
 /**
@@ -84,6 +133,7 @@ export function IdeBottomPanel({
   activeTab,
   activeFilePath,
   workspaceRoot,
+  changedPaths = EMPTY_PATHS,
   diagnostics,
   references,
 }: IdeBottomPanelProps) {
@@ -96,6 +146,9 @@ export function IdeBottomPanel({
   const [fcgImpact, setFcgImpact] = useState<ImpactSummary | undefined>(undefined)
   const [fcgStats, setFcgStats] = useState<FcgStatsResult | null>(null)
   const [fcgLoading, setFcgLoading] = useState(false)
+  const [blast, setBlast] = useState<WorktreeBlastSummary | null>(null)
+  const safeChangedPaths = useMemo(() => changedPaths.filter((p) => !isSensitiveIdePath(p)), [changedPaths])
+  const changedKey = safeChangedPaths.slice(0, 8).join("\n")
 
   useEffect(() => {
     if (activeTab !== "calls" || workspaceRoot === undefined) return
@@ -142,6 +195,60 @@ export function IdeBottomPanel({
       live = false
     }
   }, [activeTab, workspaceRoot, activeFilePath, fcgTab, fcgIncludeTests])
+
+  useEffect(() => {
+    if (activeTab !== "calls" || workspaceRoot === undefined || changedKey.length === 0) {
+      setBlast(null)
+      return
+    }
+    const paths = changedKey.split("\n").filter((p) => p.length > 0)
+    let live = true
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const s = await getFcgStatus(workspaceRoot)
+        if (!live || !s.available) {
+          if (live) setBlast(null)
+          return
+        }
+        const results = await Promise.all(
+          paths.map((p) => fcgFetchImpact(workspaceRoot, p, true).catch(() => null)),
+        )
+        if (!live) return
+        const callerSeen = new Set<string>()
+        const topCallers: { readonly file: string; readonly line: number; readonly symbol: string; readonly edge: string }[] = []
+        const testFiles = new Set<string>()
+        for (const res of results) {
+          if (res === null) continue
+          const summary = summarizeImpact(res)
+          for (const hit of summary.topCallers) {
+            if (isSensitiveIdePath(hit.file_path)) continue
+            const isTest = /(?:^|\/|\.)(?:test|spec|__tests__)(?:\.|\/|$)/i.test(hit.file_path)
+            if (isTest) testFiles.add(hit.file_path)
+            const key = `${hit.file_path}:${hit.line_start}:${hit.symbol ?? ""}`
+            if (callerSeen.has(key)) continue
+            callerSeen.add(key)
+            topCallers.push({
+              file: sanitizeLspText(hit.file_path, 256),
+              line: hit.line_start,
+              symbol: sanitizeLspText(hit.symbol ?? basename(hit.file_path), 120),
+              edge: sanitizeLspText(hit.edge_kind, 32),
+            })
+          }
+        }
+        setBlast({
+          modifiedCount: safeChangedPaths.length,
+          callerCount: topCallers.length,
+          testCount: testFiles.size,
+          topCallers: topCallers.slice(0, 12),
+          testFiles: [...testFiles].map((t) => sanitizeLspText(t, 256)).slice(0, 8),
+        })
+      })()
+    }, 300)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [activeTab, workspaceRoot, changedKey, safeChangedPaths.length])
   const resizeCleanupRef = useRef<(() => void) | null>(null)
   const logListRef = useRef<HTMLDivElement>(null)
 
@@ -157,6 +264,7 @@ export function IdeBottomPanel({
 
   const rawTerminals = useIde((state) => state.terminalsByThread[threadId])
   const rawActiveTerminalId = useIde((state) => state.activeTerminalByThread[threadId])
+  const pinnedItems = useIde((state) => state.pinnedContextByThread[threadId])
   const terminals = useMemo(
     () => (rawTerminals !== undefined && rawTerminals.length > 0 ? rawTerminals : [defaultIdeTerminal(threadId)]),
     [rawTerminals, threadId],
@@ -296,18 +404,64 @@ export function IdeBottomPanel({
         </div>
 
         <div className="ide-bottom-actions">
+          {activeTab === "terminal" && (
+            <>
+              {(() => {
+                const activeTerm = terminals.find((t) => t.id === activeTerminalId)
+                const termLabel = activeTerm?.label ?? "Terminal"
+                const isPinned = pinnedItems?.some((p) => p.kind === "terminal" && p.terminalId === activeTerminalId) === true
+                return (
+                  <button
+                    type="button"
+                    className={cx("ide-pin-btn", isPinned && "is-pinned")}
+                    title={isPinned ? `Unpin ${termLabel} from Agent context` : `Pin ${termLabel} to Agent context`}
+                    aria-pressed={isPinned}
+                    onClick={() => {
+                      const res = toggleIdePinnedContext(threadId, { kind: "terminal", label: termLabel, terminalId: activeTerminalId })
+                      if (res === "limit") toast("info", "Pinned context limit reached (12 items).")
+                      else toast("info", res === "pinned" ? `Pinned ${termLabel} to Agent context.` : `Unpinned ${termLabel}.`)
+                    }}
+                  >
+                    <Pin size={12} /> {isPinned ? "Pinned" : "Pin"}
+                  </button>
+                )
+              })()}
+              <button
+                type="button"
+                className="ide-agent-action"
+                title="Send terminal selection or recent output to Agent"
+                onClick={() => {
+                  const activeTerm = terminals.find((t) => t.id === activeTerminalId)
+                  sendTerminalToAgent(threadId, activeTerminalId, activeTerm?.label ?? "Terminal")
+                }}
+              >
+                <Sparkles size={12} /> Send to Agent
+              </button>
+            </>
+          )}
           {activeTab === "problems" && diagnostics.length > 0 && (
-            <div className="segmented segmented-sm">
-              <button type="button" className={cx("segment", severityFilter === "all" && "is-active")} onClick={() => setSeverityFilter("all")}>
-                All
+            <>
+              <div className="segmented segmented-sm">
+                <button type="button" className={cx("segment", severityFilter === "all" && "is-active")} onClick={() => setSeverityFilter("all")}>
+                  All
+                </button>
+                <button type="button" className={cx("segment", severityFilter === "error" && "is-active")} onClick={() => setSeverityFilter("error")}>
+                  Errors ({errorCount})
+                </button>
+                <button type="button" className={cx("segment", severityFilter === "warning" && "is-active")} onClick={() => setSeverityFilter("warning")}>
+                  Warnings ({warnCount})
+                </button>
+              </div>
+              <button
+                type="button"
+                className="ide-agent-action"
+                disabled={filteredDiagnostics.length === 0}
+                title="Send visible problems to Agent dock"
+                onClick={() => sendDiagnosticsToAgent(threadId, filteredDiagnostics, activeFilePath)}
+              >
+                <Sparkles size={12} /> Fix with Agent
               </button>
-              <button type="button" className={cx("segment", severityFilter === "error" && "is-active")} onClick={() => setSeverityFilter("error")}>
-                Errors ({errorCount})
-              </button>
-              <button type="button" className={cx("segment", severityFilter === "warning" && "is-active")} onClick={() => setSeverityFilter("warning")}>
-                Warnings ({warnCount})
-              </button>
-            </div>
+            </>
           )}
           {activeTab === "calls" && (
             <>
@@ -379,21 +533,31 @@ export function IdeBottomPanel({
                 const msg = sanitizeLspText(diag.message, 400)
                 const meta = [sanitizeLspText(diag.source, 48), sanitizeLspText(diag.code, 48)].filter(Boolean).join(" ")
                 return (
-                  <button
-                    key={`${diag.path}:${String(diag.line)}:${String(diag.col)}:${index}`}
-                    type="button"
-                    className="ide-bottom-row"
-                    onClick={() => openIdeFile(threadId, diag.path || activeFilePath, diag.line)}
-                  >
-                    <span className={cx("ide-diag-icon", sev === "error" ? "is-error" : sev === "warning" ? "is-warning" : "is-info")}>
-                      {sev === "error" ? <AlertCircle size={13} /> : sev === "warning" ? <AlertTriangle size={13} /> : <Info size={13} />}
-                    </span>
-                    <span className="ide-bottom-msg">{msg}</span>
-                    {meta.length > 0 && <span className="ide-bottom-meta">{meta}</span>}
-                    <span className="ide-bottom-loc">
-                      {basename(diag.path || activeFilePath)}:{diag.line}:{diag.col}
-                    </span>
-                  </button>
+                  <div key={`${diag.path}:${String(diag.line)}:${String(diag.col)}:${index}`} className="ide-bottom-row-wrap">
+                    <button
+                      type="button"
+                      className="ide-bottom-row"
+                      onClick={() => openIdeFile(threadId, diag.path || activeFilePath, diag.line)}
+                    >
+                      <span className={cx("ide-diag-icon", sev === "error" ? "is-error" : sev === "warning" ? "is-warning" : "is-info")}>
+                        {sev === "error" ? <AlertCircle size={13} /> : sev === "warning" ? <AlertTriangle size={13} /> : <Info size={13} />}
+                      </span>
+                      <span className="ide-bottom-msg">{msg}</span>
+                      {meta.length > 0 && <span className="ide-bottom-meta">{meta}</span>}
+                      <span className="ide-bottom-loc">
+                        {basename(diag.path || activeFilePath)}:{diag.line}:{diag.col}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ide-log-send"
+                      title="Fix this problem with Agent"
+                      aria-label="Fix this problem with Agent"
+                      onClick={() => sendDiagnosticsToAgent(threadId, [diag], activeFilePath)}
+                    >
+                      <Sparkles size={12} />
+                    </button>
+                  </div>
                 )
               })
             )}
@@ -457,6 +621,33 @@ export function IdeBottomPanel({
           </div>
         ) : (
           <div className="ide-bottom-list">
+            {blast !== null && blast.callerCount > 0 && (
+              <div className="ide-blast-bar">
+                <span className="ide-blast-stats">
+                  <span className="ide-blast-pill">Worktree impact</span>
+                  <span>
+                    {blast.modifiedCount} modified · {blast.callerCount} caller{blast.callerCount === 1 ? "" : "s"}
+                    {blast.testCount > 0 ? ` · ${blast.testCount} test file${blast.testCount === 1 ? "" : "s"}` : ""}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className="ide-agent-action"
+                  title="Ask Agent to verify impacted callers and tests"
+                  onClick={() => {
+                    const callerLines = blast.topCallers.map((c) => `- ${c.file}:${c.line} (${c.edge} ${c.symbol})`).join("\n")
+                    const testSection = blast.testFiles.length > 0 ? `\n\nImpacted test files:\n${blast.testFiles.map((t) => `- ${t}`).join("\n")}` : ""
+                    appendPromptToAgent(
+                      threadId,
+                      `Please verify the blast radius of my ${blast.modifiedCount} modified file(s) and check if any of these callers or tests need updates:\n${callerLines}${testSection}`,
+                      "Draft is too long to append blast-radius summary.",
+                    )
+                  }}
+                >
+                  <Sparkles size={12} /> Check with Agent
+                </button>
+              </div>
+            )}
             {workspaceRoot === undefined || activeFilePath === undefined ? (
               <div className="fcg-empty">Open a local file to inspect its callers and symbol outline.</div>
             ) : fcgLoading ? (
