@@ -2157,6 +2157,78 @@ async fn fcg_lsp_diagnostics(
 }
 
 #[tauri::command]
+async fn fcg_lsp_completion(
+    state: State<'_, Arc<fcg::FcgLspPool>>,
+    root: String,
+    path: String,
+    line: u32,
+    col: u32,
+    limit: Option<u32>,
+    text: Option<String>,
+) -> BridgeResult<Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let canonical = fcg::FcgLspPool::canonical_root(&root)?;
+        fcg::validate_relative_path(&canonical, &path)?;
+        if let Some(buf) = text.as_deref() {
+            if buf.len() > fcg::MAX_FRAME_BYTES {
+                return Err(BridgeError::new(
+                    "FCG_FRAME_TOO_LARGE",
+                    "buffer exceeds maximum size for completion",
+                ));
+            }
+        }
+        let mut args = serde_json::json!({
+            "path": path,
+            "line": line.max(1),
+            "col": col.max(1),
+            "limit": limit.unwrap_or(60).clamp(1, 200)
+        });
+        if let Some(buf) = text {
+            args["text"] = Value::String(buf);
+        }
+        pool.call_method(&root, "lsp/completion", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_LSP_TASK_FAILED", "fcg lsp completion task failed"))?
+}
+
+#[tauri::command]
+async fn fcg_lsp_signature_help(
+    state: State<'_, Arc<fcg::FcgLspPool>>,
+    root: String,
+    path: String,
+    line: u32,
+    col: u32,
+    text: Option<String>,
+) -> BridgeResult<Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let canonical = fcg::FcgLspPool::canonical_root(&root)?;
+        fcg::validate_relative_path(&canonical, &path)?;
+        if let Some(buf) = text.as_deref() {
+            if buf.len() > fcg::MAX_FRAME_BYTES {
+                return Err(BridgeError::new(
+                    "FCG_FRAME_TOO_LARGE",
+                    "buffer exceeds maximum size for signature help",
+                ));
+            }
+        }
+        let mut args = serde_json::json!({
+            "path": path,
+            "line": line.max(1),
+            "col": col.max(1)
+        });
+        if let Some(buf) = text {
+            args["text"] = Value::String(buf);
+        }
+        pool.call_method(&root, "lsp/signature_help", args)
+    })
+    .await
+    .map_err(|_| BridgeError::new("FCG_LSP_TASK_FAILED", "fcg lsp signature help task failed"))?
+}
+
+#[tauri::command]
 async fn fcg_lsp_symbols(
     state: State<'_, Arc<fcg::FcgLspPool>>,
     root: String,
@@ -2584,6 +2656,8 @@ pub fn run() {
             fcg_lsp_references,
             fcg_lsp_hover,
             fcg_lsp_diagnostics,
+            fcg_lsp_completion,
+            fcg_lsp_signature_help,
             fcg_lsp_symbols,
             fcg_lsp_calls,
             fcg_lsp_rename_preview,

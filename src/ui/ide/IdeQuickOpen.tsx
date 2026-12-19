@@ -22,8 +22,8 @@ interface QuickItem {
 
 /**
  * IDE Quick Open (`⌘P` in IDE mode).
- * - Plain text: fuzzy-ranked workspace files.
- * - Leading `@`: live FCG symbol search across the codebase.
+ * Automatically searches workspace files AND FCG symbols together (no `@` prefix required).
+ * Leading `@` still works if you want to filter strictly to FCG symbols.
  */
 export function IdeQuickOpen({
   threadId,
@@ -41,17 +41,18 @@ export function IdeQuickOpen({
   const [loadingSymbols, setLoadingSymbols] = useState(false)
   const seqRef = useRef(0)
 
-  const symbolMode = query.trimStart().startsWith("@")
-  const rawSymbolQuery = symbolMode ? query.trimStart().slice(1) : ""
-  const debouncedSymbol = useDebounced(rawSymbolQuery, 140)
+  const trimmedStart = query.trimStart()
+  const symbolOnly = trimmedStart.startsWith("@")
+  const rawSearchText = (symbolOnly ? trimmedStart.slice(1) : trimmedStart).trim()
+  const debouncedSearch = useDebounced(rawSearchText, 140)
 
   useEffect(() => {
-    if (!symbolMode || workspaceRoot === undefined) {
+    if (workspaceRoot === undefined || (!symbolOnly && debouncedSearch.length < 2)) {
       setSymbolHits([])
       setLoadingSymbols(false)
       return
     }
-    const clean = sanitizeFcgQuery(debouncedSymbol)
+    const clean = sanitizeFcgQuery(debouncedSearch)
     if (clean === null) {
       setSymbolHits([])
       setLoadingSymbols(false)
@@ -75,42 +76,44 @@ export function IdeQuickOpen({
     return () => {
       seqRef.current += 1
     }
-  }, [symbolMode, workspaceRoot, debouncedSymbol])
+  }, [symbolOnly, workspaceRoot, debouncedSearch])
 
   const items = useMemo<readonly QuickItem[]>(() => {
-    if (symbolMode) {
-      const out: QuickItem[] = []
-      for (let i = 0; i < symbolHits.length && out.length < 40; i++) {
-        const hit = symbolHits[i]
-        const path = hit?.path ?? hit?.file_path
-        if (hit === undefined || path === undefined) continue
-        const line = hit.line_start ?? hit.line
-        out.push({
-          id: `sym:${path}:${String(line ?? i)}:${i}`,
-          kind: "symbol",
-          label: sanitizeLspText(hit.symbol ?? basename(path), 140),
-          detail: `${sanitizeLspText(path, 240)}${line !== undefined ? `:${String(line)}` : ""}`,
-          path,
-          ...(line === undefined ? {} : { line }),
-        })
-      }
-      return out
+    const symbols: QuickItem[] = []
+    for (let i = 0; i < symbolHits.length && symbols.length < (symbolOnly ? 40 : 20); i++) {
+      const hit = symbolHits[i]
+      const path = hit?.path ?? hit?.file_path
+      if (hit === undefined || path === undefined) continue
+      const line = hit.line_start ?? hit.line
+      symbols.push({
+        id: `sym:${path}:${String(line ?? i)}:${i}`,
+        kind: "symbol",
+        label: sanitizeLspText(hit.symbol ?? basename(path), 140),
+        detail: `${sanitizeLspText(path, 240)}${line !== undefined ? `:${String(line)}` : ""}`,
+        path,
+        ...(line === undefined ? {} : { line }),
+      })
     }
+    if (symbolOnly) return symbols
+
     const fileEntries = files.entries.filter((entry) => entry.type === "file")
-    const trimmed = query.trim()
-    const matched = trimmed.length === 0 ? fileEntries.slice(0, 40) : rank(trimmed, fileEntries, (entry) => entry.path, 40)
-    return matched.map((entry) => ({
+    const matched =
+      rawSearchText.length === 0
+        ? fileEntries.slice(0, 40)
+        : rank(rawSearchText, fileEntries, (entry) => entry.path, 20)
+    const fileItems: QuickItem[] = matched.map((entry) => ({
       id: `file:${entry.path}`,
       kind: "file",
       label: sanitizeLspText(basename(entry.path), 140),
       detail: sanitizeLspText(entry.path, 240),
       path: entry.path,
     }))
-  }, [symbolMode, symbolHits, files.entries, query])
+    return [...fileItems, ...symbols]
+  }, [symbolOnly, symbolHits, files.entries, rawSearchText])
 
   useEffect(() => {
     setSelectedIndex(0)
-  }, [query, symbolMode])
+  }, [query])
 
   const activeIndex = items.length === 0 ? 0 : Math.min(selectedIndex, items.length - 1)
 
@@ -155,8 +158,8 @@ export function IdeQuickOpen({
             maxLength={200}
             autoFocus
             spellCheck={false}
-            placeholder="Open file by name, or type @symbol to search FCG…"
-            aria-label="Quick open file or FCG symbol"
+            placeholder="Search files & symbols via FCG…"
+            aria-label="Search files and FCG symbols"
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onKeyDown}
           />
@@ -165,15 +168,11 @@ export function IdeQuickOpen({
         <div className="palette-list" role="listbox">
           {items.length === 0 ? (
             <div className="popup-empty">
-              {symbolMode
-                ? rawSymbolQuery.trim().length === 0
-                  ? "Type a symbol name after @ to search with FCG."
-                  : loadingSymbols
-                    ? "Searching FCG…"
-                    : "No matching symbols."
+              {loadingSymbols
+                ? "Searching FCG…"
                 : files.loading
                   ? "Indexing workspace files…"
-                  : "No matching files."}
+                  : "No matching files or symbols."}
             </div>
           ) : (
             items.map((item, index) => (
@@ -198,7 +197,7 @@ export function IdeQuickOpen({
         <div className="palette-foot">
           <span>↑↓ Navigate</span>
           <span>↵ Open</span>
-          <span>@ Symbols (FCG)</span>
+          <span>Files & FCG Symbols</span>
           <span className="muted">Esc Close</span>
         </div>
       </div>

@@ -169,6 +169,8 @@ const COMMANDS: &[&str] = &[
     "fcg_lsp_references",
     "fcg_lsp_hover",
     "fcg_lsp_diagnostics",
+    "fcg_lsp_completion",
+    "fcg_lsp_signature_help",
     "fcg_lsp_symbols",
     "fcg_lsp_calls",
     "fcg_lsp_rename_preview",

@@ -6,10 +6,12 @@ import type {
   FcgFindResult,
   FcgImpactResult,
   FcgLspCallEdge,
+  FcgLspCompletionItem,
   FcgLspDiagnostic,
   FcgLspHover,
   FcgLspLocation,
   FcgLspRenamePreview,
+  FcgLspSignatureHelp,
   FcgLspStatus,
   FcgLspSymbol,
   FcgOutlineResult,
@@ -268,6 +270,10 @@ export function createTauriHost(): Host {
       call<FcgLspHover | null>("fcg_lsp_hover", { root, path, line, col }),
     fcgLspDiagnostics: ({ root, path, severity, limit, text }) =>
       call<readonly FcgLspDiagnostic[]>("fcg_lsp_diagnostics", { root, path, ...(severity === undefined ? {} : { severity }), ...(limit === undefined ? {} : { limit }), ...(text === undefined ? {} : { text }) }),
+    fcgLspCompletion: ({ root, path, line, col, limit, text }) =>
+      call<readonly FcgLspCompletionItem[]>("fcg_lsp_completion", { root, path, line, col, ...(limit === undefined ? {} : { limit }), ...(text === undefined ? {} : { text }) }),
+    fcgLspSignatureHelp: ({ root, path, line, col, text }) =>
+      call<FcgLspSignatureHelp | null>("fcg_lsp_signature_help", { root, path, line, col, ...(text === undefined ? {} : { text }) }),
     fcgLspSymbols: ({ root, path, limit }) =>
       call<readonly FcgLspSymbol[]>("fcg_lsp_symbols", { root, path, ...(limit === undefined ? {} : { limit }) }),
     fcgLspCalls: ({ root, path, line, col, direction, limit }) =>

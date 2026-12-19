@@ -173,6 +173,8 @@
     "allow-fcg-lsp-references",
     "allow-fcg-lsp-hover",
     "allow-fcg-lsp-diagnostics",
+    "allow-fcg-lsp-completion",
+    "allow-fcg-lsp-signature-help",
     "allow-fcg-lsp-symbols",
     "allow-fcg-lsp-calls",
     "allow-fcg-lsp-rename-preview",

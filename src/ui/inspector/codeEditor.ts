@@ -1,13 +1,13 @@
-import { autocompletion, closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete"
+import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete"
 import { defaultKeymap, history, historyKeymap, indentWithTab, redo, undo } from "@codemirror/commands"
 import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, StreamLanguage, syntaxHighlighting } from "@codemirror/language"
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search"
 import { Compartment, EditorState, RangeSet, StateEffect, StateField, type Extension, type Range } from "@codemirror/state"
-import { Decoration, type DecorationSet, drawSelection, EditorView, gutter, GutterMarker, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, hoverTooltip, keymap, lineNumbers } from "@codemirror/view"
+import { Decoration, type DecorationSet, drawSelection, EditorView, gutter, GutterMarker, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, hoverTooltip, keymap, lineNumbers, showTooltip, type Tooltip, ViewPlugin, type ViewUpdate } from "@codemirror/view"
 import { tags as t } from "@lezer/highlight"
 import { symbolAtPosition } from "../../app/fcg"
 import { getHost } from "../../host"
-import type { FcgLspDiagnostic } from "../../host/types"
+import type { FcgLspDiagnostic, FcgLspSignatureHelp } from "../../host/types"
 
 /**
  * The Files pane's and IDE's editor (CodeMirror 6). Loaded only when a file is edited, with
@@ -338,6 +338,236 @@ function fcgLspHoverExtension(root: string, path: string): Extension {
   }, { hoverTime: 350 })
 }
 
+function mapLspCompletionType(kind: string): string {
+  switch (kind) {
+    case "method":
+      return "method"
+    case "function":
+    case "constructor":
+      return "function"
+    case "class":
+    case "struct":
+      return "class"
+    case "interface":
+    case "type_param":
+      return "interface"
+    case "enum":
+    case "enum_member":
+      return "enum"
+    case "variable":
+      return "variable"
+    case "constant":
+    case "value":
+      return "constant"
+    case "property":
+    case "field":
+      return "property"
+    case "keyword":
+      return "keyword"
+    case "module":
+      return "namespace"
+    default:
+      return "text"
+  }
+}
+
+function fcgLspCompletionSource(root: string, path: string) {
+  return async (context: CompletionContext): Promise<CompletionResult | null> => {
+    const host = getHost()
+    const fetchCompletion = host.fcgLspCompletion
+    if (fetchCompletion === undefined) return null
+
+    const word = context.matchBefore(/[\w$]+/)
+    const triggerChar = context.matchBefore(/[.:]$/)
+    if (!context.explicit && word === null && triggerChar === null) return null
+
+    const lineInfo = context.state.doc.lineAt(context.pos)
+    const col = context.pos - lineInfo.from + 1
+    try {
+      const rawItems = await fetchCompletion({
+        root,
+        path,
+        line: lineInfo.number,
+        col,
+        limit: 60,
+        text: context.state.sliceDoc(),
+      })
+      if (context.aborted || !Array.isArray(rawItems) || rawItems.length === 0) return null
+      const options: Completion[] = rawItems.map((item, idx) => {
+        const label = sanitizeLspText(item.label, 120)
+        const detail = item.detail ? sanitizeLspText(item.detail, 120) : undefined
+        const info = item.documentation ? sanitizeLspText(item.documentation, 600) : undefined
+        const apply = item.insert_text ? sanitizeLspText(item.insert_text, 240) : undefined
+        return {
+          label,
+          type: mapLspCompletionType(item.kind),
+          ...(detail ? { detail } : {}),
+          ...(info ? { info } : {}),
+          ...(apply ? { apply } : {}),
+          boost: Math.max(-20, 40 - idx),
+        }
+      })
+      return {
+        from: word ? word.from : context.pos,
+        options,
+        validFor: /^[\w$]*$/,
+      }
+    } catch {
+      return null
+    }
+  }
+}
+
+const setSignatureTooltipEffect = StateEffect.define<Tooltip | null>()
+
+const signatureTooltipField = StateField.define<Tooltip | null>({
+  create: () => null,
+  update(value, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(setSignatureTooltipEffect)) return effect.value
+    }
+    if (tr.docChanged && value !== null) {
+      return { ...value, pos: tr.changes.mapPos(value.pos) }
+    }
+    return value
+  },
+  provide: (field) => showTooltip.from(field),
+})
+
+function isInsideCallParens(state: EditorState, pos: number): boolean {
+  const scanStart = Math.max(0, pos - 300)
+  const slice = state.sliceDoc(scanStart, pos)
+  let depth = 0
+  for (let i = slice.length - 1; i >= 0; i--) {
+    const ch = slice[i]
+    if (ch === ")") depth++
+    else if (ch === "(") {
+      if (depth === 0) return true
+      depth--
+    } else if (ch === ";" || ch === "{" || ch === "}") {
+      return false
+    }
+  }
+  return false
+}
+
+function renderSignatureTooltipDom(help: FcgLspSignatureHelp): HTMLElement {
+  const dom = document.createElement("div")
+  dom.className = "cm-sig-tooltip"
+  const sig = help.signatures[help.active_signature] ?? help.signatures[0]
+  if (sig === undefined) return dom
+
+  const labelEl = document.createElement("div")
+  labelEl.className = "cm-sig-label"
+  const activeParam = sig.parameters?.[help.active_parameter]
+  const activeLabel = activeParam?.label
+  if (activeLabel && sig.label.includes(activeLabel)) {
+    const idx = sig.label.indexOf(activeLabel)
+    labelEl.append(document.createTextNode(sig.label.slice(0, idx)))
+    const strong = document.createElement("strong")
+    strong.className = "cm-sig-active-param"
+    strong.textContent = activeLabel
+    labelEl.append(strong)
+    labelEl.append(document.createTextNode(sig.label.slice(idx + activeLabel.length)))
+  } else {
+    labelEl.textContent = sig.label
+  }
+  dom.append(labelEl)
+
+  const docText = sanitizeLspText(activeParam?.documentation ?? sig.documentation, 240)
+  if (docText.length > 0) {
+    const docEl = document.createElement("div")
+    docEl.className = "cm-sig-doc"
+    docEl.textContent = docText
+    dom.append(docEl)
+  }
+  return dom
+}
+
+function fcgLspSignatureHelpExtension(root: string, path: string): Extension {
+  const plugin = ViewPlugin.fromClass(
+    class {
+      private timer: number | undefined
+      private seq = 0
+
+      update(update: ViewUpdate): void {
+        if (!update.docChanged && !update.selectionSet) return
+        if (this.timer !== undefined) {
+          window.clearTimeout(this.timer)
+          this.timer = undefined
+        }
+        const sel = update.state.selection.main
+        if (!sel.empty || !isInsideCallParens(update.state, sel.head)) {
+          this.seq++
+          if (update.state.field(signatureTooltipField) !== null) {
+            queueMicrotask(() => {
+              update.view.dispatch({ effects: setSignatureTooltipEffect.of(null) })
+            })
+          }
+          return
+        }
+        const seq = ++this.seq
+        const head = sel.head
+        this.timer = window.setTimeout(() => {
+          const host = getHost()
+          const fetchSig = host.fcgLspSignatureHelp
+          if (fetchSig === undefined) return
+          const lineInfo = update.view.state.doc.lineAt(head)
+          void fetchSig({
+            root,
+            path,
+            line: lineInfo.number,
+            col: head - lineInfo.from + 1,
+            text: update.view.state.sliceDoc(),
+          })
+            .then((help) => {
+              if (this.seq !== seq) return
+              if (help === null || !Array.isArray(help.signatures) || help.signatures.length === 0) {
+                if (update.view.state.field(signatureTooltipField) !== null) {
+                  update.view.dispatch({ effects: setSignatureTooltipEffect.of(null) })
+                }
+                return
+              }
+              const clampedPos = Math.min(head, update.view.state.doc.length)
+              update.view.dispatch({
+                effects: setSignatureTooltipEffect.of({
+                  pos: clampedPos,
+                  above: true,
+                  strictSide: true,
+                  create: () => ({ dom: renderSignatureTooltipDom(help) }),
+                }),
+              })
+            })
+            .catch(() => {
+              if (this.seq === seq && update.view.state.field(signatureTooltipField) !== null) {
+                update.view.dispatch({ effects: setSignatureTooltipEffect.of(null) })
+              }
+            })
+        }, 140)
+      }
+
+      destroy(): void {
+        this.seq++
+        if (this.timer !== undefined) window.clearTimeout(this.timer)
+      }
+    },
+  )
+  return [
+    signatureTooltipField,
+    plugin,
+    keymap.of([
+      {
+        key: "Escape",
+        run: (view) => {
+          if (view.state.field(signatureTooltipField) === null) return false
+          view.dispatch({ effects: setSignatureTooltipEffect.of(null) })
+          return true
+        },
+      },
+    ]),
+  ]
+}
+
 const highlight = HighlightStyle.define([
   { tag: [t.keyword, t.operatorKeyword, t.modifier, t.controlKeyword, t.definitionKeyword, t.moduleKeyword], color: "var(--syn-token-keyword)" },
   { tag: [t.string, t.special(t.string), t.regexp, t.character], color: "var(--syn-token-string)" },
@@ -369,7 +599,14 @@ const theme = EditorView.theme({
   ".cm-panel input, .cm-panel button": { fontSize: "var(--fs-sm)" },
   ".cm-foldPlaceholder": { backgroundColor: "var(--surface-2)", border: "none", color: "var(--text-3)" },
   ".cm-tooltip": { backgroundColor: "var(--surface-2)", border: "1px solid var(--border)", color: "var(--text)", borderRadius: "var(--radius-sm)", boxShadow: "var(--shadow-2)" },
+  ".cm-tooltip-autocomplete > ul": { fontFamily: "var(--font-mono)", fontSize: "var(--fs-xs)", maxHeight: "240px" },
+  ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--accent-soft)", color: "var(--text)" },
+  ".cm-completionDetail": { color: "var(--text-3)", marginLeft: "var(--sp-8)", fontStyle: "normal" },
   ".cm-fcg-hover": { padding: "var(--sp-6) var(--sp-8)", maxWidth: "460px", maxHeight: "220px", overflow: "auto", whiteSpace: "pre-wrap", fontFamily: "var(--font-mono)", fontSize: "var(--fs-xs)", lineHeight: "1.45" },
+  ".cm-sig-tooltip": { padding: "var(--sp-4) var(--sp-8)", maxWidth: "520px", fontFamily: "var(--font-mono)", fontSize: "var(--fs-xs)", lineHeight: "1.45" },
+  ".cm-sig-label": { whiteSpace: "pre-wrap", color: "var(--text-2)" },
+  ".cm-sig-active-param": { color: "var(--text)", fontWeight: "700", textDecoration: "underline", textUnderlineOffset: "2px" },
+  ".cm-sig-doc": { marginTop: "3px", color: "var(--text-3)", fontFamily: "var(--font-sans)", fontSize: "var(--fs-xs)", whiteSpace: "pre-wrap" },
   ".cm-diag-error": { textDecoration: "underline wavy var(--red)", textUnderlineOffset: "2px" },
   ".cm-diag-warning": { textDecoration: "underline wavy var(--amber)", textUnderlineOffset: "2px" },
   ".cm-diag-info": { textDecoration: "underline dotted var(--blue)", textUnderlineOffset: "2px" },
@@ -690,7 +927,12 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
         indentOnInput(),
         bracketMatching(),
         closeBrackets(),
-        autocompletion({ activateOnTyping: false }),
+        autocompletion({
+          activateOnTyping: options.workspaceRoot !== undefined,
+          ...(options.workspaceRoot === undefined
+            ? {}
+            : { override: [fcgLspCompletionSource(options.workspaceRoot, options.path)] }),
+        }),
         highlightActiveLine(),
         highlightSelectionMatches(),
         syntaxHighlighting(highlight),
@@ -700,7 +942,12 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
         diagnosticsHoverExtension(),
         theme,
         language.of([]),
-        ...(options.workspaceRoot === undefined ? [] : [fcgLspHoverExtension(options.workspaceRoot, options.path)]),
+        ...(options.workspaceRoot === undefined
+          ? []
+          : [
+              fcgLspHoverExtension(options.workspaceRoot, options.path),
+              fcgLspSignatureHelpExtension(options.workspaceRoot, options.path),
+            ]),
         keymap.of([
           { key: "Mod-s", preventDefault: true, run: () => (options.onSave(), true) },
           {
@@ -742,6 +989,7 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
               return true
             },
           },
+          ...completionKeymap,
           ...closeBracketsKeymap,
           ...defaultKeymap,
           ...searchKeymap,

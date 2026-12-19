@@ -284,7 +284,7 @@ export function IdeWorkspace() {
 
         <div className="ide-topbar-actions">
           <IconButton
-            label="Quick Open files & @symbols"
+            label="Quick Open files & symbols"
             kbd="mod+p"
             size="sm"
             active={quickOpen}

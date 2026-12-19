@@ -467,6 +467,8 @@ export interface Host {
   fcgLspReferences?(input: { root: string; path: string; line: number; col: number; includeDeclaration?: boolean; limit?: number }): Promise<readonly FcgLspLocation[]>
   fcgLspHover?(input: { root: string; path: string; line: number; col: number }): Promise<FcgLspHover | null>
   fcgLspDiagnostics?(input: { root: string; path: string; severity?: string; limit?: number; text?: string }): Promise<readonly FcgLspDiagnostic[]>
+  fcgLspCompletion?(input: { root: string; path: string; line: number; col: number; limit?: number; text?: string }): Promise<readonly FcgLspCompletionItem[]>
+  fcgLspSignatureHelp?(input: { root: string; path: string; line: number; col: number; text?: string }): Promise<FcgLspSignatureHelp | null>
   fcgLspSymbols?(input: { root: string; path: string; limit?: number }): Promise<readonly FcgLspSymbol[]>
   fcgLspCalls?(input: { root: string; path: string; line: number; col: number; direction?: "incoming" | "outgoing"; limit?: number }): Promise<readonly FcgLspCallEdge[]>
   fcgLspRenamePreview?(input: { root: string; path: string; line: number; col: number; newName: string }): Promise<FcgLspRenamePreview>
@@ -1030,6 +1032,33 @@ export interface FcgLspDiagnostic {
   readonly code?: string
   readonly source?: string
   readonly message: string
+}
+
+export interface FcgLspCompletionItem {
+  readonly label: string
+  readonly kind: string
+  readonly detail?: string
+  readonly documentation?: string
+  readonly insert_text?: string
+  readonly sort_text?: string
+  readonly filter_text?: string
+}
+
+export interface FcgLspSignatureParameter {
+  readonly label: string
+  readonly documentation?: string
+}
+
+export interface FcgLspSignatureInfo {
+  readonly label: string
+  readonly documentation?: string
+  readonly parameters?: readonly FcgLspSignatureParameter[]
+}
+
+export interface FcgLspSignatureHelp {
+  readonly signatures: readonly FcgLspSignatureInfo[]
+  readonly active_signature: number
+  readonly active_parameter: number
 }
 
 export interface FcgLspSymbol {
