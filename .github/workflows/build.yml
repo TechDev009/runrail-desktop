@@ -194,12 +194,12 @@ jobs:
           (cd runrail && bun install --frozen-lockfile)
           (cd runrail-desktop && bun install --frozen-lockfile)
 
-    - name: Build the engine and daemon sidecars
+      - name: Build the engine and daemon sidecars
         working-directory: runrail-desktop
-      run: |
-        bun scripts/sidecar.ts
-        cargo fetch --locked --manifest-path runraild/Cargo.toml
-        bun run runraild
+        run: |
+          bun scripts/sidecar.ts
+          cargo fetch --locked --manifest-path runraild/Cargo.toml
+          bun run runraild
 
       - name: Rust tests
         if: matrix.rust-tests
