@@ -8,6 +8,7 @@ import {
   CircleStop,
   CircleX,
   CornerDownRight,
+  FolderGit2,
   GitPullRequest,
   Link,
   LoaderCircle,
@@ -364,7 +365,12 @@ function WorkflowDetail({
       <header className="agents-run-head workflows-head">
         <div className="agents-run-title">
           <input className="workflows-name" aria-label="Workflow name" value={draft.name} maxLength={80} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
-          <span className="muted">{project?.name}</span>
+          {project !== undefined && (
+            <span className="workflows-project-badge">
+              <FolderGit2 size={12} aria-hidden />
+              {project.name}
+            </span>
+          )}
         </div>
         <div className="agents-row">
           <Tabs
@@ -391,17 +397,13 @@ function WorkflowDetail({
               <span>{workflow.state === "on" ? "On" : "Off"}</span>
             </span>
           )}
-          {workflow === undefined && onCancel !== undefined ? (
-            <Button size="sm" onClick={onCancel} disabled={busy !== undefined}>
-              Cancel
-            </Button>
-          ) : (
+          {workflow !== undefined && (
             <Button
               size="sm"
               icon={<Play size={14} />}
               loading={busy === "run"}
-              disabled={workflow === undefined || proposedWorkflow || dirty}
-              title={dirty && workflow !== undefined ? "Save your changes first" : undefined}
+              disabled={proposedWorkflow || dirty}
+              title={dirty ? "Save your changes first" : undefined}
               onClick={() => void runOnce()}
             >
               Run once now
@@ -421,7 +423,7 @@ function WorkflowDetail({
             <Inspector projectId={projectId} draft={draft} focus={focus} onChange={setDraft} onFocus={setFocus} />
           </div>
           <p className="form-hint">Runs on this {words.computer} while Runrail is open. A run missed while it was closed starts once when it opens.</p>
-          <div className="agents-row">
+          <div className="agents-row workflows-footer">
             {workflow !== undefined && !proposedWorkflow && (
               <Button
                 icon={<Trash2 size={14} />}
@@ -931,7 +933,10 @@ function StepFields({
               </Select>
             </div>
           </div>
-          <Toggle label="Read only" checked={step.readOnly === true} onChange={(on) => onChange({ ...step, readOnly: on ? true : undefined })} />
+          <div className="toggle-row workflows-readonly">
+            <Toggle label="Read only" checked={step.readOnly === true} onChange={(on) => onChange({ ...step, readOnly: on ? true : undefined })} />
+            <span>Read only</span>
+          </div>
           <p className="form-hint">
             {step.readOnly === true
               ? "The tool can read the code but cannot edit files or run commands, whatever its access says. Use it for text that comes from outside, such as a pull request."

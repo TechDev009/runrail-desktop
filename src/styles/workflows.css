@@ -1,7 +1,8 @@
 /* Workflows: a trigger and a vertical list of steps with side branches. Shares the Agents layout. */
 
 .workflows .agents-detail .workflows-body {
-  max-width: 1040px;
+  max-width: 780px;
+  padding: var(--sp-20) var(--sp-24) var(--sp-28);
 }
 
 .workflows-count {
@@ -48,32 +49,54 @@
 }
 
 .workflows-head {
-  gap: var(--sp-8);
+  gap: var(--sp-10);
+  padding-bottom: var(--sp-12);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .workflows-head .agents-run-title {
   align-self: stretch;
 }
 
-.workflows-head .agents-run-title .muted {
+.workflows-project-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6);
   flex: none;
+  height: var(--control-h-sm);
+  padding: 0 var(--sp-10);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 500;
 }
 
 .workflows-name {
   flex: 1;
   min-width: 0;
-  padding: 0;
-  border: 0;
+  padding: var(--sp-2) var(--sp-8);
+  margin-left: calc(var(--sp-8) * -1);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
   font: inherit;
   font-size: var(--fs-lg);
   font-weight: 600;
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+}
+
+.workflows-name:hover {
+  border-color: var(--border);
+  background: var(--surface-2);
 }
 
 .workflows-name:focus-visible {
   outline: none;
-  box-shadow: 0 1px 0 var(--accent-line);
+  border-color: var(--accent-line);
+  background: var(--surface-2);
 }
 
 .workflows-on {
@@ -81,10 +104,21 @@
   font-size: var(--fs-sm);
 }
 
+.workflows-readonly {
+  gap: var(--sp-8);
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.workflows-footer {
+  padding-top: var(--sp-14);
+  border-top: 1px solid var(--border-subtle);
+}
+
 .workflows-board {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  gap: var(--sp-20);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-16);
   align-items: start;
 }
 
@@ -117,13 +151,12 @@
 
 .workflows-card {
   display: flex;
-  flex: none;
+  flex: 1 1 auto;
   flex-direction: column;
-  width: 420px;
-  max-width: 100%;
-  gap: var(--sp-2);
+  width: 100%;
+  gap: var(--sp-4);
   min-width: 0;
-  padding: var(--sp-8) var(--sp-12);
+  padding: var(--sp-12) var(--sp-14);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius);
   background: var(--surface);
@@ -188,14 +221,14 @@
 }
 
 .workflows-inspector {
-  position: sticky;
-  top: 0;
+  position: static;
+  width: 100%;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-12);
-  padding: var(--sp-12);
+  gap: var(--sp-14);
+  padding: var(--sp-16) var(--sp-20);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--surface-2);
 }
 

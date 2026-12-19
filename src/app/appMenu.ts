@@ -92,6 +92,15 @@ export async function closeWindow(): Promise<void> {
   await getCurrentWindow().close()
 }
 
+function runEditCommand(cmd: "undo" | "redo"): void {
+  const active = document.activeElement
+  if (active?.closest(".cm-editor") != null) {
+    window.dispatchEvent(new CustomEvent("runrail:edit", { detail: cmd }))
+    return
+  }
+  document.execCommand(cmd)
+}
+
 export async function installAppMenu(run: (id: ShortcutId) => void, openLink: (url: string) => void): Promise<void> {
   if (installed || typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return
   installed = true
@@ -126,7 +135,20 @@ export async function installAppMenu(run: (id: ShortcutId) => void, openLink: (u
         ],
       }),
       await Submenu.new({ text: "File", items: await items(FILE) }),
-      await Submenu.new({ text: "Edit", items: [{ item: "Undo" }, { item: "Redo" }, { item: "Separator" }, { item: "Cut" }, { item: "Copy" }, { item: "Paste" }, { item: "SelectAll" }, { item: "Separator" }, ...(await items(FIND))] }),
+      await Submenu.new({
+        text: "Edit",
+        items: [
+          await action("Undo", () => runEditCommand("undo"), "mod+z"),
+          await action("Redo", () => runEditCommand("redo"), "mod+shift+z"),
+          { item: "Separator" },
+          { item: "Cut" },
+          { item: "Copy" },
+          { item: "Paste" },
+          { item: "SelectAll" },
+          { item: "Separator" },
+          ...(await items(FIND)),
+        ],
+      }),
       await Submenu.new({ text: "View", items: [...view, { item: "Separator" }, { item: "Fullscreen" }] }),
       await Submenu.new({ text: "Thread", items: await items(THREAD) }),
       await Submenu.new({

@@ -314,9 +314,8 @@ function IdeFilesTab({
               return (
                 <button key={entry.path} type="button" className={cx("ide-tree-row", active && "is-active")} onClick={() => openIdeFile(threadId, entry.path)} title={entry.path}>
                   <FileText size={13} className="ide-tree-icon" />
-                  <span className="ide-tree-name">{basename(entry.path)}</span>
+                  <span className={cx("ide-tree-name", letter !== undefined && `change-${letter.letter}`)}>{basename(entry.path)}</span>
                   <span className="ide-tree-dir">{entry.path.slice(0, Math.max(0, entry.path.length - basename(entry.path).length - 1))}</span>
-                  {letter !== undefined && <span className={cx("git-letter", `change-${letter.letter}`)}>{letter.letter}</span>}
                 </button>
               )
             })
@@ -356,8 +355,7 @@ function IdeFilesTab({
                       <FileText size={13} className="ide-tree-icon" />
                     </>
                   )}
-                  <span className={cx("ide-tree-name", dirty && "is-dirty")}>{node.name}</span>
-                  {letter !== undefined && <span className={cx("git-letter", `change-${letter.letter}`)}>{letter.letter}</span>}
+                  <span className={cx("ide-tree-name", dirty && "is-dirty", letter !== undefined && `change-${letter.letter}`)}>{node.name}</span>
                 </button>
               )
             })}

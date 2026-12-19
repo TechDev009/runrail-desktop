@@ -1,5 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { Check, ChevronDown, ChevronRight, ChevronsUpDown, CircleCheck, CircleDashed, CircleX, ExternalLink, FileDiff, FolderGit2, GitBranch, GitMerge, GitPullRequest, LoaderCircle, MessagesSquare, RefreshCw, ScanSearch, Search, Users } from "lucide-react"
+import { Check, ChevronDown, ChevronRight, ChevronsUpDown, CircleCheck, CircleDashed, CircleX, ExternalLink, FolderGit2, GitBranch, GitMerge, GitPullRequest, LoaderCircle, MessagesSquare, RefreshCw, ScanSearch, Search, Users } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { openUrl } from "../../app/actions"
 import {
@@ -77,14 +77,41 @@ function entryMatchesProject(entry: ReviewEntry, project: Project): boolean {
   return entry.repo.toLowerCase() === project.name.toLowerCase()
 }
 
+interface RepoFilter {
+  readonly label: string
+  readonly match: (entry: ReviewEntry) => boolean
+}
+
 function ReviewList() {
   const connection = useReviews((state) => state.connection)
   const query = useReviews((state) => state.query)
   const readAt = useReviews((state) => state.readAt)
+  const groups = useReviews((state) => state.groups)
   const projects = useApp((state) => state.projects)
   const gitProjects = useMemo(() => projects.filter((project) => project.git), [projects])
+  const extraRepos = useMemo(() => {
+    const seen = new Map<string, string>()
+    for (const def of REVIEW_GROUPS) {
+      for (const entry of groups[def.id].entries) {
+        if (gitProjects.some((project) => entryMatchesProject(entry, project))) continue
+        const full = `${entry.owner}/${entry.repo}`
+        const key = full.toLowerCase()
+        if (!seen.has(key)) seen.set(key, full)
+      }
+    }
+    return [...seen.values()].sort((a, b) => a.localeCompare(b))
+  }, [groups, gitProjects])
   const [projectFilterId, setProjectFilterId] = useState<string>("all")
-  const projectFilter = useMemo(() => (projectFilterId === "all" ? undefined : gitProjects.find((project) => project.id === projectFilterId)), [gitProjects, projectFilterId])
+  const repoFilter = useMemo<RepoFilter | undefined>(() => {
+    if (projectFilterId === "all") return undefined
+    if (projectFilterId.startsWith("repo:")) {
+      const full = projectFilterId.slice(5)
+      const target = full.toLowerCase()
+      return { label: full, match: (entry) => `${entry.owner}/${entry.repo}`.toLowerCase() === target }
+    }
+    const project = gitProjects.find((item) => item.id === projectFilterId)
+    return project === undefined ? undefined : { label: project.name, match: (entry) => entryMatchesProject(entry, project) }
+  }, [gitProjects, projectFilterId])
   const now = useTicker(true, 30_000)
   const [busy, setBusy] = useState(false)
   const link = parsePullRequestLink(query)
@@ -110,14 +137,19 @@ function ReviewList() {
           {busy ? <Spinner size={14} /> : <RefreshCw size={14} />}
         </IconButton>
       </div>
-      {gitProjects.length > 0 && (
-        <label className="agents-project-row" title="Filter pull requests by project">
+      {(gitProjects.length > 0 || extraRepos.length > 0) && (
+        <label className="agents-project-row" title="Filter pull requests by repository">
           <FolderGit2 size={14} aria-hidden />
-          <Select plain className="agents-project-select" label="Project" value={projectFilterId} onChange={setProjectFilterId}>
-            <option value="all">All projects</option>
+          <Select plain className="agents-project-select" label="Repository" value={projectFilterId} onChange={setProjectFilterId}>
+            <option value="all">All repositories</option>
             {gitProjects.map((project) => (
               <option key={project.id} value={project.id}>
                 {project.name}
+              </option>
+            ))}
+            {extraRepos.map((full) => (
+              <option key={`repo:${full}`} value={`repo:${full}`}>
+                {full}
               </option>
             ))}
           </Select>
@@ -150,7 +182,7 @@ function ReviewList() {
         ) : connection.state !== "ready" ? (
           <div className="reviews-note">Connect GitHub to see your pull requests here.</div>
         ) : (
-          REVIEW_GROUPS.map((group) => <Group key={group.id} id={group.id} label={group.label} empty={group.empty} projectFilter={projectFilter} />)
+          REVIEW_GROUPS.map((group) => <Group key={group.id} id={group.id} label={group.label} empty={group.empty} filter={repoFilter} />)
         )}
       </div>
       {connection.state === "ready" && (
@@ -162,13 +194,13 @@ function ReviewList() {
   )
 }
 
-function Group({ id, label, empty, projectFilter }: { readonly id: ReviewGroup; readonly label: string; readonly empty: string; readonly projectFilter?: Project | undefined }) {
+function Group({ id, label, empty, filter }: { readonly id: ReviewGroup; readonly label: string; readonly empty: string; readonly filter?: RepoFilter | undefined }) {
   const group = useReviews((state) => state.groups[id])
   const selected = useReviews((state) => state.selected)
   const [open, setOpen] = useState(true)
   const now = useTicker(true, 60_000)
-  const visibleEntries = useMemo(() => (projectFilter === undefined ? group.entries : group.entries.filter((entry) => entryMatchesProject(entry, projectFilter))), [group.entries, projectFilter])
-  const displayCount = projectFilter === undefined ? group.total : visibleEntries.length
+  const visibleEntries = useMemo(() => (filter === undefined ? group.entries : group.entries.filter(filter.match)), [group.entries, filter])
+  const displayCount = filter === undefined ? group.total : visibleEntries.length
   return (
     <section className="reviews-group" aria-label={label}>
       <div className="reviews-group-head">
@@ -184,13 +216,13 @@ function Group({ id, label, empty, projectFilter }: { readonly id: ReviewGroup; 
         (group.state === "error" ? (
           <div className="reviews-note is-error">{group.message ?? "Could not read this list."}</div>
         ) : group.state === "ready" && visibleEntries.length === 0 ? (
-          <div className="reviews-note">{projectFilter === undefined ? empty : `No pull requests in ${projectFilter.name}`}</div>
+          <div className="reviews-note">{filter === undefined ? empty : `No pull requests in ${filter.label}`}</div>
         ) : (
           <ul className="reviews-rows">
             {visibleEntries.map((entry) => (
               <Row key={reviewKey(entry)} entry={entry} active={selected !== undefined && reviewKey(selected) === reviewKey(entry)} now={now} />
             ))}
-            {projectFilter === undefined && group.state === "ready" && group.total > group.entries.length && <li className="reviews-more">{group.total - group.entries.length} more on GitHub; search to narrow</li>}
+            {filter === undefined && group.state === "ready" && group.total > group.entries.length && <li className="reviews-more">{group.total - group.entries.length} more on GitHub; search to narrow</li>}
           </ul>
         ))}
     </section>
@@ -459,8 +491,16 @@ function Summary({ detail, refOf, onOpenFile }: { readonly detail: ReviewDetail;
               {checks.items.map((item, index) => (
                 <li key={`${item.name}-${String(index)}`}>
                   <ChecksIcon state={item.state === "skipped" ? "none" : item.state} label={item.state} />
-                  {item.url === undefined ? <span>{item.name}</span> : <button type="button" className="link-button" onClick={() => item.url !== undefined && void openUrl(item.url)}>{item.name}</button>}
-                  <span className="muted">{item.state === "passed" ? "Passed" : item.state === "failed" ? "Failed" : item.state === "pending" ? "Running" : "Skipped"}</span>
+                  {item.url === undefined ? (
+                    <span title={item.name}>{item.name}</span>
+                  ) : (
+                    <button type="button" className="link-button" title={item.name} onClick={() => item.url !== undefined && void openUrl(item.url)}>
+                      {item.name}
+                    </button>
+                  )}
+                  <span className={cx("reviews-check-status", item.state === "passed" ? "tone-green" : item.state === "failed" ? "tone-red" : item.state === "pending" ? "tone-amber" : "muted")}>
+                    {item.state === "passed" ? "Passed" : item.state === "failed" ? "Failed" : item.state === "pending" ? "Running" : "Skipped"}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -611,8 +651,8 @@ function Changes({ detail, refOf, focusFile }: { readonly detail: ReviewDetail; 
             {group.dir.length > 0 && <div className="reviews-dir-name">{group.dir}</div>}
             {group.files.map((file) => (
               <button key={file.path} type="button" className={cx("reviews-file", shown === file.path && "is-active", viewed.includes(file.path) && "is-viewed")} onClick={() => jump(file.path)}>
+                <FileChangeBadge change={file.change} />
                 <span className="reviews-file-name">{file.path.slice(file.path.lastIndexOf("/") + 1)}</span>
-                {file.change === "added" && <span className="muted">new</span>}
                 <span className="reviews-add">+{file.additions}</span>
                 {file.deletions > 0 && <span className="reviews-del">−{file.deletions}</span>}
               </button>
@@ -688,7 +728,7 @@ function FileChanges({
       <header className="reviews-diff-head">
         <button type="button" className="reviews-diff-toggle" aria-expanded={open} onClick={onToggle}>
           {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          <FileDiff size={14} aria-hidden="true" />
+          <FileChangeBadge change={file.change} />
           <span className="reviews-diff-path">{file.path}</span>
           <span className="reviews-add">+{file.additions}</span>
           <span className="reviews-del">−{file.deletions}</span>
@@ -716,6 +756,24 @@ export function fileAnchor(path: string): string {
   let hash = 0x811c9dc5
   for (let index = 0; index < path.length; index += 1) hash = Math.imul(hash ^ path.charCodeAt(index), 0x01000193) >>> 0
   return `review-file-${path.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 80)}-${hash.toString(36)}`
+}
+
+const FILE_CHANGE_META: Record<ReviewDetail["files"][number]["change"], { readonly code: string; readonly label: string }> = {
+  added: { code: "A", label: "Added" },
+  deleted: { code: "D", label: "Deleted" },
+  modified: { code: "M", label: "Modified" },
+  renamed: { code: "R", label: "Renamed" },
+  copied: { code: "C", label: "Copied" },
+  changed: { code: "M", label: "Modified" },
+}
+
+function FileChangeBadge({ change }: { readonly change: ReviewDetail["files"][number]["change"] }) {
+  const meta = FILE_CHANGE_META[change]
+  return (
+    <span className={cx("reviews-change-badge", `is-${change}`)} title={meta.label} aria-label={meta.label}>
+      {meta.code}
+    </span>
+  )
 }
 
 function Badge({ tone, children }: { readonly tone: Tone; readonly children: ReactNode }) {

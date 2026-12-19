@@ -1,7 +1,8 @@
 import { Code2, Columns2, FileText, GitBranch, GitFork, Link2, MessageSquare, PencilLine, PhoneCall, Save, Search, Sparkles, SquareTerminal, TriangleAlert, X } from "lucide-react"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { confirmAction, focusComposer, startNewThread } from "../../app/actions"
 import { fcgGoToDefinition } from "../../app/fcg"
+import { readFileChange } from "../../app/fileChanges"
 import { folderRpc } from "../../app/folderGit"
 import {
   appendIdeDraftReference,
@@ -23,10 +24,10 @@ import { toast, useApp } from "../../app/store"
 import { getHost, toHostError } from "../../host"
 import type { FcgLspDiagnostic, FcgLspStatus } from "../../host/types"
 import { basename } from "../../lib/format"
-import { hasCapability, parseOr, WorkspaceReadSchema, WorkspaceWriteSchema } from "../../protocol/schemas"
+import { hasCapability, parseOr, WorkspaceReadSchema, WorkspaceWriteSchema, type GitEntry } from "../../protocol/schemas"
 import { Button, cx, EmptyState, IconButton, Resizer, Spinner } from "../common"
 import { useGit, useProject, useThread } from "../hooks"
-import type { CodeEditor } from "../inspector/codeEditor"
+import { parsePatchChangedLines, type CodeEditor, type GitLineChangeKind } from "../inspector/codeEditor"
 import { FileFcgDrawer, type FcgDrawerTab } from "../inspector/FcgWidgets"
 import { ThreadView } from "../thread/ThreadView"
 import { IdeBottomPanel, type IdeCallsState, type IdeReferencesState } from "./IdeBottomPanel"
@@ -54,7 +55,7 @@ interface LoadedBuffer {
 
 async function readBuffer(threadId: string, path: string): Promise<LoadedBuffer> {
   try {
-    const parsed = parseOr(WorkspaceReadSchema, await folderRpc(threadId, undefined, "workspace.read", { path, maxBytes: 512 * 1_024 }))
+    const parsed = parseOr(WorkspaceReadSchema, await folderRpc(threadId, undefined, "workspace.read", { path, maxBytes: 256 * 1_024 }))
     if (parsed === undefined) return { loading: false, error: "Could not read this file." }
     return {
       loading: false,
@@ -221,6 +222,21 @@ export function IdeWorkspace() {
   const branchLabel = thread?.worktree?.branch ?? git.status?.branch ?? (project?.git ? "HEAD" : "Local")
   const errorCount = diagnostics.filter((d) => d.severity.toLowerCase() === "error").length
   const warnCount = diagnostics.filter((d) => d.severity.toLowerCase() === "warning").length
+  const gitStatusMap = useMemo(() => {
+    const map = new Map<string, GitEntry>()
+    for (const entry of git.status?.entries ?? []) map.set(entry.path, entry)
+    return map
+  }, [git.status?.entries])
+  const tabGitClass = (entry: GitEntry | undefined): string | undefined => {
+    if (entry === undefined) return undefined
+    if (entry.conflicted) return "change-U"
+    if (entry.untracked) return "change-U"
+    const code = entry.index !== "." && entry.index !== " " ? entry.index : entry.worktree
+    if (code === "A") return "change-A"
+    if (code === "D") return "change-D"
+    if (code === "R") return "change-R"
+    return "change-M"
+  }
 
   return (
     <div className="ide-workspace">
@@ -239,7 +255,7 @@ export function IdeWorkspace() {
               >
                 <button type="button" className="ide-tab-btn" onClick={() => setActiveIdeTab(tab.key)}>
                   <FileText size={13} className="ide-tab-icon" />
-                  <span className="ide-tab-label">{basename(tab.path)}</span>
+                  <span className={cx("ide-tab-label", tabGitClass(gitStatusMap.get(tab.path)))}>{basename(tab.path)}</span>
                   {tab.dirty && <span className="ide-tab-dirty" aria-label="Unsaved changes" />}
                 </button>
                 <button
@@ -478,6 +494,8 @@ function IdeCodeBuffer({
   const [buffer, setBuffer] = useState<LoadedBuffer>({ loading: true })
   const [saving, setSaving] = useState(false)
   const [conflict, setConflict] = useState(false)
+  const [gitChanges, setGitChanges] = useState<ReadonlyMap<number, GitLineChangeKind>>(() => new Map())
+  const [gitNonce, setGitNonce] = useState(0)
   const writable = useApp((state) => hasCapability(state.runtime[tab.threadId]?.contract, "workspace.write"))
   const hostRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<CodeEditor | undefined>(undefined)
@@ -485,6 +503,27 @@ function IdeCodeBuffer({
   const baseHashRef = useRef("")
   const diagnosticsRef = useRef(diagnostics)
   diagnosticsRef.current = diagnostics
+  const gitChangesRef = useRef(gitChanges)
+  gitChangesRef.current = gitChanges
+
+  useEffect(() => {
+    let live = true
+    void readFileChange(tab.threadId, tab.path)
+      .then((file) => {
+        if (!live) return
+        setGitChanges(parsePatchChangedLines(file?.patch))
+      })
+      .catch(() => {
+        if (live) setGitChanges(new Map())
+      })
+    return () => {
+      live = false
+    }
+  }, [tab.threadId, tab.path, gitNonce])
+
+  useEffect(() => {
+    editorRef.current?.setGitChanges(gitChanges)
+  }, [gitChanges])
 
   useEffect(() => {
     let live = true
@@ -517,6 +556,7 @@ function IdeCodeBuffer({
       setIdeTabDirty(tab.key, false)
       setConflict(false)
       setBuffer((prev) => ({ ...prev, content: text, hash: saved.hash }))
+      setGitNonce((n) => n + 1)
       onSaved()
     } catch (error) {
       const failure = toHostError(error)
@@ -585,6 +625,7 @@ function IdeCodeBuffer({
       })
       editorRef.current = editor
       if (diagnosticsRef.current.length > 0) editor.setDiagnostics(diagnosticsRef.current)
+      if (gitChangesRef.current.size > 0) editor.setGitChanges(gitChangesRef.current)
       if (tab.line !== undefined) editor.scrollToLine(tab.line)
       if (onCloseSplit === undefined) editor.focus()
     })

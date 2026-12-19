@@ -2408,8 +2408,8 @@
 }
 
 .composer:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
-  box-shadow: var(--card-edge), 0 0 0 3px var(--accent-soft), var(--card-shadow);
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--border-strong));
+  box-shadow: var(--card-shadow);
 }
 
 :root[data-glass="on"] .composer:not(.is-dragging) {
@@ -4726,13 +4726,17 @@ button.welcome-card:hover > svg {
   display: flex;
   align-items: center;
   gap: var(--sp-4);
-  min-height: 32px;
-  padding: 0 var(--sp-4);
-  border: 0;
-  border-radius: var(--radius-lg);
-  background: transparent;
+  min-height: 34px;
+  padding: var(--sp-2) var(--sp-8);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background: var(--surface-2);
   font-size: var(--fs-sm);
   color: var(--text-2);
+}
+
+:root[data-theme="light"] .thread-bar {
+  background: var(--surface);
 }
 
 .thread-bar-spacer {
@@ -5736,8 +5740,9 @@ button.welcome-card:hover > svg {
   display: flex;
   align-items: center;
   gap: var(--sp-6);
-  padding: var(--sp-4) var(--sp-8);
-  border-bottom: 1px solid var(--border);
+  padding: var(--sp-6) var(--sp-12);
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  border-bottom: 1px solid var(--border-subtle);
   background: var(--surface-2);
   font-size: var(--fs-xs);
 }

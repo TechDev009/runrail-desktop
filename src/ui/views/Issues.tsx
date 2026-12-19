@@ -170,7 +170,7 @@ export function IssuesView() {
       <aside className="reviews-list" aria-label="Issue list">
         <div className="reviews-list-top" data-tauri-drag-region>
           <span className="reviews-title">Issues</span>
-          <span style={{ display: "flex", gap: 4 }}>
+          <span className="issues-header-actions">
             <IconButton label="Refresh issues" size="sm" disabled={loading} onClick={() => void loadList(projectId)}>
               {loading ? <Spinner size={14} /> : <RefreshCw size={14} />}
             </IconButton>
@@ -191,20 +191,21 @@ export function IssuesView() {
 
         <ProjectPicker projects={gitProjects} value={projectId} onChange={setProjectId} />
 
-        <div style={{ padding: "0 8px 8px", display: "flex", flexDirection: "column", gap: 6 }}>
-          <Tabs
-            label="Issue state"
-            value={stateFilter}
-            onChange={setStateFilter}
-            options={[
-              { value: "open", label: "Open" },
-              { value: "closed", label: "Closed" },
-              { value: "all", label: "All" },
-            ]}
-          />
+        <div className="issues-controls">
+          <div className="issues-tabs-wrap">
+            <Tabs
+              label="Issue state"
+              value={stateFilter}
+              onChange={setStateFilter}
+              options={[
+                { value: "open", label: "Open" },
+                { value: "closed", label: "Closed" },
+                { value: "all", label: "All" },
+              ]}
+            />
+          </div>
           <form
             className="reviews-search"
-            style={{ margin: 0 }}
             onSubmit={(event) => {
               event.preventDefault()
               void loadList(projectId)
@@ -219,7 +220,7 @@ export function IssuesView() {
               onChange={(event) => setSearchText(event.target.value)}
             />
           </form>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+          <div className="issues-filters">
             <Select label="Filter by label" value={labelFilter} onChange={setLabelFilter}>
               <option value="">All labels</option>
               {(meta?.labels ?? []).map((label) => (
@@ -272,7 +273,7 @@ export function IssuesView() {
                         <span>#{issue.number}</span>
                         {issue.author !== undefined && <span>· {issue.author}</span>}
                         {issue.commentsCount !== undefined && issue.commentsCount > 0 && (
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                          <span className="issues-comment-count">
                             · <MessageSquare size={11} aria-hidden="true" /> {issue.commentsCount}
                           </span>
                         )}
@@ -296,6 +297,7 @@ export function IssuesView() {
         {creating ? (
           <CreateIssuePane
             projectId={projectId}
+            ownerRepo={ownerRepo}
             meta={meta}
             onCancel={() => setCreating(false)}
             onCreated={handleCreated}
@@ -347,11 +349,13 @@ export function IssuesView() {
 
 function CreateIssuePane({
   projectId,
+  ownerRepo,
   meta,
   onCancel,
   onCreated,
 }: {
   readonly projectId: string
+  readonly ownerRepo: { readonly owner: string; readonly repo: string } | undefined
   readonly meta: IssueMeta | undefined
   readonly onCancel: () => void
   readonly onCreated: (number: number) => Promise<void>
@@ -399,101 +403,105 @@ function CreateIssuePane({
   }
 
   return (
-    <div className="reviews-body">
-      <div className="reviews-summary">
-        <form
-          className="reviews-main"
-          style={{ display: "flex", flexDirection: "column", gap: 12 }}
-          onSubmit={(event) => {
-            event.preventDefault()
-            void submit()
-          }}
-        >
-          <h1 className="reviews-heading">New issue</h1>
-          {error !== undefined && <p className="reviews-note is-error">{error}</p>}
-          <label className="field">
-            <span className="field-label">Title</span>
-            <input
-              className="input"
-              maxLength={256}
-              placeholder="Short, specific summary"
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-            />
-          </label>
-          <label className="field">
-            <span className="field-label">Description</span>
-            <textarea
-              className="textarea"
-              rows={8}
-              placeholder="Context, expected behavior, and reproduction steps"
-              value={body}
-              onChange={(event) => setBody(event.target.value)}
-            />
-          </label>
-          <label className="field">
-            <span className="field-label">Additional labels (comma-separated)</span>
-            <input
-              className="input"
-              placeholder="bug, ui"
-              value={labelsText}
-              onChange={(event) => setLabelsText(event.target.value)}
-            />
-          </label>
-          <div style={{ display: "flex", gap: 8 }}>
-            <Button type="submit" variant="primary" loading={submitting}>
-              Create issue
-            </Button>
-            <Button type="button" onClick={onCancel} disabled={submitting}>
-              Cancel
-            </Button>
-          </div>
-        </form>
-
-        <aside className="reviews-side" aria-label="Issue metadata">
-          {meta !== undefined && meta.labels.length > 0 && (
-            <section>
-              <h2>Labels</h2>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                {meta.labels.map((label) => {
-                  const checked = selectedLabels.includes(label.name)
-                  return (
-                    <button
-                      key={label.name}
-                      type="button"
-                      className={cx("reviews-badge", checked ? "tone-green" : "tone-gray")}
-                      style={{ cursor: "pointer", border: "none" }}
-                      onClick={() => setSelectedLabels(toggle(selectedLabels, label.name))}
-                    >
-                      <Tag size={11} aria-hidden="true" /> {label.name}
-                    </button>
-                  )
-                })}
-              </div>
-            </section>
-          )}
-          {meta !== undefined && meta.assignees.length > 0 && (
-            <section>
-              <h2>Assignees</h2>
-              <ul className="reviews-people">
-                {meta.assignees.map((login) => (
-                  <li key={login}>
-                    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                      <input
-                        type="checkbox"
-                        checked={selectedAssignees.includes(login)}
-                        onChange={() => setSelectedAssignees(toggle(selectedAssignees, login))}
-                      />
-                      <span>{login}</span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </aside>
+    <>
+      <div className="reviews-bar">
+        <span className="issues-bar-title">New issue</span>
+        {ownerRepo !== undefined && (
+          <span className="workflows-project-badge">
+            {ownerRepo.owner}/{ownerRepo.repo}
+          </span>
+        )}
       </div>
-    </div>
+      <div className="reviews-body">
+        <div className="reviews-summary is-single">
+          <form
+            className="reviews-main issues-form-card issues-form-single"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void submit()
+            }}
+          >
+            {error !== undefined && <p className="reviews-note is-error">{error}</p>}
+            <label className="field">
+              <span className="field-label">Title</span>
+              <input
+                className="input"
+                maxLength={256}
+                placeholder="Short, specific summary"
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">Description</span>
+              <textarea
+                className="textarea"
+                rows={10}
+                placeholder="Context, expected behavior, and reproduction steps"
+                value={body}
+                onChange={(event) => setBody(event.target.value)}
+              />
+            </label>
+            {meta !== undefined && meta.labels.length > 0 && (
+              <div className="field">
+                <span className="field-label">Labels</span>
+                <div className="issues-labels">
+                  {meta.labels.map((label) => {
+                    const checked = selectedLabels.includes(label.name)
+                    return (
+                      <button
+                        key={label.name}
+                        type="button"
+                        className={cx("issues-label-chip", checked && "is-active")}
+                        onClick={() => setSelectedLabels(toggle(selectedLabels, label.name))}
+                      >
+                        <Tag size={12} aria-hidden="true" /> {label.name}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+            <label className="field">
+              <span className="field-label">Additional labels (comma-separated)</span>
+              <input
+                className="input"
+                placeholder="bug, ui"
+                value={labelsText}
+                onChange={(event) => setLabelsText(event.target.value)}
+              />
+            </label>
+            {meta !== undefined && meta.assignees.length > 0 && (
+              <div className="field">
+                <span className="field-label">Assignees</span>
+                <ul className="reviews-people issues-assignees-list">
+                  {meta.assignees.map((login) => (
+                    <li key={login}>
+                      <label className="issues-assignee-option">
+                        <input
+                          type="checkbox"
+                          checked={selectedAssignees.includes(login)}
+                          onChange={() => setSelectedAssignees(toggle(selectedAssignees, login))}
+                        />
+                        <span>{login}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div className="issues-form-footer">
+              <Button type="button" onClick={onCancel} disabled={submitting}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" loading={submitting}>
+                Create issue
+              </Button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </>
   )
 }
 
@@ -682,7 +690,7 @@ function IssueDetailPane({
         <div className="reviews-summary">
           <article className="reviews-main">
             {editing ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div className="issues-form">
                 <input
                   className="input"
                   maxLength={256}
@@ -697,7 +705,7 @@ function IssueDetailPane({
                   value={editBody}
                   onChange={(event) => setEditBody(event.target.value)}
                 />
-                <div style={{ display: "flex", gap: 8 }}>
+                <div className="issues-form-actions">
                   <Button size="sm" variant="primary" loading={busy === "save"} onClick={() => void saveEdit()}>
                     Save changes
                   </Button>
@@ -722,22 +730,15 @@ function IssueDetailPane({
               </>
             )}
 
-            <section style={{ marginTop: 24 }}>
+            <section className="issues-comments">
               <h2>Comments ({issue.comments?.length ?? 0})</h2>
               {(issue.comments ?? []).length === 0 ? (
                 <p className="muted">No comments yet.</p>
               ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                <div className="issues-comment-list">
                   {(issue.comments ?? []).map((comment, index) => (
-                    <div
-                      key={`${comment.createdAt ?? index}-${index}`}
-                      style={{
-                        border: "1px solid var(--border, rgba(128,128,128,0.2))",
-                        borderRadius: 8,
-                        padding: 12,
-                      }}
-                    >
-                      <p className="muted" style={{ marginBottom: 6 }}>
+                    <div key={`${comment.createdAt ?? index}-${index}`} className="issues-comment-card">
+                      <p className="issues-comment-meta">
                         {comment.author ?? "Someone"}
                         {comment.createdAt !== undefined ? ` · ${timeAgo(comment.createdAt, now)}` : ""}
                       </p>
@@ -748,7 +749,7 @@ function IssueDetailPane({
               )}
 
               <form
-                style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 8 }}
+                className="issues-comment-form"
                 onSubmit={(event) => {
                   event.preventDefault()
                   void postComment()
@@ -781,18 +782,17 @@ function IssueDetailPane({
             <section>
               <h2>Labels</h2>
               {meta !== undefined && meta.labels.length > 0 ? (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                <div className="issues-labels">
                   {meta.labels.map((label) => {
                     const active = issue.labels.includes(label.name)
                     return (
                       <button
                         key={label.name}
                         type="button"
-                        className={cx("reviews-badge", active ? "tone-green" : "tone-gray")}
-                        style={{ cursor: "pointer", border: "none" }}
+                        className={cx("issues-label-chip", active && "is-active")}
                         onClick={() => void toggleLabel(label.name)}
                       >
-                        <Tag size={11} aria-hidden="true" /> {label.name}
+                        <Tag size={12} aria-hidden="true" /> {label.name}
                       </button>
                     )
                   })}
@@ -800,7 +800,7 @@ function IssueDetailPane({
               ) : issue.labels.length === 0 ? (
                 <p className="muted">None</p>
               ) : (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                <div className="issues-labels">
                   {issue.labels.map((label) => (
                     <span key={label} className="reviews-badge tone-gray">
                       {label}
@@ -816,7 +816,7 @@ function IssueDetailPane({
                 <ul className="reviews-people">
                   {meta.assignees.map((login) => (
                     <li key={login}>
-                      <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                      <label className="issues-assignee-option">
                         <input
                           type="checkbox"
                           checked={(issue.assignees ?? []).includes(login)}

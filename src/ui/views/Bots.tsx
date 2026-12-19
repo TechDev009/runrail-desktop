@@ -1,4 +1,4 @@
-import { Bot, CircleAlert, Play, Plus, Power, RefreshCw, Save, Shield, Square, Trash2 } from "lucide-react"
+import { Bot, CircleAlert, Play, Plus, Power, RefreshCw, Save, Shield, Square, Trash2, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import {
   deleteBot,
@@ -496,9 +496,9 @@ function CreateBotPane({
             {project !== undefined && <p>Runs in {project.name} with its own SOUL.md instructions and isolated memory.</p>}
           </div>
           <span className="agents-spacer" />
-          <Button type="button" size="sm" onClick={onCancel} disabled={submitting}>
-            Cancel
-          </Button>
+          <IconButton label="Close" size="sm" onClick={onCancel} disabled={submitting}>
+            <X size={16} />
+          </IconButton>
         </div>
       </header>
 

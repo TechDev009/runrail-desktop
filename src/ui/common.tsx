@@ -697,7 +697,8 @@ export function Select({
 
   useLayoutEffect(() => {
     if (!open || anchor.current === null) return
-    const rect = anchor.current.getBoundingClientRect()
+    const frame = anchor.current.closest<HTMLElement>(".agents-project-row, .agents-launch-picker") ?? anchor.current
+    const rect = frame.getBoundingClientRect()
     opened.current = rect
     setPosition({ left: rect.left, minWidth: rect.width, ...place(rect, "bottom") })
   }, [open])
@@ -737,7 +738,8 @@ export function Select({
     }
     // Only a scroll that moves the trigger closes the list; a scroll event that lands late from before it opened does not.
     const scroll = (): void => {
-      const now = anchor.current?.getBoundingClientRect()
+      const frame = anchor.current?.closest<HTMLElement>(".agents-project-row, .agents-launch-picker") ?? anchor.current
+      const now = frame?.getBoundingClientRect()
       const then = opened.current
       if (now !== undefined && then !== undefined && (Math.abs(now.top - then.top) > 1 || Math.abs(now.left - then.left) > 1)) close()
     }

@@ -247,15 +247,15 @@ function FindCases({ projectId, existing, onSaved, onCancel }: { readonly projec
   return (
     <div className="agents-body">
       <header className="agents-page-head">
-        <div className="agents-row">
+        <div className="agents-row evals-find-head">
           <div>
             <h1>Find cases</h1>
             <p>Commits that changed code and its tests, newest first. A case is kept only when its tests fail before the commit and pass after it.</p>
           </div>
           <span className="agents-spacer" />
-          <Button size="sm" onClick={onCancel} disabled={saving || validating}>
-            Cancel
-          </Button>
+          <IconButton label="Close" size="sm" onClick={onCancel} disabled={saving || validating}>
+            <X size={16} />
+          </IconButton>
         </div>
       </header>
 
@@ -276,7 +276,7 @@ function FindCases({ projectId, existing, onSaved, onCancel }: { readonly projec
             <span className="mono">{"{tests}"}</span> stands for the case's test files. Without it the whole check runs.
           </span>
         </label>
-        <div className="agents-row">
+        <div className="agents-row evals-find-row">
           <label className="field evals-limit">
             <span className="field-label">Look for</span>
             <Select label="Case count" value={limit} onChange={(next) => setLimit(Number(next))}>
@@ -341,7 +341,7 @@ function FindCases({ projectId, existing, onSaved, onCancel }: { readonly projec
             <div className="agents-card-head">
               <h2>3. Save to suite</h2>
             </div>
-            <div className="agents-row">
+            <div className="agents-row evals-find-row">
               <label className="field evals-name grow">
                 <span className="field-label">Suite name</span>
                 <input className="input" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} />
