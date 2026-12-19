@@ -12,7 +12,7 @@ import { get, set, setLayout, threadById, type AppState } from "./store"
 
 export type WorkspaceMode = "harness" | "ide"
 export type IdeSidebarTab = "files" | "search" | "git" | "outline"
-export type IdeBottomTab = "terminal" | "problems" | "references" | "calls" | "search"
+export type IdeBottomTab = "problems" | "references" | "calls" | "output" | "terminal"
 
 export const MAX_IDE_TABS = 20
 export const MAX_IDE_PATH_CHARS = 1024

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronLeft, ChevronRight, Code2, Columns2, FileText, GitBranch, GitFork, Lightbulb, Link2, MessageSquare, PencilLine, PhoneCall, Save, Search, Sparkles, SquareTerminal, TriangleAlert, Wand2, X } from "lucide-react"
+import { AlertCircle, AlertTriangle, AlignLeft, Check, ChevronLeft, ChevronRight, Code2, Columns2, FileText, GitBranch, GitFork, Lightbulb, PencilLine, ScrollText, Search, SearchCode, Sparkles, SquareTerminal, TriangleAlert, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { confirmAction, focusComposer, startNewThread } from "../../app/actions"
 import { fcgGoToDefinition } from "../../app/fcg"
@@ -18,8 +18,10 @@ import {
   setIdeTabDirty,
   setIdeTerminalOpen,
   useIde,
+  type IdeBottomTab,
   type IdeTab,
 } from "../../app/ide"
+import { logIde, useIdeLogs } from "../../app/ideLogs"
 import { toast, useApp } from "../../app/store"
 import { getHost, toHostError } from "../../host"
 import type { FcgLspCodeAction, FcgLspDiagnostic, FcgLspStatus, FcgLspSymbol } from "../../host/types"
@@ -28,9 +30,9 @@ import { hasCapability, parseOr, WorkspaceReadSchema, WorkspaceWriteSchema, type
 import { Button, cx, EmptyState, IconButton, Resizer, Spinner } from "../common"
 import { useGit, useProject, useThread } from "../hooks"
 import { diffBufferLines, parsePatchChangedLines, parsePatchHunks, sanitizeLspText, type CodeEditor, type CursorSelectionInfo, type GitDiffHunk, type GitLineChangeKind } from "../inspector/codeEditor"
-import { FileFcgDrawer, type FcgDrawerTab } from "../inspector/FcgWidgets"
 import { ThreadView } from "../thread/ThreadView"
 import { IdeBottomPanel, type IdeCallsState, type IdeReferencesState } from "./IdeBottomPanel"
+import { IdeBreadcrumb } from "./IdeBreadcrumb"
 import { IdeQuickOpen } from "./IdeQuickOpen"
 import { IdeRenameBar, type RenameTarget } from "./IdeRenameBar"
 
@@ -45,6 +47,8 @@ import { IdeRenameBar, type RenameTarget } from "./IdeRenameBar"
 
 const unsavedIdeDrafts = new Map<string, { readonly text: string; readonly baseHash: string }>()
 const FORMAT_ON_SAVE_KEY = "runrail:ide:formatOnSave"
+const AUTO_SAVE_DELAY_MS = 750
+const LIVE_POLL_MS = 2500
 
 function readFormatOnSave(): boolean {
   try {
@@ -92,7 +96,6 @@ export function IdeWorkspace() {
   const terminalHeight = useIde((state) => state.terminalHeight)
   const quickOpen = useIde((state) => state.quickOpen)
 
-  const [fcgTab, setFcgTab] = useState<FcgDrawerTab | undefined>(undefined)
   const [cursor, setCursor] = useState<{ readonly line: number; readonly col: number }>({ line: 1, col: 1 })
   const [lspStatus, setLspStatus] = useState<FcgLspStatus | null>(null)
   const [diagnostics, setDiagnostics] = useState<readonly FcgLspDiagnostic[]>([])
@@ -101,8 +104,8 @@ export function IdeWorkspace() {
   const [references, setReferences] = useState<IdeReferencesState | null>(null)
   const [calls, setCalls] = useState<IdeCallsState | null>(null)
   const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null)
+  const logErrorCount = useIdeLogs((state) => state.entries.filter((e) => e.level === "error").length)
   const [formatOnSave, setFormatOnSave] = useState<boolean>(readFormatOnSave)
-  const [searchFocusNonce, setSearchFocusNonce] = useState(0)
   const [outlineOpenNonce, setOutlineOpenNonce] = useState(0)
   const [tabsCanScrollLeft, setTabsCanScrollLeft] = useState(false)
   const [tabsCanScrollRight, setTabsCanScrollRight] = useState(false)
@@ -147,8 +150,7 @@ export function IdeWorkspace() {
       if (key === "f") {
         if (threadId === undefined) return
         event.preventDefault()
-        openIdeBottomTab("search")
-        setSearchFocusNonce((n) => n + 1)
+        setIdeQuickOpen(true)
       } else if (key === "o") {
         if (activeTab === undefined) return
         event.preventDefault()
@@ -200,7 +202,10 @@ export function IdeWorkspace() {
     void host
       .fcgLspStatus(workspaceRoot)
       .then((status) => {
-        if (live) setLspStatus(status)
+        if (live) {
+          setLspStatus(status)
+          logIde("lsp", "info", "status", status?.available ? `FCG LSP ready (${String(status.active_servers ?? 0)} active)` : "FCG LSP unavailable; using FCG graph")
+        }
       })
       .catch(() => {
         if (live) setLspStatus(null)
@@ -405,7 +410,13 @@ export function IdeWorkspace() {
             <Search size={14} />
           </IconButton>
           <IconButton
-            label={splitTab !== undefined ? "Close split editor" : "Split editor side-by-side"}
+            label={
+              splitTab !== undefined
+                ? "Close split editor"
+                : openTabs.length < 2
+                  ? "Open a second file to split editor"
+                  : "Split editor side-by-side"
+            }
             size="sm"
             active={splitTab !== undefined}
             disabled={splitTab === undefined && openTabs.length < 2}
@@ -420,50 +431,11 @@ export function IdeWorkspace() {
           >
             <Columns2 size={14} />
           </IconButton>
-          {activeTab !== undefined && workspaceRoot !== undefined && (
-            <IconButton
-              label="FCG Callers & Outline"
-              size="sm"
-              active={fcgTab !== undefined}
-              onClick={() => setFcgTab((current) => (current === undefined ? "callers" : undefined))}
-            >
-              <GitFork size={14} />
-            </IconButton>
-          )}
-          <IconButton
-            label={terminalOpen ? "Hide bottom panel" : "Show bottom panel"}
-            kbd="mod+j"
-            size="sm"
-            active={terminalOpen}
-            disabled={threadId === undefined}
-            onClick={() => setIdeTerminalOpen(!terminalOpen)}
-          >
-            <SquareTerminal size={15} />
-          </IconButton>
-          <IconButton
-            label={dockOpen ? "Hide Harness dock" : "Show Harness dock"}
-            size="sm"
-            active={dockOpen}
-            onClick={() => setIdeDockOpen(!dockOpen)}
-          >
-            <MessageSquare size={15} />
-          </IconButton>
         </div>
       </div>
 
       <div className="ide-stage">
         <div className="ide-editor-column">
-          {fcgTab !== undefined && activeTab !== undefined && workspaceRoot !== undefined && (
-            <FileFcgDrawer
-              root={workspaceRoot}
-              path={activeTab.path}
-              tab={fcgTab}
-              onTab={setFcgTab}
-              onClose={() => setFcgTab(undefined)}
-              onJump={(targetPath, targetLine) => openIdeFile(activeTab.threadId, targetPath, targetLine)}
-            />
-          )}
-
           {renameTarget !== null && workspaceRoot !== undefined && threadId !== undefined && (
             <IdeRenameBar
               threadId={threadId}
@@ -491,6 +463,7 @@ export function IdeWorkspace() {
                   <IdeCodeBuffer
                     key={activeTab.key}
                     tab={activeTab}
+                    projectId={thread?.projectId}
                     workspaceRoot={workspaceRoot}
                     diagnostics={diagnostics}
                     formatOnSave={formatOnSave}
@@ -502,7 +475,6 @@ export function IdeWorkspace() {
                     onBufferChange={(text) => setLiveDiagText(text)}
                     onCursorChange={(line, col) => setCursor({ line, col })}
                     onFindReferences={(line, col, symbol) => handleFindReferences(activeTab.path, line, col, symbol)}
-                    onFindCalls={(line, col, symbol) => handleFindCalls(activeTab.path, line, col, symbol, calls?.direction ?? "incoming")}
                     onRenameSymbol={(line, col, symbol) => setRenameTarget({ path: activeTab.path, line, col, symbol })}
                   />
                 </div>
@@ -510,13 +482,13 @@ export function IdeWorkspace() {
                   <IdeCodeBuffer
                     key={splitTab.key}
                     tab={splitTab}
+                    projectId={thread?.projectId}
                     workspaceRoot={workspaceRoot}
                     diagnostics={[]}
                     formatOnSave={formatOnSave}
                     onSaved={() => setDiagNonce((n) => n + 1)}
                     onCursorChange={() => undefined}
                     onFindReferences={(line, col, symbol) => handleFindReferences(splitTab.path, line, col, symbol)}
-                    onFindCalls={(line, col, symbol) => handleFindCalls(splitTab.path, line, col, symbol, calls?.direction ?? "incoming")}
                     onRenameSymbol={(line, col, symbol) => setRenameTarget({ path: splitTab.path, line, col, symbol })}
                     onCloseSplit={() => setIdeSplitTab(undefined)}
                   />
@@ -526,6 +498,7 @@ export function IdeWorkspace() {
               <IdeCodeBuffer
                 key={activeTab.key}
                 tab={activeTab}
+                projectId={thread?.projectId}
                 workspaceRoot={workspaceRoot}
                 diagnostics={diagnostics}
                 formatOnSave={formatOnSave}
@@ -537,7 +510,6 @@ export function IdeWorkspace() {
                 onBufferChange={(text) => setLiveDiagText(text)}
                 onCursorChange={(line, col) => setCursor({ line, col })}
                 onFindReferences={(line, col, symbol) => handleFindReferences(activeTab.path, line, col, symbol)}
-                onFindCalls={(line, col, symbol) => handleFindCalls(activeTab.path, line, col, symbol, calls?.direction ?? "incoming")}
                 onRenameSymbol={(line, col, symbol) => setRenameTarget({ path: activeTab.path, line, col, symbol })}
               />
             )}
@@ -546,12 +518,10 @@ export function IdeWorkspace() {
           {terminalOpen && threadId !== undefined && (
             <IdeBottomPanel
               threadId={threadId}
-              workspaceRoot={workspaceRoot}
-              searchFocusNonce={searchFocusNonce}
-              branchLabel={branchLabel}
               height={terminalHeight}
               activeTab={bottomTab}
               activeFilePath={activeTab?.path}
+              workspaceRoot={workspaceRoot}
               diagnostics={diagnostics}
               references={references}
               calls={calls}
@@ -572,52 +542,149 @@ export function IdeWorkspace() {
       </div>
 
       <footer className="ide-statusbar" aria-label="Editor status">
-        <div className="ide-status-group">
-          <span className="ide-status-pill ide-status-branch">
-            <GitBranch size={13} /> {branchLabel}
+        <div className="ide-sb-group">
+          <span className="ide-sb-btn ide-sb-branch" title={`Branch: ${branchLabel}`}>
+            <GitBranch size={13} />
+            <span>{branchLabel}</span>
           </span>
-          <span className={cx("ide-status-pill", "ide-status-lsp", lspStatus?.available && "is-ready")}>
-            <span className="ide-status-dot" />
-            {lspStatus?.available ? `FCG LSP · ${String(lspStatus.active_servers ?? 0)} active` : "FCG Graph"}
-          </span>
+          <span className="ide-sb-divider" aria-hidden />
           {activeTab !== undefined && (
             <button
               type="button"
-              className="ide-status-item ide-status-btn"
-              title="Open Problems panel"
+              className="ide-sb-btn"
+              title="Open Problems"
               onClick={() => openIdeBottomTab("problems")}
             >
               {errorCount === 0 && warnCount === 0 ? (
-                <span className="ide-status-clean">0 issues</span>
+                <span className="ide-sb-clean">
+                  <Check size={12} /> 0
+                </span>
               ) : (
                 <>
-                  <span className={errorCount > 0 ? "ide-status-err" : undefined}>{errorCount} errors</span>
-                  <span>·</span>
-                  <span className={warnCount > 0 ? "ide-status-warn" : undefined}>{warnCount} warnings</span>
+                  {errorCount > 0 && (
+                    <span className="ide-sb-err">
+                      <AlertCircle size={12} /> {errorCount}
+                    </span>
+                  )}
+                  {warnCount > 0 && (
+                    <span className="ide-sb-warn">
+                      <AlertTriangle size={12} /> {warnCount}
+                    </span>
+                  )}
                 </>
               )}
             </button>
           )}
+          <span
+            className={cx("ide-sb-btn", "ide-sb-lsp", lspStatus?.available && "is-ready")}
+            title={lspStatus?.available ? `FCG LSP · ${String(lspStatus.active_servers ?? 0)} active` : "FCG Graph"}
+          >
+            <span className="ide-status-dot" />
+            <span>{lspStatus?.available ? "FCG LSP" : "FCG Graph"}</span>
+          </span>
         </div>
-        <div className="ide-status-group">
+
+        <div className="ide-sb-group">
+          {activeTab !== undefined && (
+            <>
+              <span className="ide-sb-meta" title={activeTab.path}>
+                {cursor.line}:{cursor.col}
+              </span>
+              {(() => {
+                const ext = activeTab.path.includes(".") ? activeTab.path.slice(activeTab.path.lastIndexOf(".") + 1).toUpperCase() : ""
+                return ext.length > 0 && ext.length <= 8 ? <span className="ide-sb-meta">{ext}</span> : null
+              })()}
+            </>
+          )}
           {workspaceRoot !== undefined && (
             <button
               type="button"
-              className={cx("ide-status-item", "ide-status-btn", "ide-status-fmt", formatOnSave && "is-on")}
-              title="Toggle Format on Save (Shift+Alt+F to format manually)"
+              className={cx("ide-sb-btn", "ide-sb-fmt", formatOnSave && "is-on")}
+              title={`Format on Save: ${formatOnSave ? "On" : "Off"} (Shift+Alt+F to format now)`}
               onClick={toggleFormatOnSave}
             >
-              Fmt on Save: {formatOnSave ? "On" : "Off"}
+              Fmt
             </button>
           )}
-          {activeTab !== undefined && (
-            <>
-              <span className="ide-status-item ide-status-path">{activeTab.path}</span>
-              <span className="ide-status-item ide-status-pos">
-                Ln {cursor.line}, Col {cursor.col}
-              </span>
-            </>
-          )}
+          <span className="ide-sb-divider" aria-hidden />
+          {(() => {
+            const togglePanel = (tab: IdeBottomTab): void => {
+              if (terminalOpen && bottomTab === tab) setIdeTerminalOpen(false)
+              else openIdeBottomTab(tab)
+            }
+            return (
+              <>
+                <button
+                  type="button"
+                  className={cx("ide-sb-btn", "ide-sb-icon", terminalOpen && bottomTab === "problems" && "is-active")}
+                  title="Problems"
+                  aria-label="Problems"
+                  aria-pressed={terminalOpen && bottomTab === "problems"}
+                  disabled={threadId === undefined}
+                  onClick={() => togglePanel("problems")}
+                >
+                  <AlertCircle size={14} />
+                  {errorCount > 0 && <span className="ide-sb-dot" aria-hidden />}
+                </button>
+                <button
+                  type="button"
+                  className={cx("ide-sb-btn", "ide-sb-icon", terminalOpen && bottomTab === "references" && "is-active")}
+                  title="References"
+                  aria-label="References"
+                  aria-pressed={terminalOpen && bottomTab === "references"}
+                  disabled={threadId === undefined}
+                  onClick={() => togglePanel("references")}
+                >
+                  <SearchCode size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={cx("ide-sb-btn", "ide-sb-icon", terminalOpen && bottomTab === "calls" && "is-active")}
+                  title="Call Hierarchy"
+                  aria-label="Call Hierarchy"
+                  aria-pressed={terminalOpen && bottomTab === "calls"}
+                  disabled={threadId === undefined}
+                  onClick={() => togglePanel("calls")}
+                >
+                  <GitFork size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={cx("ide-sb-btn", "ide-sb-icon", terminalOpen && bottomTab === "output" && "is-active")}
+                  title="Output / Logs"
+                  aria-label="Output / Logs"
+                  aria-pressed={terminalOpen && bottomTab === "output"}
+                  disabled={threadId === undefined}
+                  onClick={() => togglePanel("output")}
+                >
+                  <ScrollText size={14} />
+                  {logErrorCount > 0 && <span className="ide-sb-dot" aria-hidden />}
+                </button>
+                <button
+                  type="button"
+                  className={cx("ide-sb-btn", "ide-sb-icon", terminalOpen && bottomTab === "terminal" && "is-active")}
+                  title="Terminal (⌘J)"
+                  aria-label="Terminal"
+                  aria-pressed={terminalOpen && bottomTab === "terminal"}
+                  disabled={threadId === undefined}
+                  onClick={() => togglePanel("terminal")}
+                >
+                  <SquareTerminal size={14} />
+                </button>
+              </>
+            )
+          })()}
+          <span className="ide-sb-divider" aria-hidden />
+          <button
+            type="button"
+            className={cx("ide-sb-btn", "ide-sb-icon", "ide-sb-agent", dockOpen && "is-active")}
+            title={dockOpen ? "Hide Agent Dock" : "Show Agent Dock"}
+            aria-label={dockOpen ? "Hide Agent Dock" : "Show Agent Dock"}
+            aria-pressed={dockOpen}
+            onClick={() => setIdeDockOpen(!dockOpen)}
+          >
+            <Sparkles size={14} />
+          </button>
         </div>
       </footer>
 
@@ -628,6 +695,7 @@ export function IdeWorkspace() {
 
 function IdeCodeBuffer({
   tab,
+  projectId,
   workspaceRoot,
   diagnostics,
   formatOnSave = false,
@@ -636,11 +704,11 @@ function IdeCodeBuffer({
   onBufferChange,
   onCursorChange,
   onFindReferences,
-  onFindCalls,
   onRenameSymbol,
   onCloseSplit,
 }: {
   readonly tab: IdeTab
+  readonly projectId?: string
   readonly workspaceRoot?: string
   readonly diagnostics: readonly FcgLspDiagnostic[]
   readonly formatOnSave?: boolean
@@ -649,7 +717,6 @@ function IdeCodeBuffer({
   readonly onBufferChange?: (text: string) => void
   readonly onCursorChange: (line: number, col: number) => void
   readonly onFindReferences: (line: number, col: number, symbol: string) => void
-  readonly onFindCalls: (line: number, col: number, symbol: string) => void
   readonly onRenameSymbol: (line: number, col: number, symbol: string) => void
   readonly onCloseSplit?: () => void
 }) {
@@ -663,20 +730,21 @@ function IdeCodeBuffer({
   const [localCursorLine, setLocalCursorLine] = useState(tab.line ?? 1)
   const [symbols, setSymbols] = useState<readonly FcgLspSymbol[]>([])
   const [symbolsLoading, setSymbolsLoading] = useState(false)
-  const [outlineOpen, setOutlineOpen] = useState(false)
-  const [outlineQuery, setOutlineQuery] = useState("")
-  const [outlineIndex, setOutlineIndex] = useState(0)
   const [quickFixOpen, setQuickFixOpen] = useState(false)
   const [quickFixLoading, setQuickFixLoading] = useState(false)
   const [quickFixActions, setQuickFixActions] = useState<readonly FcgLspCodeAction[]>([])
   const [quickFixError, setQuickFixError] = useState<string | undefined>(undefined)
   const [quickFixRange, setQuickFixRange] = useState<{ readonly startLine: number; readonly endLine: number }>({ startLine: 1, endLine: 1 })
-  const outlineBoxRef = useRef<HTMLDivElement>(null)
-  const outlineInputRef = useRef<HTMLInputElement>(null)
+  const autoSaveTimerRef = useRef<number | null>(null)
+  const savingRef = useRef(false)
+  const conflictRef = useRef(false)
+  const pollInFlightRef = useRef(false)
   const quickFixBoxRef = useRef<HTMLDivElement>(null)
   const quickFixSeqRef = useRef(0)
   const formatOnSaveRef = useRef(formatOnSave)
   formatOnSaveRef.current = formatOnSave
+  conflictRef.current = conflict
+  savingRef.current = saving
   const writable = useApp((state) => hasCapability(state.runtime[tab.threadId]?.contract, "workspace.write"))
   const hostRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<CodeEditor | undefined>(undefined)
@@ -786,27 +854,15 @@ function IdeCodeBuffer({
     }
   }, [workspaceRoot, tab.path, gitNonce])
 
+  // Clear pending auto-save timer on unmount/tab switch.
   useEffect(() => {
-    if (outlineOpenNonce <= 0 || onCloseSplit !== undefined) return
-    setOutlineOpen(true)
-    setOutlineQuery("")
-    setOutlineIndex(0)
-  }, [outlineOpenNonce, onCloseSplit])
-
-  useEffect(() => {
-    if (!outlineOpen) return
-    const raf = window.requestAnimationFrame(() => outlineInputRef.current?.focus())
-    const onDown = (event: MouseEvent): void => {
-      if (outlineBoxRef.current !== null && !outlineBoxRef.current.contains(event.target as Node)) {
-        setOutlineOpen(false)
+    return () => {
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current)
+        autoSaveTimerRef.current = null
       }
     }
-    document.addEventListener("mousedown", onDown)
-    return () => {
-      window.cancelAnimationFrame(raf)
-      document.removeEventListener("mousedown", onDown)
-    }
-  }, [outlineOpen])
+  }, [tab.key])
 
   useEffect(() => {
     if (!quickFixOpen) return
@@ -871,7 +927,9 @@ function IdeCodeBuffer({
       .catch((err) => {
         if (quickFixSeqRef.current !== seq) return
         setQuickFixActions([])
-        setQuickFixError(toHostError(err).message)
+        const msg = toHostError(err).message
+        logIde("lsp", "error", "codeAction", `${tab.path}: ${msg}`)
+        setQuickFixError(msg)
         setQuickFixLoading(false)
       })
   }
@@ -913,14 +971,7 @@ function IdeCodeBuffer({
     return best
   }, [symbols, localCursorLine])
 
-  const filteredSymbols = useMemo(() => {
-    const q = outlineQuery.trim().toLowerCase()
-    if (q.length === 0) return symbols
-    return symbols.filter((sym) => sym.name.toLowerCase().includes(q) || sym.kind.toLowerCase().includes(q))
-  }, [symbols, outlineQuery])
-
   const jumpToSymbol = (sym: FcgLspSymbol): void => {
-    setOutlineOpen(false)
     setLocalCursorLine(sym.line)
     editorRef.current?.scrollToLine(sym.line)
     editorRef.current?.focus()
@@ -950,18 +1001,25 @@ function IdeCodeBuffer({
         toast("info", `No formatting changes for ${basename(tab.path)}.`)
       }
     } catch (error) {
-      if (!silent) toast("error", `Could not format ${basename(tab.path)}: ${toHostError(error).message}`)
+      const msg = toHostError(error).message
+      logIde("lsp", "error", "format", `${tab.path}: ${msg}`)
+      if (!silent) toast("error", `Could not format ${basename(tab.path)}: ${msg}`)
     } finally {
       setFormatting(false)
     }
   }
 
-  const writeBuffer = async (baseHash: string): Promise<void> => {
+  const writeBuffer = async (baseHash: string, allowFormat: boolean): Promise<void> => {
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current)
+      autoSaveTimerRef.current = null
+    }
     const current = editorRef.current
-    if (current === undefined || saving || !writable || baseHash.length === 0) return
+    if (current === undefined || savingRef.current || !writable || baseHash.length === 0) return
     setSaving(true)
+    savingRef.current = true
     try {
-      if (formatOnSaveRef.current) {
+      if (allowFormat && formatOnSaveRef.current) {
         await formatBuffer(true)
       }
       const text = current.text()
@@ -972,20 +1030,29 @@ function IdeCodeBuffer({
       unsavedIdeDrafts.delete(tab.key)
       setIdeTabDirty(tab.key, false)
       setConflict(false)
+      conflictRef.current = false
       setBuffer((prev) => ({ ...prev, content: text, hash: saved.hash }))
+      logIde("editor", "info", "save", `Saved ${tab.path}`)
       setGitNonce((n) => n + 1)
       onSaved()
     } catch (error) {
       const failure = toHostError(error)
-      if (failure.code === "CONTROL_WORKSPACE_CONFLICT") setConflict(true)
-      else toast("error", `Could not save ${basename(tab.path)}: ${failure.message}`)
+      if (failure.code === "CONTROL_WORKSPACE_CONFLICT") {
+        logIde("editor", "warn", "save", `Conflict saving ${tab.path} (changed on disk)`)
+        setConflict(true)
+        conflictRef.current = true
+      } else {
+        logIde("editor", "error", "save", `Failed to save ${tab.path}: ${failure.message}`)
+        if (allowFormat) toast("error", `Could not save ${basename(tab.path)}: ${failure.message}`)
+      }
     } finally {
       setSaving(false)
+      savingRef.current = false
     }
   }
 
-  const saveRef = useRef(() => Promise.resolve())
-  saveRef.current = () => writeBuffer(baseHashRef.current)
+  const saveRef = useRef((_allowFormat = true) => Promise.resolve())
+  saveRef.current = (allowFormat = true) => writeBuffer(baseHashRef.current, allowFormat)
   const formatRef = useRef<(silent: boolean) => Promise<void>>(() => Promise.resolve())
   formatRef.current = (silent: boolean) => formatBuffer(silent)
   const quickFixRef = useRef<(info?: CursorSelectionInfo) => void>(() => undefined)
@@ -1014,11 +1081,21 @@ function IdeCodeBuffer({
           else unsavedIdeDrafts.delete(tab.key)
           applyMergedGitChanges(text)
           onBufferChangeRef.current?.(text)
+          if (autoSaveTimerRef.current !== null) {
+            window.clearTimeout(autoSaveTimerRef.current)
+            autoSaveTimerRef.current = null
+          }
+          if (changed && writable && buffer.truncated !== true && baseHashRef.current.length > 0 && !conflictRef.current) {
+            autoSaveTimerRef.current = window.setTimeout(() => {
+              autoSaveTimerRef.current = null
+              if (!conflictRef.current) void saveRef.current(false)
+            }, AUTO_SAVE_DELAY_MS)
+          }
         },
-        onSave: () => void saveRef.current(),
+        onSave: () => void saveRef.current(true),
         onFormatDocument: () => void formatRef.current(false),
         onQuickFix: (info) => quickFixRef.current(info),
-        onGitHunkReverted: () => toast("info", "Reverted hunk to HEAD (⌘Z to undo, ⌘S to save)."),
+        onGitHunkReverted: () => { logIde("editor", "info", "git", `Reverted hunk in ${tab.path}`); toast("info", "Reverted hunk to HEAD (⌘Z to undo, ⌘S to save).") },
         onCursorChange: (line, col) => {
           setLocalCursorLine(line)
           onCursorChange(line, col)
@@ -1078,15 +1155,63 @@ function IdeCodeBuffer({
     }
   }, [tab.line, tab.jumpNonce])
 
-  const triggerAtCursor = (action: "references" | "calls" | "rename"): void => {
+  // Live disk sync: silently reload clean buffers when changed by an agent on disk;
+  // flag conflict immediately if dirty so auto-save never clobbers external edits.
+  useEffect(() => {
+    if (buffer.loading || buffer.error !== undefined || buffer.truncated === true) return
+    let live = true
+    const checkDisk = (): void => {
+      if (!live || document.visibilityState !== "visible" || pollInFlightRef.current || savingRef.current) return
+      pollInFlightRef.current = true
+      void readBuffer(tab.threadId, tab.path)
+        .then((loaded) => {
+          if (!live || loaded.hash === undefined || loaded.content === undefined) return
+          if (loaded.hash === baseHashRef.current) return
+          const currentText = editorRef.current?.text()
+          const isClean = currentText === undefined || currentText === diskRef.current
+          if (isClean) {
+            baseHashRef.current = loaded.hash
+            diskRef.current = loaded.content
+            unsavedIdeDrafts.delete(tab.key)
+            setIdeTabDirty(tab.key, false)
+            setConflict(false)
+            conflictRef.current = false
+            editorRef.current?.reset(loaded.content)
+            setBuffer((prev) => ({ ...prev, content: loaded.content, hash: loaded.hash }))
+            logIde("editor", "info", "watch", `Reloaded ${tab.path} from disk`)
+            setGitNonce((n) => n + 1)
+            onSaved()
+          } else if (!conflictRef.current) {
+            if (autoSaveTimerRef.current !== null) {
+              window.clearTimeout(autoSaveTimerRef.current)
+              autoSaveTimerRef.current = null
+            }
+            setConflict(true)
+            conflictRef.current = true
+            logIde("editor", "warn", "watch", `${tab.path} changed on disk while dirty`)
+          }
+        })
+        .finally(() => {
+          pollInFlightRef.current = false
+        })
+    }
+    const timer = window.setInterval(checkDisk, LIVE_POLL_MS)
+    window.addEventListener("focus", checkDisk)
+    return () => {
+      live = false
+      window.clearInterval(timer)
+      window.removeEventListener("focus", checkDisk)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab.key, tab.threadId, tab.path, buffer.loading, buffer.error, buffer.truncated])
+
+  const triggerRenameAtCursor = (): void => {
     const info = editorRef.current?.getSelectionInfo()
     if (info === undefined || info.symbol === null) {
       toast("info", "Place the cursor on a symbol first.")
       return
     }
-    if (action === "references") onFindReferences(info.line, info.col, info.symbol)
-    else if (action === "calls") onFindCalls(info.line, info.col, info.symbol)
-    else onRenameSymbol(info.line, info.col, info.symbol)
+    onRenameSymbol(info.line, info.col, info.symbol)
   }
 
   const reloadFromDisk = async (): Promise<void> => {
@@ -1104,23 +1229,13 @@ function IdeCodeBuffer({
     onSaved()
   }
 
-  const handleAskAgent = (): void => {
-    const info = editorRef.current?.getSelectionInfo()
-    const ok = appendIdeDraftReference(tab.threadId, tab.path, info?.line ?? 1, info?.endLine)
-    if (!ok) {
-      toast("error", "Draft is too long to append another code reference.")
-      return
-    }
-    focusComposer()
-  }
-
   const overwriteDisk = async (): Promise<void> => {
     const loaded = await readBuffer(tab.threadId, tab.path)
     if (loaded.hash === undefined) {
       toast("error", loaded.error ?? `Could not reload ${basename(tab.path)}.`)
       return
     }
-    await writeBuffer(loaded.hash)
+    await writeBuffer(loaded.hash, false)
   }
 
   if (buffer.loading) {
@@ -1144,148 +1259,22 @@ function IdeCodeBuffer({
   return (
     <div className="ide-buffer">
       <div className="ide-buffer-bar">
-        <div ref={outlineBoxRef} style={{ position: "relative", display: "inline-flex", alignItems: "center", gap: "4px", minWidth: 0 }}>
-          <span className="ide-breadcrumb" title={tab.path}>
-            {tab.path.split("/").join(" › ")}
-          </span>
-          {workspaceRoot !== undefined && (
-            <button
-              type="button"
-              title="Jump to symbol in file (Cmd+Shift+O)"
-              onClick={() => {
-                setOutlineOpen((prev) => !prev)
-                setOutlineQuery("")
-                setOutlineIndex(0)
-              }}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "3px",
-                padding: "1px 6px",
-                border: "1px solid transparent",
-                borderRadius: "var(--radius-sm)",
-                background: outlineOpen ? "var(--surface-2)" : "transparent",
-                color: activeSymbol ? "var(--text-2)" : "var(--text-3)",
-                fontSize: "var(--fs-xs)",
-                fontFamily: "var(--font-mono)",
-                cursor: "pointer",
-                maxWidth: "240px",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-                flexShrink: 0,
-              }}
-            >
-              <span style={{ color: "var(--text-4)" }}>›</span>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-                {activeSymbol ? sanitizeLspText(activeSymbol.name, 80) : "Outline"}
-              </span>
-              <ChevronDown size={11} style={{ flexShrink: 0, opacity: 0.7 }} />
-            </button>
-          )}
-          {outlineOpen && (
-            <div
-              role="dialog"
-              aria-label="In-file symbol outline"
-              style={{
-                position: "absolute",
-                top: "calc(100% + 4px)",
-                left: 0,
-                zIndex: 40,
-                width: "320px",
-                maxHeight: "300px",
-                display: "flex",
-                flexDirection: "column",
-                background: "var(--surface-2)",
-                border: "1px solid var(--border)",
-                borderRadius: "var(--radius-sm)",
-                boxShadow: "var(--shadow-2)",
-                overflow: "hidden",
-              }}
-            >
-              <div style={{ padding: "6px 8px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", gap: "6px" }}>
-                <input
-                  ref={outlineInputRef}
-                  type="text"
-                  value={outlineQuery}
-                  onChange={(e) => {
-                    setOutlineQuery(e.target.value)
-                    setOutlineIndex(0)
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") {
-                      e.preventDefault()
-                      setOutlineOpen(false)
-                      editorRef.current?.focus()
-                    } else if (e.key === "ArrowDown") {
-                      e.preventDefault()
-                      setOutlineIndex((i) => Math.min(i + 1, Math.max(0, filteredSymbols.length - 1)))
-                    } else if (e.key === "ArrowUp") {
-                      e.preventDefault()
-                      setOutlineIndex((i) => Math.max(0, i - 1))
-                    } else if (e.key === "Enter") {
-                      e.preventDefault()
-                      const target = filteredSymbols[outlineIndex]
-                      if (target !== undefined) jumpToSymbol(target)
-                    }
-                  }}
-                  placeholder="Filter symbols in file…"
-                  aria-label="Filter symbols in file"
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    background: "var(--surface)",
-                    color: "var(--text)",
-                    border: "1px solid var(--border)",
-                    borderRadius: "var(--radius-sm)",
-                    padding: "3px 7px",
-                    fontSize: "var(--fs-xs)",
-                    fontFamily: "var(--font-mono)",
-                    outline: "none",
-                  }}
-                />
-                {symbolsLoading && <Spinner size={11} />}
-              </div>
-              <div style={{ overflow: "auto", flex: 1, padding: "4px" }}>
-                {filteredSymbols.length === 0 ? (
-                  <div className="sidebar-note" style={{ padding: "8px" }}>
-                    {symbolsLoading ? "Loading symbols…" : "No symbols found in this file."}
-                  </div>
-                ) : (
-                  filteredSymbols.map((sym, idx) => (
-                    <button
-                      key={`${sym.name}:${String(sym.line)}:${idx}`}
-                      type="button"
-                      onClick={() => jumpToSymbol(sym)}
-                      onMouseEnter={() => setOutlineIndex(idx)}
-                      style={{
-                        width: "100%",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        padding: "4px 6px",
-                        border: "none",
-                        borderRadius: "var(--radius-sm)",
-                        background: idx === outlineIndex ? "var(--accent-soft)" : "transparent",
-                        color: "var(--text)",
-                        fontSize: "var(--fs-xs)",
-                        textAlign: "left",
-                        cursor: "pointer",
-                      }}
-                    >
-                      <span className="ide-sym-kind">{sanitizeLspText(sym.kind, 20)}</span>
-                      <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: "var(--font-mono)" }}>
-                        {sanitizeLspText(sym.name, 120)}
-                      </span>
-                      <span style={{ color: "var(--text-3)", fontFamily: "var(--font-mono)", flexShrink: 0 }}>:{sym.line}</span>
-                    </button>
-                  ))
-                )}
-              </div>
-            </div>
-          )}
-        </div>
+        <IdeBreadcrumb
+          threadId={tab.threadId}
+          projectId={projectId}
+          path={tab.path}
+          workspaceRoot={workspaceRoot}
+          symbols={symbols}
+          symbolsLoading={symbolsLoading}
+          activeSymbol={activeSymbol}
+          outlineOpenNonce={onCloseSplit === undefined ? outlineOpenNonce : 0}
+          onJumpSymbol={jumpToSymbol}
+          onFocusEditor={() => editorRef.current?.focus()}
+        />
         <div className="pane-toolbar-spacer" />
+        {buffer.truncated === true && <span className="pill is-warn">Read-only (truncated)</span>}
+        {conflict && <span className="ide-save-state is-conflict">Conflict</span>}
+        {!conflict && saving && <span className="ide-save-state">Saving…</span>}
         <div className="ide-lsp-actions">
           {workspaceRoot !== undefined && (
             <>
@@ -1337,32 +1326,17 @@ function IdeCodeBuffer({
                   </div>
                 )}
               </div>
-              <IconButton label="Find references (Shift+F12)" size="sm" onClick={() => triggerAtCursor("references")}>
-                <Link2 size={13} />
-              </IconButton>
-              <IconButton label="Call hierarchy" size="sm" onClick={() => triggerAtCursor("calls")}>
-                <PhoneCall size={13} />
-              </IconButton>
-              <IconButton label="Rename preview (F2)" size="sm" onClick={() => triggerAtCursor("rename")}>
+              <IconButton label="Rename symbol (F2)" size="sm" onClick={triggerRenameAtCursor}>
                 <PencilLine size={13} />
               </IconButton>
               {canSave && (
                 <IconButton label="Format document (Shift+Alt+F)" size="sm" disabled={formatting} onClick={() => void formatRef.current(false)}>
-                  <Wand2 size={13} />
+                  <AlignLeft size={13} />
                 </IconButton>
               )}
             </>
           )}
-          <IconButton label="Ask Agent about selection" size="sm" onClick={handleAskAgent}>
-            <Sparkles size={13} />
-          </IconButton>
         </div>
-        {buffer.truncated === true && <span className="pill is-warn">Read-only (truncated)</span>}
-        {canSave && (
-          <Button size="sm" variant={tab.dirty ? "primary" : "secondary"} kbd="mod+s" icon={<Save size={12} />} disabled={!tab.dirty || saving} onClick={() => void saveRef.current()}>
-            {saving ? "Saving…" : tab.dirty ? "Save" : "Saved"}
-          </Button>
-        )}
         {onCloseSplit !== undefined && (
           <IconButton label="Close split pane" size="sm" onClick={onCloseSplit}>
             <X size={13} />

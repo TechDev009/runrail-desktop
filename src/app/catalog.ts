@@ -276,24 +276,25 @@ export function loadFiles(threadId: string | undefined, projectId: string, force
   return promise
 }
 
-export function useFiles(threadId: string | undefined, projectId: string | undefined, enabled = true, folder?: string): { readonly entries: readonly WorkspaceEntry[]; readonly truncated: boolean; readonly loading: boolean; readonly error?: string; readonly reload: () => void } {
+export function useFiles(threadId: string | undefined, projectId: string | undefined, enabled = true, folder?: string): { readonly entries: readonly WorkspaceEntry[]; readonly truncated: boolean; readonly loading: boolean; readonly error?: string; readonly reload: () => void; readonly silentReload: () => void } {
   const [state, setState] = useState<{ entries: readonly WorkspaceEntry[]; truncated: boolean; loading: boolean; error?: string }>({ entries: [], truncated: false, loading: false })
-  const [nonce, setNonce] = useState(0)
+  const [req, setReq] = useState<{ readonly n: number; readonly quiet: boolean }>({ n: 0, quiet: false })
   useEffect(() => {
     if (!enabled || projectId === undefined) return
     let live = true
-    setState((current) => ({ ...current, loading: true }))
-    loadFiles(threadId, projectId, nonce > 0, folder)
+    if (!req.quiet) setState((current) => ({ ...current, loading: true }))
+    loadFiles(threadId, projectId, req.n > 0, folder)
       .then((index) => {
         if (live) setState({ entries: index.entries, truncated: index.truncated, loading: false })
       })
       .catch((error: unknown) => {
-        if (live) setState({ entries: [], truncated: false, loading: false, error: toHostError(error).message })
+        if (live && !req.quiet) setState({ entries: [], truncated: false, loading: false, error: toHostError(error).message })
       })
     return () => {
       live = false
     }
-  }, [threadId, projectId, enabled, nonce, folder])
-  const reload = useCallback(() => setNonce((value) => value + 1), [])
-  return { ...state, reload }
+  }, [threadId, projectId, enabled, req, folder])
+  const reload = useCallback(() => setReq((prev) => ({ n: prev.n + 1, quiet: false })), [])
+  const silentReload = useCallback(() => setReq((prev) => ({ n: prev.n + 1, quiet: true })), [])
+  return { ...state, reload, silentReload }
 }

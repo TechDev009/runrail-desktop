@@ -1,22 +1,25 @@
-import { AlertCircle, AlertTriangle, ArrowDownLeft, ArrowUpRight, Info, Link2, PhoneCall, Plus, Search, SquareTerminal, X } from "lucide-react"
+import { AlertCircle, AlertTriangle, GitFork, Info, ListTree, Plus, ScrollText, SearchCode, Sparkles, SquareTerminal, Trash2, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
+import { focusComposer } from "../../app/actions"
 import {
   addIdeTerminal,
   closeIdeTerminal,
   defaultIdeTerminal,
   openIdeFile,
   setActiveIdeTerminal,
-  setIdeBottomTab,
   setIdeTerminalHeight,
   setIdeTerminalOpen,
   useIde,
   type IdeBottomTab,
 } from "../../app/ide"
+import { clearIdeLogs, useIdeLogs, type IdeLogChannel, type IdeLogEntry } from "../../app/ideLogs"
 import { PANEL_LIMITS } from "../../app/persist"
-import { getHost, toHostError } from "../../host"
-import type { FcgFindHit, FcgLspCallEdge, FcgLspDiagnostic, FcgLspLocation } from "../../host/types"
+import { get, set, toast } from "../../app/store"
+import type { FcgLspCallEdge, FcgLspDiagnostic, FcgLspLocation } from "../../host/types"
 import { basename } from "../../lib/format"
 import { cx, IconButton, Spinner } from "../common"
+import { fcgFetchImpact, fcgFetchOutline, fcgFetchStats, FCG_INSTALL_HINT, getFcgStatus, summarizeImpact, type ImpactSummary } from "../../app/fcg"
+import type { FcgOutlineEntry, FcgStatsResult, FcgStatus } from "../../host/types"
 import { sanitizeLspText } from "../inspector/codeEditor"
 import { TerminalView } from "../inspector/TerminalPane"
 import { closeTerminal } from "../inspector/terminalRegistry"
@@ -38,45 +41,119 @@ export interface IdeCallsState {
 
 interface IdeBottomPanelProps {
   readonly threadId: string
-  readonly workspaceRoot?: string
-  readonly searchFocusNonce?: number
-  readonly branchLabel: string
   readonly height: number
   readonly activeTab: IdeBottomTab
   readonly activeFilePath?: string
+  readonly workspaceRoot?: string
   readonly diagnostics: readonly FcgLspDiagnostic[]
   readonly references: IdeReferencesState | null
   readonly calls: IdeCallsState | null
   readonly onCallsDirection: (direction: "incoming" | "outgoing") => void
 }
 
+function formatLogTime(ts: number): string {
+  const d = new Date(ts)
+  const hh = String(d.getHours()).padStart(2, "0")
+  const mm = String(d.getMinutes()).padStart(2, "0")
+  const ss = String(d.getSeconds()).padStart(2, "0")
+  return `${hh}:${mm}:${ss}`
+}
+
+function sendLogToAgent(threadId: string, entry: IdeLogEntry): void {
+  const line = `[${formatLogTime(entry.ts)}] [${entry.channel.toUpperCase()} ${entry.level.toUpperCase()}] ${entry.source}: ${entry.message}`
+  const snippet = `Please investigate this IDE log:\n\`\`\`\n${line}\n\`\`\``
+  const prev = get().drafts[threadId] ?? ""
+  const next = prev.trim().length > 0 ? `${prev}\n\n${snippet}` : snippet
+  if (next.length > 24_000) {
+    toast("error", "Draft is too long to append this log entry.")
+    return
+  }
+  set({ drafts: { ...get().drafts, [threadId]: next } })
+  focusComposer()
+}
+
 /**
- * Vertically resizable IDE bottom panel: Terminal · Problems · References · Call Hierarchy · Search.
+ * Vertically resizable IDE bottom drawer (Zed-style Option A):
+ * no persistent tab strip—switching happens via the icon-only buttons in the bottom status bar.
+ * The header shows only the active panel's title, count, and contextual controls.
  * All LSP strings are sanitized (bidi/control stripped) and rendered as plain text.
  */
 export function IdeBottomPanel({
   threadId,
-  workspaceRoot,
-  searchFocusNonce,
-  branchLabel,
   height,
   activeTab,
   activeFilePath,
+  workspaceRoot,
   diagnostics,
   references,
-  calls,
-  onCallsDirection,
 }: IdeBottomPanelProps) {
   const [severityFilter, setSeverityFilter] = useState<"all" | "error" | "warning">("all")
-  const [searchQuery, setSearchQuery] = useState("")
-  const [searchExact, setSearchExact] = useState(false)
-  const [searchLoading, setSearchLoading] = useState(false)
-  const [searchHits, setSearchHits] = useState<readonly FcgFindHit[]>([])
-  const [searchTotal, setSearchTotal] = useState(0)
-  const [searchError, setSearchError] = useState<string | undefined>(undefined)
-  const searchInputRef = useRef<HTMLInputElement>(null)
-  const searchSeqRef = useRef(0)
+  const [logChannel, setLogChannel] = useState<"all" | IdeLogChannel>("all")
+  const [fcgTab, setFcgTab] = useState<"callers" | "outline">("callers")
+  const [fcgIncludeTests, setFcgIncludeTests] = useState(false)
+  const [fcgStatus, setFcgStatus] = useState<FcgStatus | undefined>(undefined)
+  const [fcgOutline, setFcgOutline] = useState<readonly FcgOutlineEntry[]>([])
+  const [fcgImpact, setFcgImpact] = useState<ImpactSummary | undefined>(undefined)
+  const [fcgStats, setFcgStats] = useState<FcgStatsResult | null>(null)
+  const [fcgLoading, setFcgLoading] = useState(false)
+
+  useEffect(() => {
+    if (activeTab !== "calls" || workspaceRoot === undefined) return
+    let live = true
+    void fcgFetchStats(workspaceRoot).then((result) => {
+      if (live) setFcgStats(result)
+    })
+    return () => {
+      live = false
+    }
+  }, [activeTab, workspaceRoot])
+
+  useEffect(() => {
+    if (activeTab !== "calls" || workspaceRoot === undefined || activeFilePath === undefined) return
+    let live = true
+    setFcgLoading(true)
+    void (async () => {
+      const s = await getFcgStatus(workspaceRoot)
+      if (!live) return
+      setFcgStatus(s)
+      if (!s.available) {
+        setFcgStats(null)
+        setFcgLoading(false)
+        return
+      }
+      try {
+        if (fcgTab === "outline") {
+          const entries = await fcgFetchOutline(workspaceRoot, activeFilePath)
+          if (live) setFcgOutline(entries)
+        } else {
+          const res = await fcgFetchImpact(workspaceRoot, activeFilePath, fcgIncludeTests)
+          if (live) setFcgImpact(res === null ? undefined : summarizeImpact(res))
+        }
+      } catch {
+        if (live) {
+          if (fcgTab === "outline") setFcgOutline([])
+          else setFcgImpact(undefined)
+        }
+      } finally {
+        if (live) setFcgLoading(false)
+      }
+    })()
+    return () => {
+      live = false
+    }
+  }, [activeTab, workspaceRoot, activeFilePath, fcgTab, fcgIncludeTests])
   const resizeCleanupRef = useRef<(() => void) | null>(null)
+  const logListRef = useRef<HTMLDivElement>(null)
+
+  const logEntries = useIdeLogs((state) => state.entries)
+  const filteredLogs = useMemo(
+    () => (logChannel === "all" ? logEntries : logEntries.filter((entry) => entry.channel === logChannel)),
+    [logEntries, logChannel],
+  )
+  const logErrorCount = useMemo(
+    () => filteredLogs.filter((entry) => entry.level === "error").length,
+    [filteredLogs],
+  )
 
   const rawTerminals = useIde((state) => state.terminalsByThread[threadId])
   const rawActiveTerminalId = useIde((state) => state.activeTerminalByThread[threadId])
@@ -90,58 +167,9 @@ export function IdeBottomPanel({
   }, [rawActiveTerminalId, terminals, threadId])
 
   useEffect(() => {
-    if (activeTab !== "search") return
-    const id = window.requestAnimationFrame(() => {
-      searchInputRef.current?.focus()
-      searchInputRef.current?.select()
-    })
-    return () => window.cancelAnimationFrame(id)
-  }, [activeTab, searchFocusNonce])
-
-  useEffect(() => {
-    if (activeTab !== "search" || workspaceRoot === undefined) return
-    const trimmed = searchQuery.trim()
-    if (trimmed.length < 2) {
-      searchSeqRef.current++
-      setSearchLoading(false)
-      setSearchHits([])
-      setSearchTotal(0)
-      setSearchError(undefined)
-      return
-    }
-    const host = getHost()
-    const find = host.fcgFind
-    if (find === undefined) {
-      setSearchError("Project search unavailable in this host.")
-      return
-    }
-    const seq = ++searchSeqRef.current
-    setSearchLoading(true)
-    setSearchError(undefined)
-    const timer = window.setTimeout(() => {
-      void find({
-        root: workspaceRoot,
-        query: trimmed,
-        kind: "text",
-        exact: searchExact,
-        maxTokens: 2000,
-      })
-        .then((res) => {
-          if (searchSeqRef.current !== seq) return
-          setSearchHits(Array.isArray(res.hits) ? res.hits : [])
-          setSearchTotal(typeof res.total === "number" ? res.total : res.hits.length)
-          setSearchLoading(false)
-        })
-        .catch((err) => {
-          if (searchSeqRef.current !== seq) return
-          setSearchHits([])
-          setSearchTotal(0)
-          setSearchError(toHostError(err).message)
-          setSearchLoading(false)
-        })
-    }, 200)
-    return () => window.clearTimeout(timer)
-  }, [activeTab, workspaceRoot, searchQuery, searchExact])
+    if (activeTab !== "output" || logListRef.current === null) return
+    logListRef.current.scrollTop = logListRef.current.scrollHeight
+  }, [activeTab, filteredLogs.length])
 
   useEffect(() => () => {
     resizeCleanupRef.current?.()
@@ -179,61 +207,52 @@ export function IdeBottomPanel({
     <section className="ide-terminal-drawer" style={{ height }} aria-label="IDE bottom panel">
       <div className="ide-h-resizer" role="separator" aria-orientation="horizontal" aria-label="Resize bottom panel" onPointerDown={startResize} />
       <div className="ide-terminal-head">
-        <div className="ide-bottom-tabs" role="tablist" aria-label="Bottom panel views">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "terminal"}
-            className={cx("ide-bottom-tab", activeTab === "terminal" && "is-active")}
-            onClick={() => setIdeBottomTab("terminal")}
-          >
-            <SquareTerminal size={13} /> Terminal · {branchLabel}
-            {terminals.length > 1 && <span className="ide-bottom-count">{terminals.length}</span>}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "problems"}
-            className={cx("ide-bottom-tab", activeTab === "problems" && "is-active")}
-            onClick={() => setIdeBottomTab("problems")}
-          >
-            <AlertCircle size={13} /> Problems
-            {diagnostics.length > 0 && (
-              <span className={cx("ide-bottom-count", errorCount > 0 && "is-error")}>{diagnostics.length}</span>
-            )}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "references"}
-            className={cx("ide-bottom-tab", activeTab === "references" && "is-active")}
-            onClick={() => setIdeBottomTab("references")}
-          >
-            <Link2 size={13} /> References
-            {references !== null && !references.loading && (
-              <span className="ide-bottom-count">{references.items.length}</span>
-            )}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "calls"}
-            className={cx("ide-bottom-tab", activeTab === "calls" && "is-active")}
-            onClick={() => setIdeBottomTab("calls")}
-          >
-            <PhoneCall size={13} /> Calls
-            {calls !== null && !calls.loading && <span className="ide-bottom-count">{calls.items.length}</span>}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "search"}
-            className={cx("ide-bottom-tab", activeTab === "search" && "is-active")}
-            onClick={() => setIdeBottomTab("search")}
-          >
-            <Search size={13} /> Search
-            {searchHits.length > 0 && <span className="ide-bottom-count">{searchTotal || searchHits.length}</span>}
-          </button>
+        <div className="ide-drawer-title">
+          {activeTab === "terminal" && (
+            <>
+              <SquareTerminal size={13} />
+              <span>Terminal</span>
+            </>
+          )}
+          {activeTab === "problems" && (
+            <>
+              <AlertCircle size={13} />
+              <span>Problems</span>
+              {diagnostics.length > 0 && (
+                <span className={cx("ide-bottom-count", errorCount > 0 && "is-error")}>{diagnostics.length}</span>
+              )}
+            </>
+          )}
+          {activeTab === "references" && (
+            <>
+              <SearchCode size={13} />
+              <span>References</span>
+              {references !== null && !references.loading && (
+                <span className="ide-bottom-count">{references.items.length}</span>
+              )}
+            </>
+          )}
+          {activeTab === "calls" && (
+            <>
+              <GitFork size={13} />
+              <span>Calls</span>
+              {fcgTab === "callers" && fcgImpact !== undefined && fcgImpact.topCallers.length > 0 && (
+                <span className="ide-bottom-count">{fcgImpact.topCallers.length}</span>
+              )}
+              {fcgTab === "outline" && fcgOutline.length > 0 && (
+                <span className="ide-bottom-count">{fcgOutline.length}</span>
+              )}
+            </>
+          )}
+          {activeTab === "output" && (
+            <>
+              <ScrollText size={13} />
+              <span>Output</span>
+              {filteredLogs.length > 0 && (
+                <span className={cx("ide-bottom-count", logErrorCount > 0 && "is-error")}>{filteredLogs.length}</span>
+              )}
+            </>
+          )}
         </div>
 
         <div className="ide-bottom-actions">
@@ -293,15 +312,54 @@ export function IdeBottomPanel({
               </button>
             </div>
           )}
-          {activeTab === "calls" && calls !== null && (
-            <div className="segmented segmented-sm">
-              <button type="button" className={cx("segment", calls.direction === "incoming" && "is-active")} onClick={() => onCallsDirection("incoming")}>
-                <ArrowDownLeft size={11} /> Callers
-              </button>
-              <button type="button" className={cx("segment", calls.direction === "outgoing" && "is-active")} onClick={() => onCallsDirection("outgoing")}>
-                <ArrowUpRight size={11} /> Callees
-              </button>
-            </div>
+          {activeTab === "calls" && (
+            <>
+              {fcgStatus?.available === true && (fcgStats?.saved_tokens ?? 0) > 0 && (
+                <span
+                  className="fcg-line"
+                  title={`fcg saved ${(fcgStats?.saved_tokens ?? 0).toLocaleString()} tokens across ${fcgStats?.total_calls ?? 0} calls`}
+                >
+                  {fcgStats?.savings_pct === undefined ? `${(fcgStats?.saved_tokens ?? 0).toLocaleString()} tok saved` : `${Math.round(fcgStats.savings_pct)}% saved`}
+                </span>
+              )}
+              {fcgTab === "callers" && fcgStatus?.available === true && (
+                <label className="fcg-test-toggle">
+                  <input type="checkbox" checked={fcgIncludeTests} onChange={(e) => setFcgIncludeTests(e.target.checked)} />
+                  tests
+                </label>
+              )}
+              <div className="segmented segmented-sm">
+                <button type="button" className={cx("segment", fcgTab === "outline" && "is-active")} onClick={() => setFcgTab("outline")}>
+                  <ListTree size={11} /> Outline
+                </button>
+                <button type="button" className={cx("segment", fcgTab === "callers" && "is-active")} onClick={() => setFcgTab("callers")}>
+                  <GitFork size={11} /> Callers
+                </button>
+              </div>
+            </>
+          )}
+          {activeTab === "output" && (
+            <>
+              <div className="segmented segmented-sm">
+                <button type="button" className={cx("segment", logChannel === "all" && "is-active")} onClick={() => setLogChannel("all")}>
+                  All
+                </button>
+                <button type="button" className={cx("segment", logChannel === "lsp" && "is-active")} onClick={() => setLogChannel("lsp")}>
+                  LSP
+                </button>
+                <button type="button" className={cx("segment", logChannel === "editor" && "is-active")} onClick={() => setLogChannel("editor")}>
+                  Editor
+                </button>
+              </div>
+              <IconButton
+                label="Clear logs"
+                size="sm"
+                disabled={filteredLogs.length === 0}
+                onClick={() => clearIdeLogs(logChannel === "all" ? undefined : logChannel)}
+              >
+                <Trash2 size={13} />
+              </IconButton>
+            </>
           )}
           <IconButton label="Close bottom panel" size="sm" onClick={() => setIdeTerminalOpen(false)}>
             <X size={14} />
@@ -365,7 +423,7 @@ export function IdeBottomPanel({
                   title={loc.external === true ? "External symbol (outside workspace)" : loc.path}
                   onClick={() => openIdeFile(threadId, loc.path, loc.line)}
                 >
-                  <Link2 size={12} className="ide-tree-icon" />
+                  <SearchCode size={12} className="ide-tree-icon" />
                   <span className="ide-bottom-msg">{sanitizeLspText(loc.path, 512)}</span>
                   {loc.external === true && <span className="ide-bottom-meta">external</span>}
                   <span className="ide-bottom-loc">
@@ -375,133 +433,82 @@ export function IdeBottomPanel({
               ))
             )}
           </div>
-        ) : activeTab === "search" ? (
-          <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
-                padding: "6px 10px",
-                borderBottom: "1px solid var(--border)",
-                flexShrink: 0,
-              }}
-            >
-              <Search size={13} style={{ color: "var(--text-3)", flexShrink: 0 }} />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search across project files (Cmd+Shift+F)…"
-                aria-label="Search across project files"
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  background: "var(--surface)",
-                  color: "var(--text)",
-                  border: "1px solid var(--border)",
-                  borderRadius: "var(--radius-sm)",
-                  padding: "4px 8px",
-                  fontSize: "var(--fs-xs)",
-                  fontFamily: "var(--font-mono)",
-                  outline: "none",
-                }}
-              />
-              <button
-                type="button"
-                className={cx("segment", searchExact && "is-active")}
-                title="Toggle exact match"
-                onClick={() => setSearchExact((prev) => !prev)}
-                style={{
-                  padding: "3px 8px",
-                  fontSize: "var(--fs-xs)",
-                  border: "1px solid var(--border)",
-                  borderRadius: "var(--radius-sm)",
-                  background: searchExact ? "var(--accent-soft)" : "var(--surface)",
-                  color: searchExact ? "var(--text)" : "var(--text-3)",
-                  cursor: "pointer",
-                }}
-              >
-                Exact
-              </button>
-              {searchLoading ? (
-                <Spinner size={12} />
-              ) : searchQuery.trim().length >= 2 ? (
-                <span style={{ fontSize: "var(--fs-xs)", color: "var(--text-3)", whiteSpace: "nowrap" }}>
-                  {searchTotal} {searchTotal === 1 ? "match" : "matches"}
-                </span>
-              ) : null}
-            </div>
-            <div className="ide-bottom-list" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-              {workspaceRoot === undefined ? (
-                <div className="sidebar-note">Open a local workspace to search across project files.</div>
-              ) : searchQuery.trim().length < 2 ? (
-                <div className="sidebar-note">Type at least 2 characters to search across the project via FCG.</div>
-              ) : searchError !== undefined ? (
-                <div className="sidebar-note">{searchError}</div>
-              ) : searchLoading && searchHits.length === 0 ? (
-                <div className="pane-loading">
-                  <Spinner size={12} /> Searching project…
+        ) : activeTab === "output" ? (
+          <div className="ide-bottom-list" ref={logListRef}>
+            {filteredLogs.length === 0 ? (
+              <div className="sidebar-note">No IDE output logged yet. LSP status, formatting, saves, and errors appear here.</div>
+            ) : (
+              filteredLogs.map((entry) => (
+                <div key={entry.id} className={cx("ide-log-row", `is-${entry.level}`)}>
+                  <span className="ide-log-time">{formatLogTime(entry.ts)}</span>
+                  <span className={cx("ide-log-level", `is-${entry.level}`)}>{entry.level.toUpperCase()}</span>
+                  <span className="ide-log-channel">{entry.channel}</span>
+                  <span className="ide-log-source">{entry.source}</span>
+                  <span className="ide-log-msg" title={entry.message}>{entry.message}</span>
+                  <button
+                    type="button"
+                    className="ide-log-send"
+                    title="Send log line to Agent dock"
+                    aria-label="Send log line to Agent dock"
+                    onClick={() => sendLogToAgent(threadId, entry)}
+                  >
+                    <Sparkles size={12} />
+                  </button>
                 </div>
-              ) : searchHits.length === 0 ? (
-                <div className="sidebar-note">No matches for “{searchQuery.trim()}”.</div>
-              ) : (
-                searchHits.map((hit, index) => {
-                  const hitPath = hit.path ?? hit.file_path ?? ""
-                  const hitLine = hit.line ?? hit.line_start ?? 1
-                  const snippet = sanitizeLspText(hit.snippet ?? hit.signature ?? hit.symbol ?? "", 240)
-                  return (
-                    <button
-                      key={`${hitPath}:${String(hitLine)}:${index}`}
-                      type="button"
-                      className="ide-bottom-row"
-                      disabled={hitPath.length === 0}
-                      onClick={() => {
-                        if (hitPath.length > 0) openIdeFile(threadId, hitPath, hitLine)
-                      }}
-                    >
-                      <span className="ide-bottom-meta" style={{ flexShrink: 0 }}>
-                        {basename(hitPath)}:{hitLine}
-                      </span>
-                      <span className="ide-bottom-msg" style={{ fontFamily: "var(--font-mono)", fontSize: "var(--fs-xs)" }}>
-                        {snippet || hitPath}
-                      </span>
-                      <span className="ide-bottom-loc">{hitPath}</span>
-                    </button>
-                  )
-                })
-              )}
-            </div>
+              ))
+            )}
           </div>
         ) : (
           <div className="ide-bottom-list">
-            {calls === null ? (
-              <div className="sidebar-note">Place the cursor on a function and click Calls to inspect incoming/outgoing call hierarchy via FCG LSP.</div>
-            ) : calls.loading ? (
-              <div className="pane-loading">
-                <Spinner size={12} /> Loading {calls.direction} calls for {calls.symbol}…
+            {workspaceRoot === undefined || activeFilePath === undefined ? (
+              <div className="fcg-empty">Open a local file to inspect its callers and symbol outline.</div>
+            ) : fcgLoading ? (
+              <div className="fcg-empty">
+                <Spinner size={12} /> Loading…
               </div>
-            ) : calls.error !== undefined ? (
-              <div className="sidebar-note">{calls.error}</div>
-            ) : calls.items.length === 0 ? (
-              <div className="sidebar-note">No {calls.direction} calls found for “{calls.symbol}”.</div>
+            ) : fcgStatus?.available !== true ? (
+              <div className="fcg-empty">
+                <code>fcg</code> not found. Install independently: <code>{fcgStatus?.installHint ?? FCG_INSTALL_HINT}</code>
+              </div>
+            ) : fcgTab === "outline" ? (
+              fcgOutline.length === 0 ? (
+                <div className="fcg-empty">No symbols indexed for {basename(activeFilePath)}.</div>
+              ) : (
+                <ul className="fcg-list">
+                  {fcgOutline.map((entry, idx) => (
+                    <li key={`${entry.path}:${entry.line_start}:${String(idx)}`}>
+                      <button type="button" className="fcg-row" onClick={() => openIdeFile(threadId, entry.path, entry.line_start)}>
+                        <span className="fcg-kind">{entry.kind}</span>
+                        <span className="fcg-sig" title={entry.signature}>
+                          {entry.signature}
+                        </span>
+                        <span className="fcg-line">:{entry.line_start}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )
+            ) : fcgImpact === undefined || fcgImpact.topCallers.length === 0 ? (
+              <div className="fcg-empty">
+                No callers found for {basename(activeFilePath)}
+                {fcgImpact !== undefined && fcgImpact.hiddenTests > 0 && !fcgIncludeTests ? ` (${fcgImpact.hiddenTests} test callers hidden)` : "."}
+              </div>
             ) : (
-              calls.items.map((edge, index) => (
-                <button
-                  key={`${edge.path}:${edge.name}:${String(edge.line)}:${index}`}
-                  type="button"
-                  className="ide-bottom-row"
-                  disabled={edge.external === true}
-                  onClick={() => openIdeFile(threadId, edge.path, edge.call_sites[0] ?? edge.line)}
-                >
-                  <span className="ide-sym-kind">{sanitizeLspText(edge.kind, 24)}</span>
-                  <span className="ide-bottom-msg">{sanitizeLspText(edge.name, 160)}</span>
-                  <span className="ide-bottom-loc">
-                    {basename(edge.path)}:{edge.call_sites[0] ?? edge.line}
-                  </span>
-                </button>
-              ))
+              <ul className="fcg-list">
+                {fcgImpact.topCallers.map((hit, idx) => (
+                  <li key={`${hit.file_path}:${hit.line_start}:${String(idx)}`}>
+                    <button type="button" className="fcg-row" onClick={() => openIdeFile(threadId, hit.file_path, hit.line_start)}>
+                      <span className="fcg-kind">{hit.edge_kind}</span>
+                      <span className="fcg-sig" title={`${hit.file_path}:${hit.line_start}`}>
+                        {hit.symbol ?? basename(hit.file_path)}
+                      </span>
+                      <span className="fcg-line">
+                        {basename(hit.file_path)}:{hit.line_start}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
         )}

@@ -111,7 +111,6 @@ export function IdeSidebar() {
     const projectThreads = threads
       .filter((t) => t.projectId === item.id && t.archived !== true)
       .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, 6)
     pickerItems.push({ id: `head:${item.id}`, heading: item.name })
     if (projectThreads.length === 0) {
       pickerItems.push({
@@ -221,6 +220,18 @@ function IdeFilesTab({
   const debounced = useDebounced(query, 80)
   const [openDirs, setOpenDirs] = useState<ReadonlySet<string>>(() => new Set(["src"]))
   const scrollRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const refresh = (): void => {
+      if (document.visibilityState === "visible") files.silentReload()
+    }
+    const timer = window.setInterval(refresh, 4000)
+    window.addEventListener("focus", refresh)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener("focus", refresh)
+    }
+  }, [files.silentReload])
 
   const statusMap = useMemo(() => {
     const map = new Map<string, GitEntry>()
