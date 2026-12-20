@@ -220,25 +220,28 @@ export function notaryCredentials(env: Readonly<Record<string, string | undefine
 }
 
 export const macEngine = (app: string): string => join(app, "Contents", "MacOS", "runrail")
+export const macDaemon = (app: string): string => join(app, "Contents", "MacOS", "runraild")
 
 export interface MacSigning {
   readonly app: string
   readonly identity: string
-  /** The app's bundle identifier; the engine is signed as `<identifier>.engine`. */
+  /** The app's bundle identifier; the engine is signed as `<identifier>.engine` and the daemon as `<identifier>.runraild`. */
   readonly identifier: string
   readonly appEntitlements: string
   readonly engineEntitlements: string
 }
 
 /**
- * The codesign runs, inside out: the engine with its own entitlements, then the bundle, which signs
- * the app binary and seals the engine's signature. Tauri's bundler signs every binary with one
- * entitlements file, and only the engine should get JIT.
+ * The codesign runs, inside out: the engine with its own entitlements, the headless daemon with
+ * no entitlements, then the bundle, which signs the app binary and seals both sidecars'
+ * signatures. Tauri's bundler signs every binary with one entitlements file, and only the engine
+ * should get JIT.
  */
 export function macSignCommands(signing: MacSigning): string[][] {
   const base = ["codesign", "--force", "--options", "runtime", "--sign", signing.identity, ...(signing.identity === "-" ? [] : ["--timestamp"])]
   return [
     [...base, "--identifier", `${signing.identifier}.engine`, "--entitlements", signing.engineEntitlements, macEngine(signing.app)],
+    [...base, "--identifier", `${signing.identifier}.runraild`, macDaemon(signing.app)],
     [...base, "--entitlements", signing.appEntitlements, signing.app],
   ]
 }
@@ -363,10 +366,10 @@ function machOFiles(dir: string): string[] {
   return found
 }
 
-function checkSignature(path: string, entitlementsFile: string): void {
+function checkSignature(path: string, entitlementsFile?: string): void {
   const shown = run(["codesign", "-dv", "--entitlements", "-", "--xml", path], { capture: true })
   const granted = grantedEntitlements(shown.stdout)
-  const expected = grantedEntitlements(readFileSync(entitlementsFile, "utf8"))
+  const expected = entitlementsFile === undefined ? [] : grantedEntitlements(readFileSync(entitlementsFile, "utf8"))
   if (granted.join() !== expected.join()) throw new Error(`${basename(path)} is signed with [${granted.join(", ")}], expected [${expected.join(", ")}]`)
   const flags = /flags=0x[0-9a-f]+\(([^)]*)\)/.exec(shown.stderr)?.[1]?.split(",") ?? []
   if (!flags.includes("runtime")) throw new Error(`${basename(path)} is not signed with the hardened runtime`)
@@ -420,13 +423,17 @@ function buildMac(root: string, argv: readonly string[]): void {
     rmSync(`${archive}.sig`, { force: true })
 
     const main = join(appPath, "Contents", "MacOS", run(["plutil", "-extract", "CFBundleExecutable", "raw", "-o", "-", join(appPath, "Contents", "Info.plist")], { capture: true }).stdout.trim())
-    const unexpected = machOFiles(appPath).filter((path) => path !== main && path !== macEngine(appPath))
+    const unexpected = machOFiles(appPath).filter((path) => path !== main && path !== macEngine(appPath) && path !== macDaemon(appPath))
     if (unexpected.length > 0) throw new Error(`the signing plan does not cover ${unexpected.join(", ")}`)
     for (const command of macSignCommands({ app: appPath, identity: options.identity, identifier: app.identifier, ...entitlements })) run(command)
     run(["codesign", "--verify", "--strict", "--deep", "--verbose=2", appPath])
     checkSignature(macEngine(appPath), entitlements.engineEntitlements)
+    checkSignature(macDaemon(appPath))
     checkSignature(main, entitlements.appEntitlements)
-    if (options.arch === (process.arch === "arm64" ? "aarch64" : "x64")) run([macEngine(appPath), "--version"], { capture: true })
+    if (options.arch === (process.arch === "arm64" ? "aarch64" : "x64")) {
+      run([macEngine(appPath), "--version"], { capture: true })
+      run([macDaemon(appPath), "--version"], { capture: true })
+    }
 
     if (notary !== undefined) {
       const zip = join(scratch, `${app.productName}.zip`)
