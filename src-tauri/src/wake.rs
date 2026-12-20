@@ -284,6 +284,7 @@ mod systemd {
     }
 
     /// systemd's user manager runs for this login: its private socket is there.
+    #[allow(unsafe_code)]
     fn user_manager() -> bool {
         // SAFETY: getuid has no preconditions and cannot fail.
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() })));

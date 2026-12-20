@@ -258,6 +258,7 @@ fn tray_host() -> bool {
 
 /// The names libappindicator-sys loads, in its order.
 #[cfg(target_os = "linux")]
+#[allow(unsafe_code)]
 fn indicator_library() -> bool {
     [c"libayatana-appindicator3.so.1", c"libappindicator3.so.1", c"libayatana-appindicator3.so", c"libappindicator3.so"].iter().any(|name| {
         // SAFETY: a valid C string; the handle is closed again at once.
