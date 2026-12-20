@@ -64,7 +64,7 @@ export function RememberCard({ threadId }: { readonly threadId: string }) {
         </ul>
       )}
       {suggestions?.state === "ready" && suggestions.items.some((item) => item.state === "kept") && (
-        <Button size="sm" className="remember-row" onClick={() => set({ view: { kind: "memory" } })}>
+        <Button size="sm" className="remember-row" onClick={() => set({ settings: "memory" })}>
           Open Memory
         </Button>
       )}

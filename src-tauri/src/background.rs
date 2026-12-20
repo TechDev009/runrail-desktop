@@ -196,7 +196,7 @@ pub fn menu_action(app: &AppHandle, id: &str) {
 fn refresh_tray(background: &Background) {
     let lines = background.lines.lock().map(|lines| lines.clone()).unwrap_or_default();
     // Cloned out, so no lock is held while a menu change waits on the main thread.
-    let Some(tray) = background.tray.lock().ok().and_then(|tray| tray.clone()) else { return };
+    let Some(tray) = background.tray.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() else { return };
     for (index, item) in tray.lines.iter().enumerate() {
         let text = lines.get(index).cloned().unwrap_or_default();
         let _ = item.set_text(if text.is_empty() { " " } else { &text });

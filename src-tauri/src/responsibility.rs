@@ -33,8 +33,9 @@ fn own_pid() -> libc::pid_t {
 #[allow(unsafe_code)]
 fn executable(pid: libc::pid_t) -> Option<PathBuf> {
     let mut buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    let len = u32::try_from(buffer.len()).ok()?;
     // SAFETY: `buffer` is writable for `buffer.len()` bytes.
-    let length = unsafe { libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
+    let length = unsafe { libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), len) };
     if length <= 0 {
         return None;
     }
@@ -71,7 +72,9 @@ const STAND_IN: &str = "RUNRAIL_OWN_RESPONSIBILITY";
 #[cfg(debug_assertions)]
 pub fn claim() {
     if std::env::var_os(STAND_IN).is_some() {
-        std::env::remove_var(STAND_IN);
+        // SAFETY: `claim()` runs single-threaded at process startup before spawning threads.
+        #[allow(unsafe_code)]
+        unsafe { std::env::remove_var(STAND_IN) };
         exit_with_stand_in();
         return;
     }
@@ -89,7 +92,9 @@ pub fn claim() {
     let Ok(args) = std::env::args_os().map(|arg| CString::new(arg.as_bytes())).collect::<Result<Vec<_>, _>>() else { return };
     let mut argv: Vec<*mut libc::c_char> = args.iter().map(|arg| arg.as_ptr().cast_mut()).collect();
     argv.push(std::ptr::null_mut());
-    std::env::set_var(STAND_IN, "1");
+    // SAFETY: `claim()` runs single-threaded at process startup before spawning threads.
+    #[allow(unsafe_code)]
+    unsafe { std::env::set_var(STAND_IN, "1") };
     let mut child: libc::pid_t = 0;
     // SAFETY: `program` and `argv` are valid NUL-terminated C strings/arrays; `disclaim` matches
     // Apple's `responsibility_spawnattrs_setdisclaim(posix_spawnattr_t*, int) -> int`.
@@ -103,7 +108,9 @@ pub fn claim() {
         libc::posix_spawnattr_destroy(&mut attributes);
         result
     };
-    std::env::remove_var(STAND_IN);
+    // SAFETY: `claim()` runs single-threaded at process startup before spawning threads.
+    #[allow(unsafe_code)]
+    unsafe { std::env::remove_var(STAND_IN) };
     if spawned != 0 {
         return;
     }

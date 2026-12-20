@@ -101,7 +101,7 @@ struct Session {
 }
 
 fn invalid(message: &str) -> BridgeError {
-    BridgeError::new("PREVIEW_INVALID_INPUT", message).with_status(400)
+    BridgeError::invalid("PREVIEW_INVALID_INPUT", message).with_status(400)
 }
 
 fn refused(message: &str) -> BridgeError {
@@ -337,7 +337,7 @@ impl Previews {
     }
 
     fn save_from(&self, app: &AppHandle, tab: &str, webview: &Webview) {
-        let Some((project, known)) = self.sessions.lock().ok().and_then(|sessions| sessions.get(tab).map(|session| (session.project.clone(), session.known.clone()))) else { return };
+        let Some((project, known)) = self.sessions.lock().unwrap_or_else(PoisonError::into_inner).get(tab).map(|session| (session.project.clone(), session.known.clone())) else { return };
         let Ok(cookies) = webview.cookies() else { return };
         let current: Vec<Saved> = cookies.iter().filter_map(Saved::from_cookie).collect();
         if sign_ins::save(&app.config().identifier, &project, &known, &current).is_ok() {

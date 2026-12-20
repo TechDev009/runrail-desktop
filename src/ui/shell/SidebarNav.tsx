@@ -1,5 +1,6 @@
-import { Building2, CalendarDays, Gauge, Puzzle, Search, Server, Settings, Workflow } from "lucide-react"
+import { Building2, CalendarDays, Gauge, Search, Server, Settings, Workflow } from "lucide-react"
 import type { ReactNode } from "react"
+import { useBotsStatus } from "../../app/bots"
 import { useEvals } from "../../app/evals"
 import { unreadCount, useInbox } from "../../app/inbox"
 import { ariaKeys, navItems, navSections, placeOf, type PinnedPlace } from "../../app/nav"
@@ -7,6 +8,7 @@ import { showOffice } from "../../app/office"
 import { useReviews } from "../../app/reviews"
 import { useSetups } from "../../app/setups"
 import { set, useApp, type View } from "../../app/store"
+import { useWorkflows } from "../../app/workflowRuns"
 import { isMac } from "../../lib/format"
 import { cx, IconButton, Kbd, Menu, type MenuEntry } from "../common"
 import { SidebarUsage } from "../thread/PlanUsage"
@@ -15,7 +17,6 @@ import { Mark, useMenuItems } from "./Account"
 const ICONS: Readonly<Record<PinnedPlace, ReactNode>> = {
   inbox: <CalendarDays size={16} />,
   automations: <Workflow size={16} />,
-  customize: <Puzzle size={16} />,
 }
 
 const ACCOUNT_ICONS: Readonly<Partial<Record<View["kind"], ReactNode>>> = {
@@ -29,12 +30,14 @@ export function SidebarNav() {
   const reviewsWaiting = useReviews((state) => state.waiting)
   const agentsWaiting = useSetups((state) => Object.values(state.runs).filter((entry) => entry.run.waiting?.kind === "approve").length)
   const evalsRunning = useEvals((state) => Object.values(state.runs).filter((entry) => entry.run.state === "running").length)
+  const workflowsWaiting = useWorkflows((state) => Object.values(state.runs).filter((entry) => entry.run.waiting !== undefined).length)
+  const botsRunning = useBotsStatus((state) => Object.values(state.runningByProject).reduce((sum, count) => sum + count, 0))
   return (
     <nav className="sidebar-nav" aria-label="Primary">
       {/* Always here: choosing it turns Office mode on if it was off. */}
       <NavRow icon={<Building2 size={16} />} label="Office" keys="mod+8" active={view.kind === "office"} onClick={showOffice} />
       <NavRow icon={<Search size={16} />} label="Search" keys="mod+k" onClick={() => set({ palette: true })} />
-      {navItems({ view, reviewsWaiting, agentsWaiting, evalsRunning }).map((item) => (
+      {navItems({ view, reviewsWaiting, agentsWaiting, evalsRunning, workflowsWaiting, botsRunning }).map((item) => (
         <NavRow key={item.place} icon={ICONS[item.place]} label={item.label} keys={item.keys} active={item.active} {...(item.badge === undefined ? {} : { badge: item.badge })} onClick={() => set({ view: item.view })} />
       ))}
     </nav>

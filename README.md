@@ -84,7 +84,7 @@ Download the installer for your system from the [latest release](https://github.
 | **macOS 13+** (Apple silicon) | `Runrail_<version>_aarch64.dmg` | Or Homebrew: `brew install --cask TechDev009/runrail/runrail` |
 | **macOS 13+** (Intel) | `Runrail_<version>_x64.dmg` | Or Homebrew: `brew install --cask TechDev009/runrail/runrail` |
 | **Linux** (x64 / arm64) | `.deb`, `.rpm`, `.AppImage` | See [docs/LINUX.md](docs/LINUX.md) |
-| **Windows 10+** (x64, experimental) | `Runrail_<version>_x64-setup.exe` or `.msi` | Built by CI; see [Experimental](#experimental) |
+| **Windows 10+** (x64, experimental) | `Runrail_<version>_x64-setup.exe` or `.msi` | Built by CI; see [Windows limitations](#windows-limitations) |
 
 ### First-launch notice (unsigned builds)
 
@@ -151,8 +151,17 @@ These features pass tests against stand-ins (fake `gh`, mock services, simulated
 - "Run schedules after Quit" from an installed build.
 - Compaction in the real app.
 - Linux desktop tray, keyring, and Wayland (without a Secret Service keyring, keys fall back to a user-only plaintext file vault).
-- Windows desktop builds (compiled by CI, not yet run interactively).
+- Windows desktop builds (compiled by CI, not yet run interactively; see [Windows limitations](#windows-limitations)).
 - Unofficial xAI, Kimi, and Meta plan sign-ins (labelled Unofficial; untested against live vendors).
+
+### Windows limitations
+
+Core agent threads, approvals, diffs, the integrated terminal (via Bun ConPTY), and the detached `runraild` daemon (via local Named Pipes) are wired for Windows, but the following gaps remain:
+
+- **Computer use**: No native Windows screen capture or input-injection backend yet.
+- **Toast notification clicks**: Windows notifications display and clear via WinRT/PowerShell, but clicking a toast does not yet open the corresponding thread.
+- **Installer signing**: Windows `.exe`/`.msi` builds are unsigned (no Authenticode certificate yet), so SmartScreen warns on first launch.
+- **Interactive validation**: The Windows integrated terminal (Bun ConPTY), Named Pipe daemon, `taskkill` process-tree teardown, Task Scheduler wake helper, `reg.exe` login entry, `keepawake`, and local Whisper/WASAPI voice input have not yet been validated end-to-end on a live Windows host.
 
 ---
 

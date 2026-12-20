@@ -1,15 +1,19 @@
 //! Per-engine loopback SSE event streaming, cursor tracking, reconnect backoff, and batching.
 
 use std::io::{Read, Write};
-use std::net::{Shutdown, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::net::TcpStream;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::de::IgnoredAny;
-use serde::Deserialize;
 use serde_json::json;
+
+use runrail_core::rpc::{
+    frame_cursors, is_timeout, Cursor, BATCH_FRAMES, BATCH_INTERVAL, MAX_SSE_EVENT_BYTES,
+    REPLAY_EVENTS, STREAM_HEAD_TIMEOUT,
+};
+pub use runrail_core::rpc::StreamStop;
 
 use crate::error::BridgeError;
 use crate::http::{self, ChunkDecoder, SseEvent, SseParser};
@@ -17,59 +21,6 @@ use crate::supervisor::Engine;
 
 /// Delivers one serialized NDJSON event line to a subscribed client.
 pub type EventSink = Arc<dyn Fn(String) -> bool + Send + Sync>;
-
-const STREAM_HEAD_TIMEOUT: Duration = Duration::from_secs(10);
-const BATCH_INTERVAL: Duration = Duration::from_millis(16);
-const BATCH_FRAMES: usize = 64;
-const MAX_SSE_EVENT_BYTES: usize = 1_048_576 + 4096;
-const REPLAY_EVENTS: u32 = 4096;
-
-/// Ends one event stream immediately by shutting down its loopback TCP socket.
-#[derive(Debug, Default)]
-pub struct StreamStop {
-    stopped: AtomicBool,
-    socket: Mutex<Option<TcpStream>>,
-}
-
-impl StreamStop {
-    pub(crate) fn stop(&self) {
-        self.stopped.store(true, Ordering::Release);
-        if let Ok(mut socket) = self.socket.lock() {
-            if let Some(socket) = socket.take() {
-                let _ = socket.shutdown(Shutdown::Both);
-            }
-        }
-    }
-
-    fn is_stopped(&self) -> bool {
-        self.stopped.load(Ordering::Acquire)
-    }
-
-    fn watch(&self, stream: &TcpStream) -> std::io::Result<bool> {
-        let clone = stream.try_clone()?;
-        let mut socket = self
-            .socket
-            .lock()
-            .map_err(|_| std::io::Error::other("stream stop lock poisoned"))?;
-        if self.is_stopped() {
-            return Ok(false);
-        }
-        *socket = Some(clone);
-        Ok(true)
-    }
-
-    fn unwatch(&self) {
-        if let Ok(mut socket) = self.socket.lock() {
-            *socket = None;
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Cursor {
-    pub(crate) seq: i64,
-    pub(crate) live: Option<u64>,
-}
 
 enum StreamEnd {
     Stopped,
@@ -86,7 +37,7 @@ pub(crate) fn run_stream(
     let mut attempt: u32 = 0;
     let mut reported = false;
     loop {
-        if stop.is_stopped() || engine.exited.load(Ordering::Acquire) {
+        if stop.is_stopped() || engine.exited.load(std::sync::atomic::Ordering::Acquire) {
             break;
         }
         let end = stream_once(&engine, &mut cursor, &stop, &sink, &mut || {
@@ -107,7 +58,7 @@ pub(crate) fn run_stream(
         match end {
             StreamEnd::Stopped => break,
             StreamEnd::Failed(error) => {
-                if stop.is_stopped() || engine.exited.load(Ordering::Acquire) {
+                if stop.is_stopped() || engine.exited.load(std::sync::atomic::Ordering::Acquire) {
                     break;
                 }
                 if !reported {
@@ -127,7 +78,9 @@ pub(crate) fn run_stream(
                 let delay = Duration::from_millis((150_u64 << attempt.min(5)).min(4_000));
                 let deadline = Instant::now() + delay;
                 while Instant::now() < deadline {
-                    if stop.is_stopped() || engine.exited.load(Ordering::Acquire) {
+                    if stop.is_stopped()
+                        || engine.exited.load(std::sync::atomic::Ordering::Acquire)
+                    {
                         return;
                     }
                     thread::sleep(Duration::from_millis(25));
@@ -368,20 +321,6 @@ struct BatchFrame {
     raw_json: String,
 }
 
-#[derive(Deserialize, Default)]
-struct FrameCursors {
-    seq: Option<serde_json::Number>,
-    #[serde(rename = "liveSeq")]
-    live_seq: Option<serde_json::Number>,
-}
-
-fn frame_cursors(json: &str) -> FrameCursors {
-    if !json.trim_start().starts_with('{') {
-        return FrameCursors::default();
-    }
-    serde_json::from_str(json).unwrap_or_default()
-}
-
 fn encode_batch(engine_id: &str, batch: &[BatchFrame]) -> String {
     let encoded_id = serde_json::to_string(engine_id).unwrap_or_else(|_| "\"\"".into());
     let mut out = String::with_capacity(
@@ -423,16 +362,10 @@ fn flush_batch(
     keep_going
 }
 
-fn is_timeout(error: &std::io::Error) -> bool {
-    matches!(
-        error.kind(),
-        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
 
     #[test]
     fn batches_pass_raw_frames_and_cursors() {

@@ -65,9 +65,10 @@ test("Linux bundles are listed per architecture and bundle type, signed ones onl
 const app = "/build/Runrail.app"
 const signing = { app, identifier: "com.runrail.desktop", appEntitlements: "/src/Entitlements.plist", engineEntitlements: "/src/Engine.entitlements.plist" }
 
-test("the engine is signed with its own entitlements first, then the bundle with the app's", () => {
+test("the engine and daemon are signed inside out before the bundle with the app's entitlements", () => {
   expect(macSignCommands({ ...signing, identity: "-" })).toEqual([
     ["codesign", "--force", "--options", "runtime", "--sign", "-", "--identifier", "com.runrail.desktop.engine", "--entitlements", "/src/Engine.entitlements.plist", `${app}/Contents/MacOS/runrail`],
+    ["codesign", "--force", "--options", "runtime", "--sign", "-", "--identifier", "com.runrail.desktop.runraild", `${app}/Contents/MacOS/runraild`],
     ["codesign", "--force", "--options", "runtime", "--sign", "-", "--entitlements", "/src/Entitlements.plist", app],
   ])
   const identity = "Developer ID Application: Runrail (ABCDE12345)"

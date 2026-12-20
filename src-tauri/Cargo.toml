@@ -5,7 +5,8 @@ description = "Runrail desktop"
 authors = ["Runrail"]
 license = "AGPL-3.0-only"
 repository = "https://github.com/TechDev009/runrail-desktop"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -22,6 +23,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 # `unstable` adds child webviews (browser previews). Pinned exactly: the unstable API may change
 # in any release.
+runrail-core = { path = "../runrail-core" }
 tauri = { version = "=2.13.1", features = ["macos-private-api", "unstable", "tray-icon", "image-png"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
@@ -71,19 +73,35 @@ gtk = "0.19"
 webkit2gtk = { version = "3", features = ["v2_40"] }
 # Computer use on X11: windows, captures, and input (XTest), and each window's process (XRes).
 x11rb = { version = "0.14", features = ["xtest", "res"] }
-# Keep awake: logind's idle and sleep inhibitors.
-keepawake = "0.6.1"
 # System notifications with a click that opens the thread; tauri-plugin-notification reports no
 # click on desktop.
 # 4.19 pulls in zbus 6 alongside the existing zbus 5 stack.
 notify-rust = "~4.18.2"
-# A second launch reopens the window, for desktops without a tray.
-tauri-plugin-single-instance = "2.5.2"
 # Asks the session bus whether a Secret Service runs. Already in the dependency tree.
 zbus = "5"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Keep awake: logind idle/sleep inhibitors on Linux, SetThreadExecutionState on Windows.
+# Single instance: reopens the existing window on a second launch on Linux and Windows.
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+keepawake = "0.6.1"
+tauri-plugin-single-instance = "2.5.2"
+
+# Windows Job Objects for tearing down engine child/grandchild process trees on shutdown,
+# and voice input (microphone capture through WASAPI, local Whisper on the CPU).
+[target.'cfg(target_os = "windows")'.dependencies]
+cpal = "0.18"
+whisper-rs = "0.16.0"
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }
 
 # System notifications (UserNotifications) and voice: the microphone through cpal, Apple's
 # recognizer (Speech, fed AVAudioPCMBuffers), and local Whisper (whisper.cpp, built with cmake).
@@ -108,35 +126,5 @@ objc2-user-notifications = "0.3"
 whisper-rs = { version = "0.16", features = ["metal"] }
 
 
-# whisper.cpp built without optimization takes seconds per second of speech; development builds
-# compile it optimized too.
-[profile.dev.package.whisper-rs-sys]
-opt-level = 3
-
-# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
-[profile.release]
-codegen-units = 1
-lto = true
-opt-level = 3
-panic = "abort"
-strip = true
-
-[lints.rust]
-unsafe_code = "deny"
-trivial_casts = "deny"
-trivial_numeric_casts = "deny"
-unused_import_braces = "deny"
-unused_qualifications = "deny"
-
-[lints.clippy]
-all = { level = "deny", priority = -1 }
-unwrap_used = "deny"
-expect_used = "deny"
-panic = "deny"
-todo = "deny"
-unimplemented = "deny"
-dbg_macro = "deny"
-redundant_clone = "deny"
-cloned_instead_of_copied = "deny"
-implicit_clone = "deny"
-clone_on_ref_ptr = "deny"
+[lints]
+workspace = true

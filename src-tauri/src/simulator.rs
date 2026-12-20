@@ -100,7 +100,7 @@ pub fn init(app_data: &Path) {
 }
 
 pub fn agents_on() -> bool {
-    SETTINGS.get().and_then(|settings| settings.agents.lock().ok().map(|agents| *agents)).unwrap_or(false)
+    SETTINGS.get().map(|settings| *settings.agents.lock().unwrap_or_else(std::sync::PoisonError::into_inner)).unwrap_or(false)
 }
 
 /// Turning it on asks the person in a dialog the page cannot draw; turning it off does not.
@@ -136,7 +136,7 @@ fn simctl_path() -> Option<PathBuf> {
     if !cfg!(target_os = "macos") {
         return None;
     }
-    if let Some(known) = FOUND.lock().ok().and_then(|found| found.clone()).filter(|path| path.is_file()) {
+    if let Some(known) = FOUND.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().filter(|path| path.is_file()) {
         return Some(known);
     }
     let mut select = Command::new("/usr/bin/xcode-select");
@@ -293,7 +293,7 @@ pub fn apps(udid: &str) -> BridgeResult<Vec<SimApp>> {
     let listed = simctl_ok(&["listapps", checked(udid)?], QUICK, "the apps could not be listed")?;
     // listapps prints an old-style property list; plutil turns it into JSON.
     let mut convert = Command::new("/usr/bin/plutil");
-    convert.args(["-convert", "json", "-o", "-", "-"]);
+    convert.env_clear().args(["-convert", "json", "-o", "-", "-"]);
     let converted = run(convert, Some(listed.stdout), QUICK).map_err(|message| BridgeError::new("SIMULATOR_FAILED", message))?;
     let value: Value = serde_json::from_slice(&converted.stdout).map_err(|_| BridgeError::new("SIMULATOR_FAILED", "the apps could not be read"))?;
     Ok(parse_apps(&value))
@@ -324,7 +324,7 @@ pub fn open_url(udid: &str, url: &str) -> BridgeResult<()> {
 
 fn plist_string(info: &Path, key: &str) -> Option<String> {
     let mut command = Command::new("/usr/bin/plutil");
-    command.args(["-extract", key, "raw", "-o", "-"]).arg(info);
+    command.env_clear().args(["-extract", key, "raw", "-o", "-"]).arg(info);
     let ran = run(command, None, QUICK).ok().filter(|ran| ran.ok)?;
     Some(String::from_utf8_lossy(&ran.stdout).trim().to_string()).filter(|value| !value.is_empty())
 }
@@ -354,6 +354,7 @@ pub fn install(app: &tauri::AppHandle, udid: &str) -> BridgeResult<Option<SimApp
 // Screens and input
 
 /// The size of a capture scaled so neither side passes `max_side`.
+#[allow(clippy::cast_possible_truncation)]
 pub fn scaled(pixels: (f64, f64), max_side: f64) -> (u32, u32) {
     let scale = (max_side / pixels.0.max(pixels.1)).min(1.0);
     (((pixels.0 * scale).round() as u32).max(1), ((pixels.1 * scale).round() as u32).max(1))
@@ -396,7 +397,7 @@ pub fn screenshot(udid: &str, max_side: u32) -> BridgeResult<Screen> {
         let pixels = std::fs::read(&png).ok().and_then(|bytes| png_size(&bytes)).ok_or_else(failed)?;
         let size = scaled(pixels, f64::from(max_side));
         let mut convert = Command::new("/usr/bin/sips");
-        convert.args(["-s", "format", "jpeg", "-s", "formatOptions", "70", "-z", &size.1.to_string(), &size.0.to_string()]).arg(&png).arg("--out").arg(&jpeg);
+        convert.env_clear().args(["-s", "format", "jpeg", "-s", "formatOptions", "70", "-z", &size.1.to_string(), &size.0.to_string()]).arg(&png).arg("--out").arg(&jpeg);
         let converted = run(convert, None, QUICK).map_err(|_| failed())?;
         let bytes = converted.ok.then(|| std::fs::read(&jpeg).ok()).flatten().ok_or_else(failed)?;
         let data = base64::engine::general_purpose::STANDARD.encode(bytes);
@@ -426,7 +427,7 @@ fn geometries() -> &'static Mutex<HashMap<String, Geometry>> {
 
 /// The screen's size, asked of `idb` once per device.
 pub fn geometry(udid: &str) -> Result<Geometry, String> {
-    if let Some(known) = geometries().lock().ok().and_then(|known| known.get(udid).copied()) {
+    if let Some(known) = geometries().lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(udid).copied() {
         return Ok(known);
     }
     let ran = idb(udid, &["describe", "--json"])?;
@@ -499,6 +500,7 @@ pub fn text_pieces(text: &str) -> Vec<Result<String, u32>> {
     pieces
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn points_text(value: f64) -> String {
     format!("{}", value.round().max(0.0) as u32)
 }

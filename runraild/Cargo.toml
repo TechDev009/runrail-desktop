@@ -4,31 +4,28 @@ version = "0.1.0"
 description = "Headless supervisor daemon for Runrail engines"
 authors = ["Runrail"]
 license = "AGPL-3.0-only"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
 
 [dependencies]
+runrail-core = { path = "../runrail-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-[lints.rust]
-unsafe_code = "deny"
-trivial_casts = "deny"
-trivial_numeric_casts = "deny"
-unused_import_braces = "deny"
-unused_qualifications = "deny"
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }
 
-[lints.clippy]
-all = { level = "deny", priority = -1 }
-unwrap_used = "deny"
-expect_used = "deny"
-panic = "deny"
-todo = "deny"
-unimplemented = "deny"
-dbg_macro = "deny"
-redundant_clone = "deny"
-cloned_instead_of_copied = "deny"
-implicit_clone = "deny"
-clone_on_ref_ptr = "deny"
+[lints]
+workspace = true

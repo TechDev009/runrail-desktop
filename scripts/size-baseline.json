@@ -1,0 +1,21 @@
+{
+  "limit": 1000,
+  "files": {
+    "src/styles/thread.css": 6322,
+    "src/styles/shell.css": 5270,
+    "src/host/fakeHost.ts": 2992,
+    "src/styles/ide.css": 2836,
+    "src/styles/office.css": 2064,
+    "src/styles/inspector.css": 1966,
+    "src/styles/tokens.css": 1674,
+    "src/styles/base.css": 1571,
+    "src/app/engines.ts": 1555,
+    "src/ui/ide/IdeWorkspace.tsx": 1351,
+    "src/ui/views/Workflows.tsx": 1330,
+    "src/thread/reducer.ts": 1276,
+    "src/app/persist.ts": 1225,
+    "src/styles/reviews.css": 1133,
+    "src/host/fakeConnections.ts": 1033,
+    "src/ui/views/Bots.tsx": 1022
+  }
+}

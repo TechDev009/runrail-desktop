@@ -1,10 +1,11 @@
-import { Bot, Cpu, MoreHorizontal, Wrench } from "lucide-react"
-import { useEffect, useState } from "react"
+import { Bot, Cpu, MoreHorizontal, Search, Wrench, X } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
 import { confirmAction } from "../../app/actions"
 import { useImportRevision } from "../../app/otherTools"
 import { toast } from "../../app/store"
 import { getHost, toHostError, type AgentDefinition } from "../../host"
 import { plural } from "../../lib/format"
+import { fuzzyScore } from "../../lib/fuzzy"
 import { Button, cx, Menu, Select, Spinner } from "../common"
 
 /**
@@ -125,6 +126,12 @@ export function SubagentEditor({ project, creating = false, onCreatingChange, on
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | undefined>()
   const [editing, setEditing] = useState<string | undefined>()
+  const [query, setQuery] = useState("")
+  const visible = useMemo(() => {
+    const q = query.trim()
+    if (q.length === 0) return agents
+    return agents.filter((agent) => fuzzyScore(q, `${agent.name} ${agent.description} ${agent.tools.join(" ")}`) !== -1)
+  }, [agents, query])
 
   useEffect(() => {
     if (!loading) onCountChange?.(agents.length)
@@ -156,15 +163,32 @@ export function SubagentEditor({ project, creating = false, onCreatingChange, on
   if (error !== undefined) return <p className="setting-hint is-error">{error}</p>
   return (
     <>
+      {agents.length > 0 && (
+        <label className="skills-search">
+          <Search size={14} aria-hidden="true" />
+          <input value={query} placeholder="Filter subagents…" aria-label="Filter subagents" onChange={(event) => setQuery(event.target.value)} />
+          {query.length > 0 && (
+            <button type="button" className="search-clear" aria-label="Clear filter" onClick={() => setQuery("")}>
+              <X size={12} />
+            </button>
+          )}
+        </label>
+      )}
       {agents.length === 0 && !creating && (
         <div className="entry-empty">
           <Bot size={18} />
           <span>{project.name} has no subagents yet. Add one, such as a reviewer or test writer, to give Claude Code a specialist to hand work to.</span>
         </div>
       )}
-      {(agents.length > 0 || creating) && (
+      {agents.length > 0 && visible.length === 0 && !creating && (
+        <div className="entry-empty">
+          <Search size={16} />
+          <span>No subagents match “{query.trim()}”.</span>
+        </div>
+      )}
+      {(visible.length > 0 || creating) && (
         <ul className="entry-list">
-          {agents.map((agent) =>
+          {visible.map((agent) =>
             editing === agent.name ? (
               <li key={agent.name} className="entry-row is-editing">
                 <AgentForm

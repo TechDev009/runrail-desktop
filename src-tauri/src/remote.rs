@@ -43,11 +43,11 @@ impl Remote {
 }
 
 fn invalid(message: &str) -> BridgeError {
-    BridgeError::new("REMOTE_INVALID", message)
+    BridgeError::invalid("REMOTE_INVALID", message)
 }
 
 fn unavailable() -> BridgeError {
-    BridgeError::new("REMOTE_UNAVAILABLE", "remote machines could not be read or saved")
+    BridgeError::unavailable("REMOTE_UNAVAILABLE", "remote machines could not be read or saved")
 }
 
 /// What `ssh` takes as a destination, and nothing it could read as an option.

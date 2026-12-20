@@ -106,3 +106,105 @@ export function countLines(lines: readonly DiffLine[]): { readonly additions: nu
   }
   return { additions, deletions }
 }
+
+export type GitLineChangeKind = "added" | "modified" | "deleted"
+
+export interface GitDiffHunk {
+  readonly id: string
+  readonly kind: GitLineChangeKind
+  /** 1-based line in the current file where the gutter bar starts. */
+  readonly startLine: number
+  /** 1-based inclusive end line in the current file for hit-testing. */
+  readonly endLine: number
+  /** Exact 1-based line before which deleted lines belong (used when newCount === 0). */
+  readonly insertBeforeLine: number
+  /** Number of new/modified lines in the current file for this hunk (0 for pure deletion). */
+  readonly newCount: number
+  readonly oldLines: readonly string[]
+  readonly newLines: readonly string[]
+}
+
+const GUTTER_HUNK_HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/
+
+/** Walks unified diff patch hunk blocks, invoking onBlock for each contiguous change group. */
+function walkPatchBlocks(
+  patch: string | undefined,
+  onBlock: (startLine: number, insertBeforeLine: number, oldLines: string[], newLines: string[]) => void,
+): void {
+  if (!patch) return
+  let newLine = 0
+  let inHunk = false
+  let blockStart = 0
+  let oldBuf: string[] = []
+  let newBuf: string[] = []
+
+  const flush = (): void => {
+    if (oldBuf.length === 0 && newBuf.length === 0) return
+    onBlock(Math.max(1, blockStart), blockStart, oldBuf, newBuf)
+    oldBuf = []
+    newBuf = []
+  }
+
+  for (const line of patch.split(/\r?\n/)) {
+    const match = GUTTER_HUNK_HEADER.exec(line)
+    if (match !== null) {
+      flush()
+      newLine = Number.parseInt(match[2] ?? "1", 10)
+      inHunk = true
+      continue
+    }
+    if (!inHunk) continue
+    if (line.startsWith("-")) {
+      if (oldBuf.length === 0 && newBuf.length === 0) blockStart = newLine
+      oldBuf.push(line.slice(1))
+    } else if (line.startsWith("+")) {
+      if (oldBuf.length === 0 && newBuf.length === 0) blockStart = newLine
+      newBuf.push(line.slice(1))
+      newLine++
+    } else if (line.startsWith(" ")) {
+      flush()
+      newLine++
+    } else if (line.startsWith("\\")) {
+      continue
+    } else {
+      flush()
+      inHunk = false
+    }
+  }
+  flush()
+}
+
+/** Parses a unified diff patch into 1-based new-file line numbers mapped to change kinds. */
+export function parsePatchChangedLines(patch: string | undefined): ReadonlyMap<number, GitLineChangeKind> {
+  const map = new Map<number, GitLineChangeKind>()
+  walkPatchBlocks(patch, (startLine, _insertBefore, oldLines, newLines) => {
+    if (newLines.length === 0) {
+      if (!map.has(startLine)) map.set(startLine, "deleted")
+      return
+    }
+    const common = Math.min(oldLines.length, newLines.length)
+    for (let i = 0; i < common; i += 1) map.set(startLine + i, "modified")
+    for (let i = common; i < newLines.length; i += 1) map.set(startLine + i, "added")
+  })
+  return map
+}
+
+/** Parses a unified diff patch into contiguous change hunks for inline gutter peek and revert. */
+export function parsePatchHunks(patch: string | undefined): readonly GitDiffHunk[] {
+  const hunks: GitDiffHunk[] = []
+  walkPatchBlocks(patch, (startLine, insertBeforeLine, oldLines, newLines) => {
+    const kind: GitLineChangeKind = oldLines.length === 0 ? "added" : newLines.length === 0 ? "deleted" : "modified"
+    const endLine = newLines.length > 0 ? startLine + newLines.length - 1 : startLine
+    hunks.push({
+      id: `${String(startLine)}:${kind}:${String(hunks.length)}`,
+      kind,
+      startLine,
+      endLine,
+      insertBeforeLine,
+      newCount: newLines.length,
+      oldLines,
+      newLines,
+    })
+  })
+  return hunks
+}

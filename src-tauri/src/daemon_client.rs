@@ -1,58 +1,40 @@
-//! Unix domain socket client and host bridge for `runraild` (Phases 4-5).
+//! Local IPC client and host bridge for `runraild` (Unix domain sockets on Unix, Named Pipes
+//! on Windows).
 //!
-//! Connects to `~/.runrail/runraild.sock` over NDJSON, correlates RPC responses by request id,
-//! routes server-pushed `engine:batch` frames to per-engine `BatchSink` channels, and manages
-//! optional auto-launch/attach with graceful fallback to the in-process `Supervisor`.
+//! Connects to `~/.runrail/runraild.sock` (or its derived Windows pipe name) over NDJSON,
+//! correlates RPC responses by request id, routes server-pushed `engine:batch` frames to
+//! per-engine `BatchSink` channels, and manages optional auto-launch/attach with graceful
+//! fallback to the in-process `Supervisor`.
 
-#[cfg(unix)]
 use std::collections::{HashMap, HashSet};
-#[cfg(unix)]
 use std::io::{BufRead, BufReader, Read, Write};
 #[cfg(unix)]
 use std::net::Shutdown;
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
-#[cfg(unix)]
 use std::path::{Path, PathBuf};
-#[cfg(unix)]
 use std::process::{Child, Command, Stdio};
-#[cfg(unix)]
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-#[cfg(unix)]
 use std::sync::{mpsc, Arc, Mutex};
-#[cfg(unix)]
 use std::thread;
-#[cfg(unix)]
 use std::time::{Duration, Instant};
 
-#[cfg(unix)]
 use serde::Deserialize;
-#[cfg(unix)]
 use serde_json::{json, Value};
 
-#[cfg(unix)]
 use crate::connections::SYSTEM_ENGINE_ID;
-#[cfg(unix)]
 use crate::engine::{BatchSink, Behavior, Emitter, EngineInfo, EngineStartInput};
-#[cfg(unix)]
 use crate::error::{BridgeError, BridgeResult};
-#[cfg(unix)]
+use crate::platform;
 use crate::workspace::require_id;
 
-#[cfg(unix)]
 const MAX_EVENT_LINE_BYTES: usize = 64 * 1024 * 1024;
-#[cfg(unix)]
 const DEFAULT_RPC_TIMEOUT: Duration = Duration::from_secs(120);
-#[cfg(unix)]
 const LONG_RPC_TIMEOUT: Duration = Duration::from_secs(4 * 60 * 60);
-#[cfg(unix)]
 const CONNECT_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
-#[cfg(unix)]
 const SPAWN_READY_TIMEOUT: Duration = Duration::from_secs(5);
-#[cfg(unix)]
 const SPAWN_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
-#[cfg(unix)]
 const LONG_METHODS: &[&str] = &[
     "task.start",
     "task.enqueue",
@@ -88,12 +70,10 @@ const LONG_METHODS: &[&str] = &[
     "share.create",
 ];
 
-#[cfg(unix)]
 fn is_long_method(method: &str) -> bool {
     LONG_METHODS.contains(&method)
 }
 
-#[cfg(unix)]
 #[derive(Debug, Deserialize)]
 struct IncomingFrame {
     #[serde(default)]
@@ -110,14 +90,12 @@ struct IncomingFrame {
     engine_id: Option<String>,
 }
 
-#[cfg(unix)]
 #[derive(Debug, Deserialize)]
 struct IncomingError {
     code: String,
     message: String,
 }
 
-#[cfg(unix)]
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DaemonEngineInfo {
@@ -137,7 +115,6 @@ struct DaemonEngineInfo {
     contract: Value,
 }
 
-#[cfg(unix)]
 impl From<DaemonEngineInfo> for EngineInfo {
     fn from(info: DaemonEngineInfo) -> Self {
         Self {
@@ -156,41 +133,57 @@ impl From<DaemonEngineInfo> for EngineInfo {
 }
 
 #[cfg(unix)]
+type Stream = UnixStream;
+#[cfg(windows)]
+type Stream = win_pipe::PipeStream;
+
 type PendingMap = Arc<Mutex<HashMap<u64, mpsc::Sender<BridgeResult<Value>>>>>;
-#[cfg(unix)]
 type SinkMap = Arc<Mutex<HashMap<String, BatchSink>>>;
 
 #[cfg(unix)]
+fn connect_stream(socket_path: &Path) -> std::io::Result<Stream> {
+    UnixStream::connect(socket_path)
+}
+
+#[cfg(windows)]
+fn connect_stream(socket_path: &Path) -> std::io::Result<Stream> {
+    win_pipe::PipeStream::connect(socket_path)
+}
+
+fn shutdown_stream(stream: &Stream) {
+    #[cfg(unix)]
+    let _ = stream.shutdown(Shutdown::Both);
+    #[cfg(windows)]
+    stream.shutdown();
+}
+
 pub struct DaemonClient {
-    writer: Mutex<UnixStream>,
+    writer: Mutex<Stream>,
     pending: PendingMap,
     sinks: SinkMap,
     next_id: AtomicU64,
     closed: AtomicBool,
 }
 
-#[cfg(unix)]
 impl Drop for DaemonClient {
     fn drop(&mut self) {
         self.closed.store(true, Ordering::Release);
         if let Ok(stream) = self.writer.lock() {
-            let _ = stream.shutdown(Shutdown::Both);
+            shutdown_stream(&stream);
         }
         fail_all_pending(&self.pending, &self.sinks);
     }
 }
 
-#[cfg(unix)]
 impl DaemonClient {
     pub fn default_socket_path() -> BridgeResult<PathBuf> {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
+        let home = platform::home_dir()
             .ok_or_else(|| BridgeError::new("DAEMON_CONFIG_INVALID", "HOME environment variable is not set"))?;
         Ok(home.join(".runrail").join("runraild.sock"))
     }
 
     pub fn connect(socket_path: &Path, emit: Emitter) -> BridgeResult<Arc<Self>> {
-        let stream = UnixStream::connect(socket_path)
+        let stream = connect_stream(socket_path)
             .map_err(|_| BridgeError::new("DAEMON_UNAVAILABLE", "runraild socket is unavailable"))?;
         let _ = stream.set_write_timeout(Some(CONNECT_WRITE_TIMEOUT));
         let reader_stream = stream
@@ -400,7 +393,6 @@ impl DaemonClient {
     }
 }
 
-#[cfg(unix)]
 fn fail_all_pending(pending: &PendingMap, sinks: &SinkMap) {
     if let Ok(mut map) = pending.lock() {
         for (_, tx) in map.drain() {
@@ -412,7 +404,6 @@ fn fail_all_pending(pending: &PendingMap, sinks: &SinkMap) {
     }
 }
 
-#[cfg(unix)]
 fn route_frame(line: &str, pending: &PendingMap, emit: &Emitter, sinks: &SinkMap) {
     let Ok(frame) = serde_json::from_str::<IncomingFrame>(line) else {
         return;
@@ -421,7 +412,7 @@ fn route_frame(line: &str, pending: &PendingMap, emit: &Emitter, sinks: &SinkMap
         let Some(id) = frame.id.as_ref().and_then(Value::as_u64) else {
             return;
         };
-        let sender = pending.lock().ok().and_then(|mut map| map.remove(&id));
+        let sender = pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&id);
         if let Some(tx) = sender {
             let reply = if ok {
                 Ok(frame.result.unwrap_or(Value::Null))
@@ -444,7 +435,7 @@ fn route_frame(line: &str, pending: &PendingMap, emit: &Emitter, sinks: &SinkMap
         let Some(engine_id) = frame.engine_id.as_deref() else {
             return;
         };
-        let sink = sinks.lock().ok().and_then(|map| map.get(engine_id).cloned());
+        let sink = sinks.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(engine_id).cloned();
         if let Some(sink) = sink {
             sink(line.to_string());
         }
@@ -456,7 +447,6 @@ fn route_frame(line: &str, pending: &PendingMap, emit: &Emitter, sinks: &SinkMap
 /// Returns true when `input` can be handled by `runraild`. Only the system engine (owns OS
 /// keychain and private `/secret` + `/login-input` endpoints) and remote SSH threads stay
 /// on the in-process `Supervisor`.
-#[cfg(unix)]
 pub fn daemon_supports_input(input: &EngineStartInput) -> bool {
     input.engine_id != SYSTEM_ENGINE_ID
         && input.session_id != SYSTEM_ENGINE_ID
@@ -465,7 +455,6 @@ pub fn daemon_supports_input(input: &EngineStartInput) -> bool {
 
 /// Resolves the `runraild` executable path from env override (debug only), bundle resources,
 /// or executable sibling.
-#[cfg(unix)]
 pub fn find_daemon_binary(resource_dir: Option<&Path>) -> Option<PathBuf> {
     #[cfg(debug_assertions)]
     if let Some(value) = std::env::var_os("RUNRAILD_BIN") {
@@ -474,25 +463,24 @@ pub fn find_daemon_binary(resource_dir: Option<&Path>) -> Option<PathBuf> {
             return Some(path);
         }
     }
+    let binary_name = platform::executable_name("runraild");
     let mut candidates = Vec::new();
     if let Some(dir) = resource_dir {
-        candidates.push(dir.join("runraild"));
-        candidates.push(dir.join("bin").join("runraild"));
+        candidates.push(dir.join(&binary_name));
+        candidates.push(dir.join("bin").join(&binary_name));
     }
     if let Some(parent) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
-        candidates.push(parent.join("runraild"));
+        candidates.push(parent.join(&binary_name));
     }
     candidates.into_iter().find(|path| path.is_file())
 }
 
-#[cfg(unix)]
 enum DaemonMode {
     Disabled,
     AttachOnly,
     AttachOrSpawn,
 }
 
-#[cfg(unix)]
 fn daemon_mode() -> DaemonMode {
     match std::env::var("RUNRAIL_USE_DAEMON").ok().as_deref() {
         Some("0" | "false" | "off") => DaemonMode::Disabled,
@@ -503,7 +491,6 @@ fn daemon_mode() -> DaemonMode {
 
 /// Optional host bridge to `runraild`. Tracks which engine ids live on the daemon so every
 /// operation routes to the owning supervisor and falls back cleanly when `runraild` is absent.
-#[cfg(unix)]
 pub struct DaemonBridge {
     resource_dir: Option<PathBuf>,
     mcp_store_path: Option<PathBuf>,
@@ -514,7 +501,6 @@ pub struct DaemonBridge {
     daemon_engines: Mutex<HashSet<String>>,
 }
 
-#[cfg(unix)]
 impl DaemonBridge {
     pub fn new(
         resource_dir: Option<PathBuf>,
@@ -552,7 +538,7 @@ impl DaemonBridge {
     }
 
     fn connected_client(&self) -> Option<Arc<DaemonClient>> {
-        let mut guard = self.client.lock().ok()?;
+        let mut guard = self.client.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(client) = guard.as_ref() {
             if !client.is_closed() {
                 return Some(Arc::clone(client));
@@ -575,7 +561,7 @@ impl DaemonBridge {
             return Some(existing);
         }
         // Serialize attach/spawn attempts so concurrent engine starts never spawn two daemons.
-        let _guard = self.connect_lock.lock().ok()?;
+        let _guard = self.connect_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(existing) = self.connected_client() {
             return Some(existing);
         }
@@ -596,6 +582,7 @@ impl DaemonBridge {
         if let Some(path) = self.mcp_store_path.as_deref() {
             command.arg("--mcp-store").arg(path);
         }
+        platform::no_window(&mut command);
         let child = command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -734,7 +721,7 @@ impl DaemonBridge {
     }
 
     pub fn shutdown_if_spawned(&self) {
-        let spawned = self.spawned.lock().ok().and_then(|mut guard| guard.take());
+        let spawned = self.spawned.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
         if spawned.is_none() {
             return;
         }
@@ -756,69 +743,307 @@ impl DaemonBridge {
     }
 }
 
-#[cfg(not(unix))]
-pub struct DaemonBridge;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod win_pipe {
+    use std::io::{self, Read, Write};
+    use std::path::Path;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
 
-#[cfg(not(unix))]
-impl DaemonBridge {
-    pub fn new(
-        _resource_dir: Option<std::path::PathBuf>,
-        _mcp_store_path: Option<std::path::PathBuf>,
-        _emit: crate::engine::Emitter,
-    ) -> std::sync::Arc<Self> {
-        std::sync::Arc::new(Self)
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_OPERATION_ABORTED,
+        ERROR_PIPE_NOT_CONNECTED, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
+        WAIT_OBJECT_0, WAIT_TIMEOUT,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, FlushFileBuffers, ReadFile, WriteFile, FILE_FLAG_OVERLAPPED, FILE_SHARE_NONE,
+        OPEN_EXISTING,
+    };
+    use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+    use windows_sys::Win32::System::Threading::{
+        CreateEventW, ResetEvent, WaitForSingleObject, INFINITE,
+    };
+
+    const MAX_IO_CHUNK: usize = 1024 * 1024;
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    pub fn owns_engine(&self, _engine_id: &str) -> bool {
-        false
+    fn timeout_to_ms(timeout: Option<Duration>) -> u32 {
+        timeout
+            .map(|d| u32::try_from(d.as_millis()).unwrap_or(INFINITE - 1))
+            .unwrap_or(INFINITE)
     }
 
-    pub fn try_start_engine(
-        &self,
-        _input: &crate::engine::EngineStartInput,
-    ) -> Option<crate::error::BridgeResult<crate::engine::EngineInfo>> {
-        None
+    /// Derives a deterministic local Named Pipe path from `socket_path`.
+    /// Must match `runraild/src/server.rs::pipe_name_for_path`.
+    pub(super) fn pipe_name_for_path(socket_path: &Path) -> String {
+        let normalized = socket_path
+            .to_string_lossy()
+            .replace('/', "\\")
+            .to_ascii_lowercase();
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for byte in normalized.as_bytes() {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+        format!(r"\\.\pipe\runrail-{hash:016x}-runraild")
     }
 
-    pub fn stop_engine(&self, _engine_id: &str) -> crate::error::BridgeResult<()> {
-        Err(crate::error::BridgeError::new("DAEMON_UNAVAILABLE", "runraild requires Unix"))
+    struct EventHandle(HANDLE);
+
+    impl EventHandle {
+        fn new_manual() -> io::Result<Self> {
+            // SAFETY: null security attributes & name create an unnamed, non-inheritable event.
+            let handle = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
+            if handle.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(Self(handle))
+        }
+
+        fn reset(&self) {
+            // SAFETY: `self.0` is a valid event handle owned by `self`.
+            unsafe {
+                ResetEvent(self.0);
+            }
+        }
     }
 
-    pub fn engine_health(&self, _engine_id: &str) -> crate::error::BridgeResult<serde_json::Value> {
-        Err(crate::error::BridgeError::new("DAEMON_UNAVAILABLE", "runraild requires Unix"))
+    impl Drop for EventHandle {
+        fn drop(&mut self) {
+            // SAFETY: `self.0` is a valid, uniquely owned handle.
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
     }
 
-    pub fn engine_rpc(
-        &self,
-        _engine_id: &str,
-        _method: &str,
-        _params: serde_json::Value,
-    ) -> crate::error::BridgeResult<serde_json::Value> {
-        Err(crate::error::BridgeError::new("DAEMON_UNAVAILABLE", "runraild requires Unix"))
+    struct PipeHandle {
+        raw: HANDLE,
+        closed: AtomicBool,
+        write_timeout_ms: AtomicU32,
     }
 
-    pub fn stream_start(
-        &self,
-        _engine_id: &str,
-        _after_seq: i64,
-        _after_live_seq: Option<u64>,
-        _sink: crate::engine::BatchSink,
-    ) -> crate::error::BridgeResult<()> {
-        Err(crate::error::BridgeError::new("DAEMON_UNAVAILABLE", "runraild requires Unix"))
+    // SAFETY: Win32 pipe handles are thread-safe kernel objects; overlapped I/O uses a separate
+    // `OVERLAPPED` + event per operation, and `CloseHandle` runs only when the last `Arc` drops.
+    unsafe impl Send for PipeHandle {}
+    unsafe impl Sync for PipeHandle {}
+
+    impl PipeHandle {
+        fn new(raw: HANDLE) -> Arc<Self> {
+            Arc::new(Self {
+                raw,
+                closed: AtomicBool::new(false),
+                write_timeout_ms: AtomicU32::new(INFINITE),
+            })
+        }
+
+        fn is_closed(&self) -> bool {
+            self.closed.load(Ordering::Acquire)
+        }
+
+        fn shutdown(&self) {
+            self.closed.store(true, Ordering::Release);
+            // SAFETY: cancels any pending overlapped read/write on this handle.
+            unsafe {
+                CancelIoEx(self.raw, std::ptr::null());
+            }
+        }
     }
 
-    pub fn stream_stop(&self, _engine_id: &str) -> crate::error::BridgeResult<()> {
-        Err(crate::error::BridgeError::new("DAEMON_UNAVAILABLE", "runraild requires Unix"))
+    impl Drop for PipeHandle {
+        fn drop(&mut self) {
+            self.shutdown();
+            // SAFETY: `self.raw` is a valid handle owned uniquely on final drop.
+            unsafe {
+                CloseHandle(self.raw);
+            }
+        }
     }
 
-    pub fn merge_list(&self, local: Vec<crate::engine::EngineInfo>) -> Vec<crate::engine::EngineInfo> {
-        local
+    #[derive(Clone)]
+    pub struct PipeStream {
+        handle: Arc<PipeHandle>,
     }
 
-    pub fn shutdown_if_spawned(&self) {}
+    impl PipeStream {
+        pub fn connect(socket_path: &Path) -> io::Result<Self> {
+            let name = pipe_name_for_path(socket_path);
+            let wide = to_wide(&name);
+            // SAFETY: `wide` is null-terminated; non-inheritable overlapped handle.
+            let raw = unsafe {
+                CreateFileW(
+                    wide.as_ptr(),
+                    GENERIC_READ | GENERIC_WRITE,
+                    FILE_SHARE_NONE,
+                    std::ptr::null(),
+                    OPEN_EXISTING,
+                    FILE_FLAG_OVERLAPPED,
+                    std::ptr::null_mut(),
+                )
+            };
+            if raw == INVALID_HANDLE_VALUE {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(Self {
+                handle: PipeHandle::new(raw),
+            })
+        }
+
+        pub fn try_clone(&self) -> io::Result<Self> {
+            Ok(self.clone())
+        }
+
+        pub fn set_write_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+            self.handle
+                .write_timeout_ms
+                .store(timeout_to_ms(timeout), Ordering::Release);
+            Ok(())
+        }
+
+        pub fn shutdown(&self) {
+            self.handle.shutdown();
+        }
+
+        fn wait_overlapped(
+            &self,
+            overlapped: &OVERLAPPED,
+            event: &EventHandle,
+            wait_ms: u32,
+        ) -> io::Result<usize> {
+            // SAFETY: `event.0` is a valid manual-reset event bound to `overlapped`.
+            let wait_res = unsafe { WaitForSingleObject(event.0, wait_ms) };
+            if wait_res == WAIT_TIMEOUT {
+                // SAFETY: Cancel and drain the specific overlapped operation before returning
+                // so the kernel cannot touch the caller's stack buffer after return.
+                unsafe {
+                    CancelIoEx(self.handle.raw, overlapped);
+                    let mut transferred: u32 = 0;
+                    GetOverlappedResult(self.handle.raw, overlapped, &mut transferred, 1);
+                }
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "pipe I/O timed out"));
+            }
+            if wait_res != WAIT_OBJECT_0 {
+                return Err(io::Error::last_os_error());
+            }
+            let mut transferred: u32 = 0;
+            let ok = unsafe {
+                GetOverlappedResult(self.handle.raw, overlapped, &mut transferred, 0)
+            };
+            if ok == 0 {
+                let err = unsafe { GetLastError() };
+                if matches!(
+                    err,
+                    ERROR_BROKEN_PIPE | ERROR_PIPE_NOT_CONNECTED | ERROR_OPERATION_ABORTED
+                ) {
+                    return Err(io::Error::new(io::ErrorKind::BrokenPipe, "pipe closed"));
+                }
+                return Err(io::Error::from_raw_os_error(err as i32));
+            }
+            Ok(transferred as usize)
+        }
+    }
+
+    impl Read for PipeStream {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if buf.is_empty() || self.handle.is_closed() {
+                return Ok(0);
+            }
+            let event = EventHandle::new_manual()?;
+            event.reset();
+            let mut overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
+            overlapped.hEvent = event.0;
+            let len = u32::try_from(buf.len().min(MAX_IO_CHUNK)).unwrap_or(u32::MAX);
+            let mut read: u32 = 0;
+            // SAFETY: `buf` is valid for `len` bytes until overlapped completion is awaited.
+            let ok = unsafe {
+                ReadFile(
+                    self.handle.raw,
+                    buf.as_mut_ptr(),
+                    len,
+                    &mut read,
+                    &mut overlapped,
+                )
+            };
+            if ok != 0 {
+                return Ok(read as usize);
+            }
+            let err = unsafe { GetLastError() };
+            if err == ERROR_IO_PENDING {
+                return match self.wait_overlapped(&overlapped, &event, INFINITE) {
+                    Ok(n) => Ok(n),
+                    Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(0),
+                    Err(e) => Err(e),
+                };
+            }
+            if matches!(err, ERROR_BROKEN_PIPE | ERROR_PIPE_NOT_CONNECTED) {
+                return Ok(0);
+            }
+            Err(io::Error::from_raw_os_error(err as i32))
+        }
+    }
+
+    impl Write for PipeStream {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if buf.is_empty() {
+                return Ok(0);
+            }
+            if self.handle.is_closed() {
+                return Err(io::Error::new(io::ErrorKind::BrokenPipe, "pipe closed"));
+            }
+            let event = EventHandle::new_manual()?;
+            event.reset();
+            let mut overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
+            overlapped.hEvent = event.0;
+            let len = u32::try_from(buf.len().min(MAX_IO_CHUNK)).unwrap_or(u32::MAX);
+            let mut written: u32 = 0;
+            // SAFETY: `buf` is valid for `len` bytes until overlapped completion is awaited.
+            let ok = unsafe {
+                WriteFile(
+                    self.handle.raw,
+                    buf.as_ptr(),
+                    len,
+                    &mut written,
+                    &mut overlapped,
+                )
+            };
+            if ok != 0 {
+                return Ok(written as usize);
+            }
+            let err = unsafe { GetLastError() };
+            if err == ERROR_IO_PENDING {
+                let wait_ms = self.handle.write_timeout_ms.load(Ordering::Acquire);
+                return self.wait_overlapped(&overlapped, &event, wait_ms);
+            }
+            if matches!(err, ERROR_BROKEN_PIPE | ERROR_PIPE_NOT_CONNECTED) {
+                return Err(io::Error::new(io::ErrorKind::BrokenPipe, "pipe closed"));
+            }
+            Err(io::Error::from_raw_os_error(err as i32))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            if self.handle.is_closed() {
+                return Ok(());
+            }
+            // SAFETY: `self.handle.raw` is a valid pipe handle.
+            let ok = unsafe { FlushFileBuffers(self.handle.raw) };
+            if ok == 0 {
+                let err = unsafe { GetLastError() };
+                if matches!(err, ERROR_BROKEN_PIPE | ERROR_PIPE_NOT_CONNECTED) {
+                    return Ok(());
+                }
+                return Err(io::Error::from_raw_os_error(err as i32));
+            }
+            Ok(())
+        }
+    }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -965,7 +1190,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("runraild-find-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("bin")).unwrap();
-        let bin = dir.join("bin/runraild");
+        let bin = dir.join("bin").join(platform::executable_name("runraild"));
         std::fs::write(&bin, b"").unwrap();
         assert_eq!(find_daemon_binary(Some(&dir)), Some(bin));
         let _ = std::fs::remove_dir_all(&dir);

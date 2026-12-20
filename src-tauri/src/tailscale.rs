@@ -12,12 +12,6 @@ use serde_json::Value;
 use crate::error::{BridgeError, BridgeResult};
 use crate::process::run;
 
-/// The standalone app's and Homebrew's command, then the App Store app's own binary.
-#[cfg(target_os = "macos")]
-const CANDIDATES: [&str; 3] = ["/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"];
-/// The distribution packages' command, a hand install, and the snap.
-#[cfg(not(target_os = "macos"))]
-const CANDIDATES: [&str; 3] = ["/usr/bin/tailscale", "/usr/local/bin/tailscale", "/snap/bin/tailscale"];
 /// The tailnet port phone access is served on; 443 is left for whatever else the person serves.
 pub const HTTPS_PORT: u16 = 8443;
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -38,7 +32,7 @@ pub struct Tailscale {
 }
 
 fn cli() -> Option<PathBuf> {
-    let fixed = CANDIDATES.iter().map(PathBuf::from).find(|path| path.is_file());
+    let fixed = crate::platform::tailscale_candidates().into_iter().find(|path| path.is_file());
     #[cfg(not(target_os = "macos"))]
     let fixed = fixed.or_else(|| crate::engine::find_on_path("tailscale"));
     fixed
@@ -99,7 +93,13 @@ pub fn status(port: u16) -> Tailscale {
 
 /// Turns the tailnet's port 8443 to phone access on or off. The caller has asked the person first.
 pub fn serve(port: u16, on: bool) -> BridgeResult<Tailscale> {
-    let (here, terminal) = if cfg!(target_os = "macos") { ("this Mac", "Terminal") } else { ("this computer", "a terminal") };
+    let (here, terminal) = if cfg!(target_os = "macos") {
+        ("this Mac", "Terminal")
+    } else if cfg!(target_os = "windows") {
+        ("this PC", "PowerShell or Command Prompt")
+    } else {
+        ("this computer", "a terminal")
+    };
     let Some(cli) = cli() else {
         return Err(BridgeError::new("TAILSCALE_MISSING", format!("Tailscale is not installed on {here}.")));
     };

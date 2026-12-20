@@ -45,49 +45,55 @@
 }
 
 .integrations-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: var(--sp-12);
-}
-
-/* A connector: its mark, what it does, how it signs in, and its actions in a footer. */
-.integrations-card {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-12);
-  min-width: 0;
-  padding: var(--sp-16);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface-2);
-  transition: border-color var(--t-fast) var(--ease);
+  overflow: hidden;
+}
+
+/* A connector: single-column row matching Skills, Subagents, and Projects. */
+.integrations-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-10);
+  min-width: 0;
+  padding: var(--sp-12) var(--sp-14);
+  background: transparent;
+  transition: background var(--t-fast) var(--ease);
+}
+
+.integrations-card + .integrations-card {
+  border-top: 1px solid var(--border-subtle);
 }
 
 .integrations-card:hover {
-  border-color: var(--border-strong);
+  background: var(--surface-hover);
 }
 
-.integrations-card.is-connected {
-  border-color: color-mix(in srgb, var(--green) 30%, var(--border));
+.integrations-card.is-connected .integrations-logo {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 40%, transparent);
 }
 
 .integrations-card-top {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--sp-12);
+  min-width: 0;
 }
 
 .integrations-logo {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   flex: none;
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--mark) 16%, transparent);
   color: var(--mark);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-xs);
   font-weight: 700;
   letter-spacing: -0.02em;
   --mark: var(--text-2);
@@ -117,6 +123,13 @@
   min-width: 0;
 }
 
+.integrations-card-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  min-width: 0;
+}
+
 .integrations-card-title strong {
   font-size: var(--fs-ui);
   font-weight: 600;
@@ -127,7 +140,7 @@
   align-items: center;
   gap: var(--sp-4);
   flex: none;
-  height: 22px;
+  height: 20px;
   padding: 0 var(--sp-8);
   border-radius: var(--radius-full);
   background: var(--surface-3);
@@ -148,26 +161,22 @@
 }
 
 .integrations-does {
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--fs-sm);
-  line-height: 1.45;
+  line-height: 1.4;
 }
 
 .integrations-line {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-8);
-  padding: var(--sp-8) var(--sp-10);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
   color: var(--text-3);
   font-size: var(--fs-xs);
-  line-height: 1.5;
+  line-height: 1.4;
 }
 
 .integrations-line svg {
   flex: none;
-  margin-top: var(--sp-2);
 }
 
 .integrations-line code {
@@ -176,18 +185,17 @@
 
 .integrations-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--sp-6);
-  margin-top: auto;
-  padding-top: var(--sp-12);
-  border-top: 1px solid var(--border-subtle);
+  flex: none;
 }
 
 .integrations-form {
   display: flex;
   flex-direction: column;
   gap: var(--sp-8);
+  padding-top: var(--sp-4);
 }
 
 .integrations-table-wrap {
@@ -252,14 +260,36 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-12);
+  margin-top: var(--sp-12);
 }
 
-.integrations .agents-note[data-setting="connectors-signin"] {
+.extensions-toolbar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-10);
+}
+
+.extensions-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-12);
+}
+
+.extensions-toolbar .search-field {
+  flex: none;
+}
+
+.agents-note[data-setting="connectors-signin"] {
   display: block;
   padding-inline: 0;
   line-height: 1.5;
 }
 
-.integrations .agents-note .link-button {
-  white-space: nowrap;
+.agents-note[data-setting="connectors-signin"] .link-button {
+  display: inline;
+  white-space: normal;
+  text-align: left;
+  vertical-align: baseline;
 }

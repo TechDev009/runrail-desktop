@@ -20,19 +20,19 @@ const MACHINES: View = { kind: "machines" }
 
 describe("pinned rows", () => {
   test("lists the pinned rows in order", () => {
-    expect(navItems({ view: THREAD }).map((item) => item.place)).toEqual(["inbox", "automations", "customize"])
+    expect(navItems({ view: THREAD }).map((item) => item.place)).toEqual(["inbox", "automations"])
   })
 
   test("tabs and the account menu reach every page with its registered shortcut", () => {
     const kinds = []
-    for (const place of ["inbox", "automations", "customize", "account", "office"] as const) {
+    for (const place of ["inbox", "automations", "account", "office"] as const) {
       for (const { view, keys } of navSections(place)) {
         expect(placeOf(view)).toBe(place)
         expect(SHORTCUTS.some((shortcut) => shortcut.keys === keys)).toBe(true)
         kinds.push(view.kind)
       }
     }
-    expect(kinds).toEqual(["today", "reviews", "issues", "workflows", "bots", "evals", "agents", "integrations", "memory", "usage", "machines", "office"])
+    expect(kinds).toEqual(["today", "reviews", "workflows", "evals", "usage", "machines", "office"])
   })
 
   test("marks the row a view belongs to, and none for threads or account pages", () => {
@@ -40,18 +40,16 @@ describe("pinned rows", () => {
       [REVIEWS, "inbox"],
       [TODAY, "inbox"],
       [WORKFLOWS, "automations"],
+      [AGENTS, "automations"],
       [EVALS, "automations"],
-      [AGENTS, "customize"],
-      [INTEGRATIONS, "customize"],
-      [MEMORY, "customize"],
     ] as const) {
       expect(navItems({ view }).filter((item) => item.active).map((item) => item.place)).toEqual([place])
     }
-    for (const view of [THREAD, COMPARE, USAGE, MACHINES, OFFICE]) expect(navItems({ view }).some((item) => item.active)).toBe(false)
+    for (const view of [THREAD, COMPARE, USAGE, MACHINES, OFFICE, INTEGRATIONS, MEMORY]) expect(navItems({ view }).some((item) => item.active)).toBe(false)
   })
 
   test("page tabs are the pages sharing a row", () => {
-    expect(pageTabs(EVALS).map(({ view }) => view.kind)).toEqual(["workflows", "bots", "evals"])
+    expect(pageTabs(EVALS).map(({ view }) => view.kind)).toEqual(["workflows", "evals"])
     for (const view of [THREAD, COMPARE, USAGE, MACHINES, OFFICE]) expect(pageTabs(view)).toEqual([])
   })
 
@@ -59,12 +57,11 @@ describe("pinned rows", () => {
     const items = navItems({ view: THREAD, reviewsWaiting: 2, agentsWaiting: 1, evalsRunning: 1 })
     expect(items.map((item) => [item.badge, item.view.kind])).toEqual([
       [2, "reviews"],
-      [1, "evals"],
-      [1, "agents"],
+      [2, "workflows"],
     ])
     const quiet = navItems({ view: THREAD })
     expect(quiet.some((item) => item.badge !== undefined)).toBe(false)
-    expect(quiet.map((item) => item.view.kind)).toEqual(["today", "workflows", "agents"])
+    expect(quiet.map((item) => item.view.kind)).toEqual(["today", "workflows"])
   })
 })
 

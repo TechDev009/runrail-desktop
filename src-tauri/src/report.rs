@@ -16,7 +16,7 @@ const MAX_TEXT: usize = 80;
 const LEVELS: [&str; 4] = ["ok", "warn", "fail", "off"];
 
 pub fn facts(supervisor: &Supervisor) -> Value {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).filter(|path| path.is_absolute());
+    let home = crate::platform::home_dir();
     json!({
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
@@ -65,7 +65,7 @@ fn bounded(text: &str) -> String {
 #[cfg(target_os = "macos")]
 fn os_version() -> Option<String> {
     let mut command = std::process::Command::new("/usr/bin/sw_vers");
-    command.arg("-productVersion");
+    command.env_clear().arg("-productVersion");
     let ran = process::run(command, None, Duration::from_secs(5)).ok().filter(|ran| ran.ok)?;
     version_text(&String::from_utf8_lossy(&ran.stdout))
 }

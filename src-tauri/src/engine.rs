@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpStream};
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -14,6 +14,12 @@ use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use runrail_core::rpc::{
+    drain_tail, error_code_in, frame_cursors, is_timeout, parse_rpc_response, rpc_timeout,
+    start_error_code, Cursor, StreamStop, BATCH_FRAMES, BATCH_INTERVAL, HANDSHAKE_TIMEOUT,
+    MAX_REQUEST_BYTES, MAX_RPC_RESPONSE_BYTES, MAX_SSE_EVENT_BYTES, MONITOR_INTERVAL,
+    REPLAY_EVENTS, RPC_TIMEOUT, STREAM_HEAD_TIMEOUT,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Map, Value};
@@ -33,58 +39,8 @@ pub type Emitter = Arc<dyn Fn(&str, Value) + Send + Sync>;
 /// Delivers one serialized `{ engineId, frames }` batch to the renderer.
 pub type BatchSink = Arc<dyn Fn(String) + Send + Sync>;
 
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(90);
-const RPC_TIMEOUT: Duration = Duration::from_secs(120);
-/// Turn-bearing methods resolve when the turn ends; cancellation goes through a second request.
-const LONG_RPC_TIMEOUT: Duration = Duration::from_secs(4 * 60 * 60);
-const MAX_RPC_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
-const MAX_REQUEST_BYTES: usize = 1024 * 1024;
-/// How long the engine has to answer the stream request with its response head.
-const STREAM_HEAD_TIMEOUT: Duration = Duration::from_secs(10);
-const BATCH_INTERVAL: Duration = Duration::from_millis(16);
-const BATCH_FRAMES: usize = 64;
-/// Server frames are capped at 1 MiB; allow the SSE field prefix on top.
-const MAX_SSE_EVENT_BYTES: usize = 1_048_576 + 4096;
-const REPLAY_EVENTS: u32 = 4096;
-const MONITOR_INTERVAL: Duration = Duration::from_millis(500);
-#[cfg(unix)]
 const STOP_GRACE: Duration = Duration::from_secs(3);
 const LOGIN_ENV_TIMEOUT: Duration = Duration::from_secs(5);
-
-const LONG_METHODS: &[&str] = &[
-    "task.start",
-    "task.enqueue",
-    "task.steer",
-    "turn.enqueue",
-    "turn.steer",
-    "agent.run",
-    "agent.runMany",
-    "git.commit",
-    "git.push",
-    "git.pr.create",
-    "check.run",
-    "eval.mine",
-    "eval.validate",
-    "memory.source.sync",
-    "session.compact",
-    "session.transcript.compact",
-    "session.import",
-    "backend.switch",
-    "provider.discover",
-    "model.discover",
-    "connector.invoke",
-    "plugin.invoke",
-    "plugins.invoke",
-    "plugin.install",
-    "plugins.install",
-    "plugin.update",
-    "plugins.update",
-    "package.install",
-    "packages.install",
-    "package.update",
-    "packages.update",
-    "share.create",
-];
 
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -178,12 +134,7 @@ impl Behavior {
 
 const MAX_INTEGRATIONS: usize = 128;
 
-/// A connector id, or `mcp:` and a server name, as the engine's behavior file takes them.
-fn valid_integration_key(key: &str) -> bool {
-    let name = key.strip_prefix("mcp:").unwrap_or(key);
-    let mut bytes = name.bytes();
-    name.len() <= 64 && bytes.next().is_some_and(|first| first.is_ascii_alphanumeric()) && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-}
+use runrail_core::validate::{valid_integration_key, valid_method, valid_model_token, valid_token};
 
 #[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -327,17 +278,6 @@ impl EngineStartInput {
     }
 }
 
-/// A model id goes to the engine as one argument. It never starts with a hyphen, so it cannot be
-/// read as a flag by the engine or by a coding tool the engine starts. Brackets are allowed for
-/// Claude Code's context variants, such as `opus[1m]`.
-fn valid_model_token(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 160
-        && !value.starts_with('-')
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b':' | b'/' | b'@' | b'+' | b'[' | b']'))
-}
 
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -364,53 +304,14 @@ struct Engine {
     input: EngineStartInput,
     instance: u64,
     child: Mutex<Child>,
+    #[cfg(target_os = "windows")]
+    job: Option<job::JobObject>,
     address: SocketAddr,
     token: String,
     contract: Value,
     stream_stop: Mutex<Option<Arc<StreamStop>>>,
     exited: AtomicBool,
     ssh_control: Option<PathBuf>,
-}
-
-/// Ends one event stream. Shutting its socket wakes a read waiting on an idle engine, so an idle
-/// stream blocks instead of waking on a timer to look at the flag.
-#[derive(Default)]
-struct StreamStop {
-    stopped: AtomicBool,
-    socket: Mutex<Option<TcpStream>>,
-}
-
-impl StreamStop {
-    fn stop(&self) {
-        self.stopped.store(true, Ordering::Release);
-        if let Ok(mut socket) = self.socket.lock() {
-            if let Some(socket) = socket.take() {
-                let _ = socket.shutdown(Shutdown::Both);
-            }
-        }
-    }
-
-    fn is_stopped(&self) -> bool {
-        self.stopped.load(Ordering::Acquire)
-    }
-
-    /// Lets `stop` reach this socket; false when the stream was stopped first. The flag is read
-    /// under the lock `stop` takes after setting it, so a stop never misses the socket.
-    fn watch(&self, stream: &TcpStream) -> std::io::Result<bool> {
-        let clone = stream.try_clone()?;
-        let mut socket = self.socket.lock().map_err(|_| std::io::Error::other("stream stop lock poisoned"))?;
-        if self.is_stopped() {
-            return Ok(false);
-        }
-        *socket = Some(clone);
-        Ok(true)
-    }
-
-    fn unwatch(&self) {
-        if let Ok(mut socket) = self.socket.lock() {
-            *socket = None;
-        }
-    }
 }
 
 impl Engine {
@@ -437,12 +338,16 @@ impl Engine {
         }
     }
 
-    /// SIGTERM first so the engine flushes session state and closes its terminals, then SIGKILL.
+    /// Graceful stop first (SIGTERM on Unix, closing stdin on Windows), then hard-kill.
     fn terminate(&self) {
         self.exited.store(true, Ordering::Release);
         self.stop_stream();
         if let Ok(mut child) = self.child.lock() {
-            terminate_child(&mut child);
+            terminate_child(
+                &mut child,
+                #[cfg(target_os = "windows")]
+                self.job.as_ref(),
+            );
         }
         if let Some(control) = &self.ssh_control {
             let _ = std::fs::remove_file(control);
@@ -458,7 +363,81 @@ impl Drop for Engine {
     }
 }
 
-fn terminate_child(child: &mut Child) {
+#[cfg(target_os = "windows")]
+mod job {
+    use std::os::windows::io::AsRawHandle;
+    use std::process::Child;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    pub struct JobObject(HANDLE);
+
+    // SAFETY: A Windows job object handle is thread-safe and owned solely by this wrapper.
+    #[allow(unsafe_code)]
+    unsafe impl Send for JobObject {}
+    #[allow(unsafe_code)]
+    unsafe impl Sync for JobObject {}
+
+    impl JobObject {
+        /// Creates a job object that terminates assigned processes on close and attaches `child`.
+        /// Returns `None` if Windows refuses (for example on non-nested job restrictions).
+        pub fn attach(child: &Child) -> Option<Self> {
+            // SAFETY: Plain Win32 calls creating an unnamed job object, setting its
+            // kill-on-close limit, and assigning our own child handle.
+            #[allow(unsafe_code)]
+            unsafe {
+                let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if handle.is_null() {
+                    return None;
+                }
+                let job = Self(handle);
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let ok = SetInformationJobObject(
+                    job.0,
+                    JobObjectExtendedLimitInformation,
+                    (&raw const info).cast(),
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                );
+                if ok == 0 {
+                    return None;
+                }
+                let child_handle = child.as_raw_handle() as HANDLE;
+                if AssignProcessToJobObject(job.0, child_handle) == 0 {
+                    return None;
+                }
+                Some(job)
+            }
+        }
+
+        pub fn terminate(&self) {
+            // SAFETY: `self.0` is a valid job object handle owned by `self`.
+            #[allow(unsafe_code)]
+            unsafe {
+                let _ = TerminateJobObject(self.0, 1);
+            }
+        }
+    }
+
+    impl Drop for JobObject {
+        fn drop(&mut self) {
+            // SAFETY: `self.0` is owned solely by `self` and closed once on drop.
+            #[allow(unsafe_code)]
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+fn terminate_child(
+    child: &mut Child,
+    #[cfg(target_os = "windows")] job: Option<&job::JobObject>,
+) {
     if !matches!(child.try_wait(), Ok(None)) {
         return;
     }
@@ -478,6 +457,21 @@ fn terminate_child(child: &mut Child) {
                 }
                 thread::sleep(Duration::from_millis(40));
             }
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        // Closing stdin triggers the engine's `--exit-on-stdin-close` graceful shutdown path.
+        let _ = child.stdin.take();
+        let deadline = Instant::now() + STOP_GRACE;
+        while Instant::now() < deadline {
+            if !matches!(child.try_wait(), Ok(None)) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(40));
+        }
+        if let Some(job) = job {
+            job.terminate();
         }
     }
     let _ = child.kill();
@@ -724,8 +718,7 @@ impl Supervisor {
             return Err(BridgeError::new("CONTROL_BODY_LIMIT", "control request is too large"));
         }
         let engine = self.engine(engine_id)?;
-        let timeout = if LONG_METHODS.contains(&method) { LONG_RPC_TIMEOUT } else { RPC_TIMEOUT };
-        let (status, bytes) = http::request(engine.address, &engine.token, "POST", "/rpc", Some(&body), timeout, MAX_RPC_RESPONSE_BYTES)?;
+        let (status, bytes) = http::request(engine.address, &engine.token, "POST", "/rpc", Some(&body), rpc_timeout(method), MAX_RPC_RESPONSE_BYTES)?;
         parse_rpc_response(status, &bytes).map_err(with_login_shell_hint)
     }
 
@@ -941,11 +934,9 @@ impl Supervisor {
                 // The work tree before each turn, so a message can be rewound with its files.
                 "--checkpoints".into(),
             ]);
-            if cfg!(unix) {
-                args.push("--terminal".into());
-                if let Some(shell) = input.behavior.as_ref().and_then(|behavior| behavior.shell.as_ref()) {
-                    args.extend(["--terminal-shell".into(), shell.clone()]);
-                }
+            args.push("--terminal".into());
+            if let Some(shell) = input.behavior.as_ref().and_then(|behavior| behavior.shell.as_ref()) {
+                args.extend(["--terminal-shell".into(), shell.clone()]);
             }
             if input.browser_tools {
                 args.push("--browser-tools".into());
@@ -1068,13 +1059,13 @@ fn resolve_program_for(resource_dir: Option<&Path>, workspace: &Path, release: b
     let mut candidates = Vec::new();
     if let Some(dir) = resource_dir {
         for base in [dir.to_path_buf(), dir.join("bin")] {
-            candidates.push(base.join(executable("runrail")));
+            candidates.push(base.join(crate::platform::executable_name("runrail")));
             candidates.push(base.join(sidecar_name()));
         }
     }
     if let Some(parent) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
         // Where Tauri installs the sidecar: beside the app, its target triple dropped.
-        candidates.push(parent.join(executable("runrail")));
+        candidates.push(parent.join(crate::platform::executable_name("runrail")));
         candidates.push(parent.join(sidecar_name()));
         // The AppImage keeps the engine out of usr/bin, whose files linuxdeploy patches.
         if cfg!(target_os = "linux") {
@@ -1101,21 +1092,10 @@ pub(crate) fn login_path() -> Option<String> {
         .or_else(|| std::env::var("PATH").ok())
 }
 
-/// Looks a program up on the login-shell PATH.
+/// Looks a program up on the login-shell PATH, honoring `PATHEXT` on Windows.
 pub(crate) fn find_on_path(name: &str) -> Option<PathBuf> {
     let path = login_path()?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(executable(name)))
-        .find(|candidate| candidate.is_file())
-}
-
-/// A program's file name on this system: Windows adds `.exe`.
-fn executable(name: &str) -> String {
-    if cfg!(windows) {
-        format!("{name}.exe")
-    } else {
-        name.to_string()
-    }
+    crate::platform::find_on_path_in(name, std::ffi::OsStr::new(&path))
 }
 
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -1176,7 +1156,7 @@ enum LoginShellFailure {
 impl LoginEnvironment {
     #[cfg_attr(not(unix), allow(dead_code))]
     fn fallback(failure: LoginShellFailure) -> Self {
-        let path = fallback_path(std::env::var_os("PATH"), std::env::var_os("HOME").map(PathBuf::from), |dir| dir.is_dir());
+        let path = fallback_path(std::env::var_os("PATH"), crate::platform::home_dir(), |dir| dir.is_dir());
         Self { vars: vec![("PATH".into(), path)], failure: Some(failure) }
     }
 }
@@ -1363,6 +1343,8 @@ fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<
             )),
             _ => BridgeError::new("CONTROL_START_FAILED", "could not start the Runrail engine"),
         })?;
+    #[cfg(target_os = "windows")]
+    let job = job::JobObject::attach(&child);
     let stdout = child.stdout.take();
     let stderr_tail = Arc::new(Mutex::new(Vec::<u8>::new()));
     if let Some(stderr) = child.stderr.take() {
@@ -1370,7 +1352,11 @@ fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<
         thread::spawn(move || drain_tail(stderr, &tail));
     }
     let Some(stdout) = stdout else {
-        terminate_child(&mut child);
+        terminate_child(
+            &mut child,
+            #[cfg(target_os = "windows")]
+            job.as_ref(),
+        );
         return Err(BridgeError::new("CONTROL_START_FAILED", "engine output is unavailable"));
     };
     let (sender, receiver) = mpsc::channel::<Option<String>>();
@@ -1386,8 +1372,12 @@ fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<
         while matches!(reader.read(&mut sink), Ok(count) if count > 0) {}
     });
     let fail = |child: &mut Child, code: &str, message: &str| {
-        terminate_child(child);
-        let detail = stderr_tail.lock().ok().and_then(|tail| error_code_in(&tail));
+        terminate_child(
+            child,
+            #[cfg(target_os = "windows")]
+            job.as_ref(),
+        );
+        let detail = error_code_in(&stderr_tail.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         let mut error = BridgeError::new(start_error_code(code, detail.as_deref()), message);
         if let Some(detail) = detail {
             error.message = format!("{message} ({detail})");
@@ -1416,7 +1406,11 @@ fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<
     }) {
         Ok(address) => address,
         Err(error) => {
-            terminate_child(&mut child);
+            terminate_child(
+                &mut child,
+                #[cfg(target_os = "windows")]
+                job.as_ref(),
+            );
             return Err(error);
         }
     };
@@ -1424,6 +1418,8 @@ fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<
         instance: NEXT_INSTANCE.fetch_add(1, Ordering::Relaxed),
         input,
         child: Mutex::new(child),
+        #[cfg(target_os = "windows")]
+        job,
         address,
         token: ready.token,
         contract: Value::Object(ready.contract),
@@ -1431,95 +1427,6 @@ fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<
         exited: AtomicBool::new(false),
         ssh_control,
     })
-}
-
-/// Keeps the last 4 KiB of stderr in memory for extracting a stable error code; never logged.
-fn drain_tail(mut stderr: impl Read, tail: &Mutex<Vec<u8>>) {
-    let mut buffer = [0_u8; 4096];
-    while let Ok(count) = stderr.read(&mut buffer) {
-        if count == 0 {
-            break;
-        }
-        if let Ok(mut tail) = tail.lock() {
-            tail.extend_from_slice(&buffer[..count]);
-            let excess = tail.len().saturating_sub(4096);
-            tail.drain(..excess);
-        }
-    }
-}
-
-/// Engine start refusals the renderer handles by name; every other failure stays a start failure.
-const START_REFUSALS: [&str; 3] = ["CONNECTION_NOT_FOUND", "CONNECTION_INVALID", "ENDPOINT_DENIED"];
-
-/// A start the engine refused for a reason the person can act on keeps that reason as its code.
-fn start_error_code<'a>(code: &'a str, detail: Option<&'a str>) -> &'a str {
-    detail.filter(|detail| START_REFUSALS.contains(detail)).unwrap_or(code)
-}
-
-/// Finds the last stable error code token (for example `BEHAVIOR_CONFIG_INVALID`) in engine
-/// stderr so failures are diagnosable without surfacing free-form process output.
-fn error_code_in(bytes: &[u8]) -> Option<String> {
-    let text = String::from_utf8_lossy(bytes);
-    text.split(|char: char| !(char.is_ascii_uppercase() || char.is_ascii_digit() || char == '_'))
-        .rfind(|token| token.len() >= 6 && token.len() <= 64 && token.contains('_') && token.starts_with(|c: char| c.is_ascii_uppercase()))
-        .map(str::to_string)
-}
-
-fn valid_token(token: &str) -> bool {
-    (16..=256).contains(&token.len())
-        && token
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'~' | b'-'))
-}
-
-fn valid_method(method: &str) -> bool {
-    let bytes = method.as_bytes();
-    !bytes.is_empty()
-        && bytes.len() <= 128
-        && bytes[0].is_ascii_alphabetic()
-        && bytes
-            .iter()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'))
-}
-
-fn bounded_code(value: Option<&str>) -> String {
-    value
-        .filter(|code| !code.is_empty() && code.len() <= 64 && code.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_'))
-        .unwrap_or("CONTROL_REQUEST_FAILED")
-        .to_string()
-}
-
-fn bounded_message(value: Option<&str>) -> String {
-    let message = value.unwrap_or("control request failed");
-    message.chars().filter(|char| !char.is_control()).take(512).collect()
-}
-
-fn parse_rpc_response(status: u16, bytes: &[u8]) -> BridgeResult<Value> {
-    let value: Value = serde_json::from_slice(bytes).map_err(|_| {
-        BridgeError::new("CONTROL_INVALID_RESPONSE", "control response JSON is invalid").with_status(status)
-    })?;
-    if (200..300).contains(&status) && value.get("ok").and_then(Value::as_bool) == Some(true) {
-        return value
-            .get("result")
-            .cloned()
-            .ok_or_else(|| BridgeError::new("CONTROL_INVALID_RESPONSE", "control response result is missing"));
-    }
-    let error = value.get("error");
-    let (code, message) = match error {
-        Some(Value::String(code)) => (Some(code.as_str()), None),
-        Some(Value::Object(object)) => (
-            object.get("code").and_then(Value::as_str),
-            object.get("message").and_then(Value::as_str),
-        ),
-        _ => (None, None),
-    };
-    Err(BridgeError::new(bounded_code(code), bounded_message(message)).with_status(status))
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Cursor {
-    seq: i64,
-    live: Option<u64>,
 }
 
 enum StreamEnd {
@@ -1718,22 +1625,6 @@ struct BatchPayload<'a> {
     frames: &'a [BatchFrame],
 }
 
-#[derive(Deserialize, Default)]
-struct FrameCursors {
-    seq: Option<serde_json::Number>,
-    #[serde(rename = "liveSeq")]
-    live_seq: Option<serde_json::Number>,
-}
-
-/// Reads a frame's cursors without building its tree. A frame that is not an object, or whose
-/// cursors are not numbers, has none.
-fn frame_cursors(json: &str) -> FrameCursors {
-    if !json.starts_with('{') {
-        return FrameCursors::default();
-    }
-    serde_json::from_str(json).unwrap_or_default()
-}
-
 fn flush(sink: &BatchSink, engine_id: &str, batch: &mut Vec<BatchFrame>, started: &mut Option<Instant>, stopped: bool) {
     *started = None;
     if !batch.is_empty() && !stopped {
@@ -1742,10 +1633,6 @@ fn flush(sink: &BatchSink, engine_id: &str, batch: &mut Vec<BatchFrame>, started
         }
     }
     batch.clear();
-}
-
-fn is_timeout(error: &std::io::Error) -> bool {
-    matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)
 }
 
 #[cfg(test)]

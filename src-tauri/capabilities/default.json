@@ -70,6 +70,7 @@
     "allow-archive-pick",
     "allow-workspace-reveal",
     "allow-workspace-open-in",
+    "allow-workspace-read-image",
     "allow-open-in-apps",
     "allow-attachment-save",
     "allow-instructions-read",

@@ -1,5 +1,5 @@
-import { Blocks, Check, Info, KeyRound, Plug, Puzzle, Server, ShieldCheck } from "lucide-react"
-import { useEffect, useState, type ReactNode } from "react"
+import { Blocks, Check, Info, KeyRound, Plug } from "lucide-react"
+import { useEffect, useState } from "react"
 import { confirmAction } from "../../app/actions"
 import {
   CONNECTOR_IDS,
@@ -20,17 +20,14 @@ import {
 import { useMcpServers } from "../../app/mcp"
 import type { IntegrationGrant } from "../../app/persist"
 import { useWords } from "../../app/platformWords"
-import { toast, useApp, type View } from "../../app/store"
-import { toHostError } from "../../host"
-import { McpSection } from "../shell/McpSettings"
+import { set, toast, useApp, type View } from "../../app/store"
+import { toHostError, type McpServer } from "../../host"
 import { revealSetting } from "../shell/revealSetting"
 import { Button, cx, Select, Spinner } from "../common"
-import { ExtensionsView } from "./Extensions"
 
 /**
- * Integrations: the built-in connectors, MCP servers, who may use what, and the
- * plugins and skills Extensions used to hold. Connectors and grants reach a thread's engine when it
- * starts, so a change here restarts the engines.
+ * Built-in connectors (rendered inside Settings → Connectors & MCP)
+ * and role-based tool grants (rendered inside Settings → Permissions).
  */
 
 export type IntegrationsSection = NonNullable<Extract<View, { readonly kind: "integrations" }>["section"]>
@@ -38,88 +35,49 @@ export type IntegrationsSection = NonNullable<Extract<View, { readonly kind: "in
 /** Each service's mark: its initial on its own tint (no brand artwork is shipped). */
 const CONNECTOR_MARKS: Readonly<Record<ConnectorId, string>> = { github: "GH", linear: "L", slack: "S", jira: "J" }
 
-const SECTIONS: readonly { readonly id: IntegrationsSection; readonly label: string; readonly icon: ReactNode }[] = [
-  { id: "connectors", label: "Connectors", icon: <Plug size={14} /> },
-  { id: "mcp", label: "MCP servers", icon: <Server size={14} /> },
-  { id: "grants", label: "Who may use what", icon: <ShieldCheck size={14} /> },
-  { id: "extensions", label: "Plugins and skills", icon: <Puzzle size={14} /> },
-]
-
+/** Legacy view route: redirects into Settings where Connectors, MCP, Plugins, and Permissions now live. */
 export function IntegrationsView({ section: wanted }: { readonly section?: IntegrationsSection | undefined }) {
-  const [section, setSection] = useState<IntegrationsSection>(wanted ?? "connectors")
-  const connectors = useConnectors((state) => state.connectors)
-  const { servers } = useMcpServers()
-
   useEffect(() => {
-    if (wanted !== undefined) setSection(wanted)
+    if (wanted === "extensions") {
+      set({ view: { kind: "thread" }, settings: "mcp" })
+      revealSetting("plugins-packages")
+      return
+    }
+    if (wanted === "grants") {
+      set({ view: { kind: "thread" }, settings: "permissions" })
+      revealSetting("integration-grants")
+      return
+    }
+    set({ view: { kind: "thread" }, settings: "mcp" })
+    if (wanted === "connectors") revealSetting("connectors")
   }, [wanted])
+  return null
+}
+
+/** Built-in connectors panel, rendered inside Settings → Connectors & Extensions. */
+export function ConnectorsSection({ onOpenMcp }: { readonly onOpenMcp?: () => void } = {}) {
+  const words = useWords()
+  const connectors = useConnectors((state) => state.connectors)
+  const error = useConnectors((state) => state.error)
   useEffect(() => {
     void loadConnectors()
   }, [])
-
-  const counts: Partial<Record<IntegrationsSection, number>> = { connectors: connectors?.filter((item) => item.on).length ?? 0, mcp: servers.length }
   return (
-    <main className="agents integrations" aria-label="Integrations">
-      <nav className="agents-list" aria-label="Integration kinds">
-        <div className="agents-list-top" data-tauri-drag-region>
-          <span className="agents-title">Integrations</span>
-        </div>
-        {SECTIONS.map((item) => (
-          <button key={item.id} type="button" className={cx("agents-item", item.id === section && "is-active")} aria-current={item.id === section ? "page" : undefined} onClick={() => setSection(item.id)}>
-            <span className="agents-item-title">
-              {item.icon}
-              <span className="integrations-item-name">{item.label}</span>
-              {counts[item.id] !== undefined && <span className={cx("integrations-count", (counts[item.id] ?? 0) > 0 && "is-some")}>{counts[item.id]}</span>}
-            </span>
-          </button>
-        ))}
-        <p className="agents-note integrations-footnote">GitHub, Linear, Slack and Jira are built in. Anything else comes in as an MCP server.</p>
-      </nav>
-      <section className="agents-detail">
-        <div className="agents-detail-top" data-tauri-drag-region />
-        <div className="agents-body integrations-body">
-          {section === "connectors" && (
-            <Connectors
-              connectors={connectors}
-              onSignInServers={() => {
-                setSection("mcp")
-                revealSetting("mcp-hosted")
-              }}
-            />
-          )}
-          {section === "mcp" && <McpSection />}
-          {section === "grants" && <Grants connectors={connectors} servers={servers.map((server) => server.name)} />}
-          {section === "extensions" && (
-            <>
-              <Head title="Plugins and skills" lead="What the agent can do beyond its built-in tools, per project." />
-              <ExtensionsView embedded />
-            </>
-          )}
-        </div>
-      </section>
-    </main>
-  )
-}
-
-function Head({ title, lead }: { readonly title: string; readonly lead: string }) {
-  return (
-    <header className="integrations-head">
-      <h1>{title}</h1>
-      <p className="muted">{lead}</p>
-    </header>
-  )
-}
-
-function Connectors({ connectors, onSignInServers }: { readonly connectors: readonly ConnectorStatus[] | undefined; readonly onSignInServers: () => void }) {
-  const words = useWords()
-  const error = useConnectors((state) => state.error)
-  return (
-    <>
-      <Head title="Connectors" lead={`Each service is reached at its own address only. A key goes to the ${words.keychain} through Runrail's own path and is read only when a call is made.`} />
+    <section className="scoped-rules" data-setting="connectors">
+      <p className="setting-hint">
+        Each service is reached at its own address only. A key goes to the {words.keychain} through Runrail's own path and is read only when a call is made.
+      </p>
       <p className="agents-note" data-setting="connectors-signin">
-        Rather sign in than paste a key? Linear and Jira also run MCP servers you sign in to in the browser, and GitHub does with an app you register. Add one in{" "}
-        <button type="button" className="link-button" onClick={onSignInServers}>
-          MCP servers
+        Rather sign in than paste a key? Linear and Jira also run hosted MCP servers you sign in to in the browser, and GitHub does with an app you register. Add one under{" "}
+        <button
+          type="button"
+          className="link-button"
+          onClick={() => {
+            onOpenMcp?.()
+            revealSetting("mcp-hosted")
+          }}
+        >
+          MCP → Connect with a browser sign-in
         </button>
         .
       </p>
@@ -135,7 +93,7 @@ function Connectors({ connectors, onSignInServers }: { readonly connectors: read
           ))}
         </div>
       )}
-    </>
+    </section>
   )
 }
 
@@ -176,54 +134,68 @@ function ConnectorCard({ id, status }: { readonly id: ConnectorId; readonly stat
           {CONNECTOR_MARKS[id]}
         </span>
         <span className="integrations-card-title">
-          <strong>{info.name}</strong>
-          <span className="integrations-does">{info.does}</span>
-        </span>
-        {connected ? (
-          <span className="integrations-state is-ok">
-            <Check size={12} aria-hidden /> Connected
+          <span className="integrations-card-heading">
+            <strong>{info.name}</strong>
+            {connected ? (
+              <span className="integrations-state is-ok">
+                <Check size={11} aria-hidden /> Connected
+              </span>
+            ) : on ? (
+              <span className="integrations-state is-warn">{viaGh ? "Sign in with gh" : "Needs a key"}</span>
+            ) : (
+              <span className="integrations-state">Not connected</span>
+            )}
           </span>
-        ) : on ? (
-          <span className="integrations-state is-warn">{viaGh ? "Sign in with gh" : "Needs a key"}</span>
-        ) : (
-          <span className="integrations-state">Not connected</span>
+          <span className="integrations-does">{info.does}</span>
+          <span className="integrations-line">
+            <Info size={11} aria-hidden />
+            <span>
+              {viaGh ? (
+                <>
+                  Your own <code>gh</code> sign-in. No token kept by Runrail.
+                </>
+              ) : connected ? (
+                `${info.keyLabel ?? "Key"} in the ${words.keychain}${status?.site === undefined ? "" : ` · ${status.site}`}`
+              ) : (
+                info.keyHelp
+              )}
+            </span>
+          </span>
+        </span>
+        {!form && (
+          <div className="integrations-actions">
+            {!on && (
+              <Button size="sm" variant="primary" disabled={busy} icon={viaGh ? <Plug size={14} /> : <KeyRound size={14} />} onClick={() => (viaGh ? void act(() => connectConnector(id, {}), "GitHub connected") : setForm(true))}>
+                Connect
+              </Button>
+            )}
+            {on && !viaGh && (
+              <Button size="sm" disabled={busy} onClick={() => setForm(true)}>
+                {connected ? "Replace key" : "Add key"}
+              </Button>
+            )}
+            {on && (
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void act(async () => {
+                    await loadConnectors()
+                  }, `${info.name} checked`)
+                }
+              >
+                Check
+              </Button>
+            )}
+            {on && (
+              <Button size="sm" disabled={busy} onClick={disconnect}>
+                Disconnect
+              </Button>
+            )}
+          </div>
         )}
       </div>
-      <span className="integrations-line">
-        <Info size={12} aria-hidden />
-        <span>
-          {viaGh ? (
-            <>
-              Your own <code>gh</code> sign-in. No token kept by Runrail.
-            </>
-          ) : connected ? (
-            `${info.keyLabel ?? "Key"} in the ${words.keychain}${status?.site === undefined ? "" : ` · ${status.site}`}`
-          ) : (
-            info.keyHelp
-          )}
-        </span>
-      </span>
-      {form && !viaGh ? (
-        <KeyForm id={id} busy={busy} onCancel={() => setForm(false)} onSave={(input) => void act(() => connectConnector(id, input), `${info.name} connected`)} />
-      ) : (
-        <div className="integrations-actions">
-          {!on && (
-            <Button size="sm" variant="primary" disabled={busy} icon={viaGh ? <Plug size={14} /> : <KeyRound size={14} />} onClick={() => (viaGh ? void act(() => connectConnector(id, {}), "GitHub connected") : setForm(true))}>
-              Connect {info.name}
-            </Button>
-          )}
-          {on && !viaGh && (
-            <Button size="sm" disabled={busy} onClick={() => setForm(true)}>
-              {connected ? "Replace key" : "Add key"}
-            </Button>
-          )}
-          {on && (
-            <Button size="sm" disabled={busy} onClick={disconnect}>
-              Disconnect
-            </Button>
-          )}
-        </div>
-      )}
+      {form && !viaGh && <KeyForm id={id} busy={busy} onCancel={() => setForm(false)} onSave={(input) => void act(() => connectConnector(id, input), `${info.name} connected`)} />}
     </article>
   )
 }
@@ -281,15 +253,40 @@ function KeyForm({
   )
 }
 
-function Grants({ connectors, servers }: { readonly connectors: readonly ConnectorStatus[] | undefined; readonly servers: readonly string[] }) {
+/** Role-based permissions matrix for connectors and MCP servers, rendered inside Settings → Permissions. */
+export function IntegrationGrantsSection() {
+  const connectors = useConnectors((state) => state.connectors)
+  const { servers } = useMcpServers()
+  useEffect(() => {
+    void loadConnectors()
+  }, [])
+  return <Grants connectors={connectors} servers={servers} />
+}
+
+function Grants({ connectors, servers }: { readonly connectors: readonly ConnectorStatus[] | undefined; readonly servers: readonly McpServer[] }) {
   const grants = useApp((state) => state.prefs.integrationGrants)
-  const rows: readonly { readonly key: string; readonly label: string; readonly off: boolean }[] = [
-    ...CONNECTOR_IDS.map((id) => ({ key: id, label: CONNECTOR_INFO[id].name, off: connectors?.find((item) => item.id === id)?.on !== true })),
-    ...servers.map((name) => ({ key: mcpKey(name), label: name, off: false })),
+  const rows: readonly { readonly key: string; readonly label: string; readonly off: boolean; readonly offLabel?: string }[] = [
+    ...CONNECTOR_IDS.map((id) => ({ key: id, label: CONNECTOR_INFO[id].name, off: connectors?.find((item) => item.id === id)?.on !== true, offLabel: "not connected" })),
+    ...servers.map((server) => ({ key: mcpKey(server.name), label: server.name, off: !server.enabled, offLabel: "disabled" })),
   ]
   return (
-    <>
-      <Head title="Who may use what" lead="Per role, for the connectors and the MCP servers Runrail starts. Ask means each use waits for you; Write still asks before each write." />
+    <section className="scoped-rules" data-setting="integration-grants">
+      <div className="scoped-rules-head">
+        <div>
+          <h3>Tool permissions by role</h3>
+          <p className="setting-hint">Per role, for the connectors and the MCP servers Runrail starts. Ask means each use waits for you; Write still asks before each write.</p>
+        </div>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => {
+            set({ settings: "mcp" })
+            revealSetting("connectors")
+          }}
+        >
+          Connectors…
+        </Button>
+      </div>
       <div className="integrations-table-wrap">
         <table className="integrations-table">
           <thead>
@@ -309,7 +306,7 @@ function Grants({ connectors, servers }: { readonly connectors: readonly Connect
               <tr key={row.key} className={cx(row.off && "is-off")}>
                 <th scope="row">
                   {row.key.startsWith("mcp:") && <Blocks size={12} aria-hidden />} {row.label}
-                  {row.off && <span className="muted"> · not connected</span>}
+                  {row.off && <span className="muted"> · {row.offLabel ?? "off"}</span>}
                 </th>
                 {GRANT_ROLES.map((role) => {
                   const grant = grantOf(grants, role.role, row.key)
@@ -339,6 +336,6 @@ function Grants({ connectors, servers }: { readonly connectors: readonly Connect
         A role in a setup or a workflow step uses its column; a thread reviewing a pull request is a Reviewer. Codex gets only what runs without asking, and ACP tools and Pi get none yet. A coding tool's own tools and
         its own MCP settings are outside this.
       </p>
-    </>
+    </section>
   )
 }

@@ -1,5 +1,5 @@
-import { CircleCheck, CircleDot, CircleX, ExternalLink, GitBranch, MessageSquare, Pencil, Plus, RefreshCw, Search, Tag, User } from "lucide-react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { Bot, CircleCheck, CircleDot, CircleX, ExternalLink, GitBranch, MessageSquare, Pencil, Plus, RefreshCw, Search, Tag, User, Workflow, X } from "lucide-react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { openUrl } from "../../app/actions"
 import { send } from "../../app/engines"
 import {
@@ -12,12 +12,12 @@ import {
   readIssueMeta,
   setIssueState,
 } from "../../app/issues"
-import { startSelection, toast, useApp } from "../../app/store"
+import { set, startSelection, toast, useApp } from "../../app/store"
 import { createWorktreeThread } from "../../app/workflows"
 import { toHostError } from "../../host"
 import { relativeTime, timeAgo } from "../../lib/format"
 import type { IssueEntry, IssueMeta } from "../../protocol/schemas"
-import { Button, cx, EmptyState, IconButton, Select, Spinner, Tabs, useTicker } from "../common"
+import { Button, cx, EmptyState, IconButton, Menu, Select, Spinner, Tabs, useTicker } from "../common"
 import { Markdown } from "../thread/Markdown"
 import { ProjectPicker } from "./ProjectPicker"
 
@@ -28,7 +28,7 @@ type StateFilter = "open" | "closed" | "all"
  * close/reopen, and start a worktree thread for an issue). All mutations pass
  * `confirm: true` through the project's engine.
  */
-export function IssuesView() {
+export function IssuesView({ switcher }: { readonly switcher?: ReactNode } = {}) {
   const projects = useApp((state) => state.projects)
   const activeProjectId = useApp((state) => state.layout.activeProjectId)
   const gitProjects = useMemo(() => projects.filter((project) => project.git), [projects])
@@ -131,9 +131,12 @@ export function IssuesView() {
 
   useEffect(() => {
     if (projectId === undefined) return
-    void loadList(projectId)
+    const timer = setTimeout(() => {
+      void loadList(projectId)
+    }, searchText.length === 0 ? 0 : 300)
+    return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, stateFilter, labelFilter, assigneeFilter])
+  }, [projectId, stateFilter, labelFilter, assigneeFilter, searchText])
 
   useEffect(() => {
     if (projectId === undefined || selectedNumber === undefined) return
@@ -142,7 +145,15 @@ export function IssuesView() {
 
   if (gitProjects.length === 0 || projectId === undefined) {
     return (
-      <main className="reviews" aria-label="Issues">
+      <main className="reviews" aria-label={switcher !== undefined ? "GitHub" : "Issues"}>
+        {switcher !== undefined && (
+          <aside className="reviews-list" aria-label="Issues">
+            <div className="reviews-list-top" data-tauri-drag-region>
+              <span className="reviews-title">GitHub</span>
+            </div>
+            {switcher}
+          </aside>
+        )}
         <section className="reviews-detail">
           <div className="reviews-detail-top" data-tauri-drag-region />
           <div className="reviews-empty">
@@ -166,10 +177,10 @@ export function IssuesView() {
   }
 
   return (
-    <main className="reviews" aria-label="Issues">
+    <main className="reviews" aria-label={switcher !== undefined ? "GitHub" : "Issues"}>
       <aside className="reviews-list" aria-label="Issue list">
         <div className="reviews-list-top" data-tauri-drag-region>
-          <span className="reviews-title">Issues</span>
+          <span className="reviews-title">{switcher !== undefined ? "GitHub" : "Issues"}</span>
           <span className="issues-header-actions">
             <IconButton label="Refresh issues" size="sm" disabled={loading} onClick={() => void loadList(projectId)}>
               {loading ? <Spinner size={14} /> : <RefreshCw size={14} />}
@@ -188,6 +199,7 @@ export function IssuesView() {
             </IconButton>
           </span>
         </div>
+        {switcher}
 
         <ProjectPicker projects={gitProjects} value={projectId} onChange={setProjectId} />
 
@@ -219,6 +231,11 @@ export function IssuesView() {
               aria-label="Search issues"
               onChange={(event) => setSearchText(event.target.value)}
             />
+            {searchText.length > 0 && (
+              <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setSearchText("")}>
+                <X size={12} />
+              </button>
+            )}
           </form>
           <div className="issues-filters">
             <Select label="Filter by label" value={labelFilter} onChange={setLabelFilter}>
@@ -288,6 +305,7 @@ export function IssuesView() {
         </div>
         <div className="reviews-foot">
           {ownerRepo !== undefined ? `${ownerRepo.owner}/${ownerRepo.repo}` : "GitHub"}
+          {issues.length >= 50 ? " · first 50 shown; search to narrow" : ""}
           {readAt !== undefined ? ` · read ${timeAgo(readAt, now)}` : ""}
         </div>
       </aside>
@@ -526,6 +544,8 @@ function IssueDetailPane({
   const [commentBody, setCommentBody] = useState("")
   const [closeReason, setCloseReason] = useState<"completed" | "not planned">("completed")
   const [busy, setBusy] = useState<"save" | "comment" | "state" | "worktree" | undefined>()
+  const [mutatingLabels, setMutatingLabels] = useState<ReadonlySet<string>>(() => new Set())
+  const [mutatingAssignees, setMutatingAssignees] = useState<ReadonlySet<string>>(() => new Set())
 
   useEffect(() => {
     setEditing(false)
@@ -560,6 +580,8 @@ function IssueDetailPane({
   }
 
   const toggleLabel = async (label: string): Promise<void> => {
+    if (mutatingLabels.has(label)) return
+    setMutatingLabels((prev) => new Set(prev).add(label))
     const has = issue.labels.includes(label)
     try {
       await editIssue(projectId, {
@@ -569,10 +591,18 @@ function IssueDetailPane({
       await onUpdated()
     } catch (caught) {
       toast("error", toHostError(caught).message)
+    } finally {
+      setMutatingLabels((prev) => {
+        const next = new Set(prev)
+        next.delete(label)
+        return next
+      })
     }
   }
 
   const toggleAssignee = async (login: string): Promise<void> => {
+    if (mutatingAssignees.has(login)) return
+    setMutatingAssignees((prev) => new Set(prev).add(login))
     const current = issue.assignees ?? []
     const has = current.includes(login)
     try {
@@ -583,6 +613,12 @@ function IssueDetailPane({
       await onUpdated()
     } catch (caught) {
       toast("error", toHostError(caught).message)
+    } finally {
+      setMutatingAssignees((prev) => {
+        const next = new Set(prev)
+        next.delete(login)
+        return next
+      })
     }
   }
 
@@ -649,6 +685,27 @@ function IssueDetailPane({
           {ownerRepo !== undefined ? `${ownerRepo.owner}/${ownerRepo.repo} ` : ""}#{issue.number}
         </span>
         <span className="reviews-bar-spacer" />
+        <Menu
+          trigger={({ toggle, ref }) => (
+            <Button ref={ref} size="sm" icon={<Workflow size={14} />} onClick={toggle}>
+              Automate
+            </Button>
+          )}
+          items={[
+            {
+              id: "bot",
+              label: "Create a bot…",
+              icon: <Bot size={14} />,
+              onSelect: () => set({ view: { kind: "bots", projectId, botTemplate: "issue-triager" } }),
+            },
+            {
+              id: "workflow",
+              label: "Open Workflows…",
+              icon: <Workflow size={14} />,
+              onSelect: () => set({ view: { kind: "workflows", projectId } }),
+            },
+          ]}
+        />
         {issue.url !== undefined && (
           <Button size="sm" icon={<ExternalLink size={14} />} onClick={() => issue.url !== undefined && void openUrl(issue.url)}>
             GitHub
@@ -762,6 +819,12 @@ function IssueDetailPane({
                   aria-label="New comment"
                   value={commentBody}
                   onChange={(event) => setCommentBody(event.target.value)}
+                  onKeyDown={(event) => {
+                    if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && commentBody.trim().length > 0 && busy !== "comment") {
+                      event.preventDefault()
+                      void postComment()
+                    }
+                  }}
                 />
                 <div>
                   <Button
@@ -785,14 +848,16 @@ function IssueDetailPane({
                 <div className="issues-labels">
                   {meta.labels.map((label) => {
                     const active = issue.labels.includes(label.name)
+                    const pending = mutatingLabels.has(label.name)
                     return (
                       <button
                         key={label.name}
                         type="button"
+                        disabled={pending}
                         className={cx("issues-label-chip", active && "is-active")}
                         onClick={() => void toggleLabel(label.name)}
                       >
-                        <Tag size={12} aria-hidden="true" /> {label.name}
+                        {pending ? <Spinner size={12} /> : <Tag size={12} aria-hidden="true" />} {label.name}
                       </button>
                     )
                   })}
@@ -814,19 +879,23 @@ function IssueDetailPane({
               <h2>Assignees</h2>
               {meta !== undefined && meta.assignees.length > 0 ? (
                 <ul className="reviews-people">
-                  {meta.assignees.map((login) => (
-                    <li key={login}>
-                      <label className="issues-assignee-option">
-                        <input
-                          type="checkbox"
-                          checked={(issue.assignees ?? []).includes(login)}
-                          onChange={() => void toggleAssignee(login)}
-                        />
-                        <User size={12} aria-hidden="true" />
-                        <span>{login}</span>
-                      </label>
-                    </li>
-                  ))}
+                  {meta.assignees.map((login) => {
+                    const pending = mutatingAssignees.has(login)
+                    return (
+                      <li key={login}>
+                        <label className="issues-assignee-option">
+                          <input
+                            type="checkbox"
+                            disabled={pending}
+                            checked={(issue.assignees ?? []).includes(login)}
+                            onChange={() => void toggleAssignee(login)}
+                          />
+                          {pending ? <Spinner size={12} /> : <User size={12} aria-hidden="true" />}
+                          <span>{login}</span>
+                        </label>
+                      </li>
+                    )
+                  })}
                 </ul>
               ) : (issue.assignees ?? []).length === 0 ? (
                 <p className="muted">Unassigned</p>

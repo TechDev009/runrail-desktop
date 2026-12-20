@@ -29,11 +29,11 @@ pub struct ImportedSkill {
 }
 
 fn invalid(message: &str) -> BridgeError {
-    BridgeError::new("SKILL_INVALID", message)
+    BridgeError::invalid("SKILL_INVALID", message)
 }
 
 fn unavailable() -> BridgeError {
-    BridgeError::new("SKILL_UNAVAILABLE", "the skill could not be copied")
+    BridgeError::unavailable("SKILL_UNAVAILABLE", "the skill could not be copied")
 }
 
 /// A folder name a person would recognise, in the letters a skill id uses.

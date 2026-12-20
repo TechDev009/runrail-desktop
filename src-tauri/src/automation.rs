@@ -67,7 +67,7 @@ pub fn start(app: &AppHandle, app_data: &Path) {
         let Some(id) = serde_json::from_str::<Value>(&text).ok().and_then(|value| value["id"].as_u64()) else {
             return;
         };
-        if let Some(sender) = waiting().lock().ok().and_then(|mut waiting| waiting.remove(&id)) {
+        if let Some(sender) = waiting().lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&id) {
             let _ = sender.send(text);
         }
     });
@@ -84,16 +84,14 @@ pub fn start(app: &AppHandle, app_data: &Path) {
 
 /// The answer the automation queued for a GitHub write confirmation, recorded with its text.
 pub fn dialog_answer(title: &str, message: &str) -> Option<bool> {
-    let answer = ANSWERS.lock().ok()?.pop_front()?;
-    if let Ok(mut answered) = ANSWERED.lock() {
-        answered.push(json!({ "title": title, "message": message, "accepted": answer }));
-    }
+    let answer = ANSWERS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pop_front()?;
+    ANSWERED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(json!({ "title": title, "message": message, "accepted": answer }));
     Some(answer)
 }
 
 /// The folder the automation queued for the next project folder dialog.
 pub fn picked_folder() -> Option<PathBuf> {
-    PICKS.lock().ok()?.pop_front()
+    PICKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pop_front()
 }
 
 fn serve(mut stream: TcpStream, app: &AppHandle, token: &str) {

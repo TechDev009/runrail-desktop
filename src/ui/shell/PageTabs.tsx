@@ -12,17 +12,23 @@ export function PageTabs() {
   if (tabs.length === 0) return null
   return (
     <nav className="section-tabs" aria-label="Pages" data-tauri-drag-region>
-      {tabs.map((tab) => (
-        <button
-          key={tab.view.kind}
-          type="button"
-          className={cx("section-tab", tab.view.kind === view.kind && "is-active")}
-          aria-current={tab.view.kind === view.kind ? "page" : undefined}
-          onClick={() => set({ view: tab.view })}
-        >
-          {tab.label}
-        </button>
-      ))}
+      {tabs.map((tab) => {
+        const active =
+          tab.view.kind === view.kind ||
+          (tab.view.kind === "reviews" && view.kind === "issues") ||
+          (tab.view.kind === "workflows" && (view.kind === "bots" || view.kind === "agents"))
+        return (
+          <button
+            key={tab.view.kind}
+            type="button"
+            className={cx("section-tab", active && "is-active")}
+            aria-current={active ? "page" : undefined}
+            onClick={() => set({ view: tab.view })}
+          >
+            {tab.label}
+          </button>
+        )
+      })}
     </nav>
   )
 }

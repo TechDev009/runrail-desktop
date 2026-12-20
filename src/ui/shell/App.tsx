@@ -37,8 +37,7 @@ import { setIdeSwarmBoardOpen, useIdeSwarm } from "../../app/ideSwarm"
 // Secondary surfaces load on first use to keep the first paint small.
 const IdeWorkspace = lazy(() => import("../ide/IdeWorkspace").then((module) => ({ default: module.IdeWorkspace })))
 const IdeSwarmBoard = lazy(() => import("../ide/IdeSwarmBoard").then((module) => ({ default: module.IdeSwarmBoard })))
-const ReviewsView = lazy(() => import("../views/Reviews").then((module) => ({ default: module.ReviewsView })))
-const IssuesView = lazy(() => import("../views/Issues").then((module) => ({ default: module.IssuesView })))
+const GitHubView = lazy(() => import("../views/GitHub").then((module) => ({ default: module.GitHubView })))
 const AgentsView = lazy(() => import("../views/Agents").then((module) => ({ default: module.AgentsView })))
 const EvalsView = lazy(() => import("../views/Evals").then((module) => ({ default: module.EvalsView })))
 const MemoryView = lazy(() => import("../views/Memory").then((module) => ({ default: module.MemoryView })))
@@ -123,15 +122,19 @@ export function App() {
     ) : swarmBoardOpen ? (
       <IdeSwarmBoard projectId={activeProjectId} activeThreadId={activeThreadId} />
     ) : view.kind === "reviews" ? (
-      <ReviewsView />
+      <GitHubView tab="prs" />
     ) : view.kind === "issues" ? (
-      <IssuesView />
+      <GitHubView tab="issues" />
     ) : view.kind === "agents" ? (
-      <AgentsView runId={view.runId} />
+      view.runId !== undefined || view.setupId !== undefined ? (
+        <AgentsView projectId={view.projectId} setupId={view.setupId} runId={view.runId} />
+      ) : (
+        <WorkflowsView projectId={view.projectId} initialFilter="task" />
+      )
     ) : view.kind === "evals" ? (
-      <EvalsView runId={view.runId} />
+      <EvalsView projectId={view.projectId} runId={view.runId} />
     ) : view.kind === "memory" ? (
-      <MemoryView />
+      <MemoryView projectId={view.projectId} scope={view.scope} />
     ) : view.kind === "today" ? (
       <TodayView day={view.day} />
     ) : view.kind === "machines" ? (
@@ -141,7 +144,11 @@ export function App() {
     ) : view.kind === "workflows" ? (
       <WorkflowsView projectId={view.projectId} workflowId={view.workflowId} runId={view.runId} />
     ) : view.kind === "bots" ? (
-      <BotsView botId={view.botId} />
+      view.botId !== undefined ? (
+        <BotsView projectId={view.projectId} botId={view.botId} botTemplate={view.botTemplate} />
+      ) : (
+        <WorkflowsView projectId={view.projectId} initialFilter="always-on" initialTemplate={view.botTemplate} />
+      )
     ) : view.kind === "integrations" ? (
       <IntegrationsView section={view.section} />
     ) : view.kind === "compare" ? (
@@ -219,18 +226,18 @@ function useWindowTitle(): void {
       const project = state.projects.find((item) => item.id === state.layout.activeProjectId)
       return project === undefined ? "IDE" : `${project.name} · IDE`
     }
-    if (state.view.kind === "reviews") return "Reviews"
-    if (state.view.kind === "issues") return "Issues"
-    if (state.view.kind === "agents") return "Agents"
+    if (state.view.kind === "reviews") return "GitHub · Pull requests"
+    if (state.view.kind === "issues") return "GitHub · Issues"
+    if (state.view.kind === "agents") return state.view.runId !== undefined || state.view.setupId !== undefined ? "Setups" : "Workflows"
     if (state.view.kind === "workflows") return "Workflows"
-    if (state.view.kind === "bots") return "Bots"
+    if (state.view.kind === "bots") return state.view.botId !== undefined ? "Bots" : "Workflows"
     if (state.view.kind === "evals") return "Evals"
     if (state.view.kind === "memory") return "Memory"
     if (state.view.kind === "today") return "Today"
     if (state.view.kind === "machines") return "Machines"
     if (state.view.kind === "usage") return "Usage"
     if (state.view.kind === "custom-screen") return state.customScreen.name
-    if (state.view.kind === "integrations") return "Integrations"
+    if (state.view.kind === "integrations") return "Apps & MCP"
     if (state.view.kind === "archived") return "Archived threads"
     if (state.view.kind === "office" && !state.officeDrawer) return "Office"
     if (state.view.kind === "compare") {
@@ -441,7 +448,7 @@ function run(id: ShortcutId): void {
       set({ view: { kind: "evals" } })
       return
     case "go-memory":
-      set({ view: { kind: "memory" } })
+      set({ settings: "memory" })
       return
     case "go-today":
       set({ view: { kind: "today" } })
@@ -453,7 +460,7 @@ function run(id: ShortcutId): void {
       set({ view: { kind: "usage" } })
       return
     case "go-integrations":
-      set({ view: { kind: "integrations" } })
+      set({ settings: "mcp" })
       return
     case "go-office":
       showOffice()

@@ -20,8 +20,8 @@ export interface PhoneTransport {
   share<T>(token: string): Promise<T>
 }
 
-/** "Mac", or "computer" when a Linux desktop serves this page and marks its root so. */
-export const COMPUTER = typeof document !== "undefined" && document.documentElement.dataset.host === "linux" ? "computer" : "Mac"
+/** "Mac", or "computer" when a Linux or Windows host serves this page and marks its root so. */
+export const COMPUTER = typeof document !== "undefined" && (document.documentElement.dataset.host === "linux" || document.documentElement.dataset.host === "windows") ? "computer" : "Mac"
 
 const UNREACHABLE = `Runrail on your ${COMPUTER} is not answering. Check that it is open and that this phone is on your tailnet.`
 

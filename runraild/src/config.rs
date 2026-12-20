@@ -469,30 +469,12 @@ pub(crate) fn load_mcp_section(path: &Path, workspace: &str) -> Option<Value> {
     (!entries.is_empty()).then(|| json!({ "servers": entries }))
 }
 
-fn valid_integration_key(key: &str) -> bool {
-    let name = key.strip_prefix("mcp:").unwrap_or(key);
-    let mut bytes = name.bytes();
-    name.len() <= 64
-        && bytes
-            .next()
-            .is_some_and(|first| first.is_ascii_alphanumeric())
-        && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-}
-
-pub fn valid_connection_id(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    !bytes.is_empty()
-        && bytes.len() <= 256
-        && bytes[0].is_ascii_alphabetic()
-        && bytes
-            .iter()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'))
-}
+pub use runrail_core::validate::{valid_connection_id, valid_method, valid_model_token, valid_token};
+use runrail_core::validate::{hides_text, valid_env_name, valid_integration_key};
 
 fn valid_shell_path(value: &str) -> bool {
     if value.is_empty()
         || value.len() > 256
-        || !value.starts_with('/')
         || value.contains('\0')
         || value.chars().any(char::is_control)
     {
@@ -500,6 +482,9 @@ fn valid_shell_path(value: &str) -> bool {
     }
     #[cfg(unix)]
     {
+        if !value.starts_with('/') {
+            return false;
+        }
         let Ok(text) = std::fs::read_to_string("/etc/shells") else {
             return false;
         };
@@ -511,26 +496,79 @@ fn valid_shell_path(value: &str) -> bool {
                 && Path::new(line).is_file()
         })
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        Path::new(value).is_file()
+        let normalized = value.replace('/', "\\");
+        windows_shell_candidates().into_iter().any(|candidate| {
+            candidate.eq_ignore_ascii_case(&normalized) && Path::new(&candidate).is_file()
+        })
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = value;
+        false
     }
 }
 
-fn hides_text(value: &str) -> bool {
-    value.chars().any(|ch| {
-        ch.is_control()
-            || matches!(
-                ch,
-                '\u{200B}'..='\u{200F}'
-                    | '\u{202A}'..='\u{202E}'
-                    | '\u{2060}'..='\u{2064}'
-                    | '\u{2066}'..='\u{2069}'
-                    | '\u{061C}'
-                    | '\u{FEFF}'
-                    | '\u{00AD}'
-            )
-    })
+#[cfg(windows)]
+fn windows_shell_candidates() -> Vec<String> {
+    let valid_root = |value: Option<String>, fallback: Option<&str>| -> Option<String> {
+        let raw = value
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .or(fallback)?;
+        let trimmed = raw.trim_end_matches(['\\', '/']);
+        let bytes = trimmed.as_bytes();
+        if trimmed.len() > 200
+            || trimmed.contains('\0')
+            || trimmed.contains("..")
+            || bytes.len() < 3
+            || !bytes[0].is_ascii_alphabetic()
+            || bytes[1] != b':'
+            || !matches!(bytes[2], b'\\' | b'/')
+        {
+            return None;
+        }
+        Some(trimmed.replace('/', "\\"))
+    };
+    let system_root = valid_root(
+        std::env::var("SystemRoot")
+            .ok()
+            .or_else(|| std::env::var("WINDIR").ok()),
+        Some(r"C:\Windows"),
+    );
+    let program_files = valid_root(std::env::var("ProgramFiles").ok(), Some(r"C:\Program Files"));
+    let program_files_x86 = valid_root(
+        std::env::var("ProgramFiles(x86)").ok(),
+        Some(r"C:\Program Files (x86)"),
+    );
+    let local_app_data = valid_root(std::env::var("LOCALAPPDATA").ok(), None);
+
+    let mut candidates = Vec::new();
+    if let Some(root) = &program_files {
+        candidates.push(format!(r"{root}\PowerShell\7\pwsh.exe"));
+    }
+    if let Some(root) = &program_files_x86 {
+        candidates.push(format!(r"{root}\PowerShell\7\pwsh.exe"));
+    }
+    if let Some(root) = &system_root {
+        candidates.push(format!(r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe"));
+        candidates.push(format!(r"{root}\System32\cmd.exe"));
+    }
+    if let Some(root) = &program_files {
+        candidates.push(format!(r"{root}\Git\bin\bash.exe"));
+        candidates.push(format!(r"{root}\Git\usr\bin\bash.exe"));
+    }
+    if let Some(root) = &program_files_x86 {
+        candidates.push(format!(r"{root}\Git\bin\bash.exe"));
+        candidates.push(format!(r"{root}\Git\usr\bin\bash.exe"));
+    }
+    if let Some(root) = &local_app_data {
+        candidates.push(format!(r"{root}\Programs\Git\bin\bash.exe"));
+        candidates.push(format!(r"{root}\Programs\Git\usr\bin\bash.exe"));
+    }
+    candidates
 }
 
 fn valid_mcp_name(name: &str) -> bool {
@@ -541,16 +579,6 @@ fn valid_mcp_name(name: &str) -> bool {
         && bytes.iter().all(|byte| {
             byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-')
         })
-}
-
-fn valid_env_name(name: &str) -> bool {
-    let bytes = name.as_bytes();
-    !bytes.is_empty()
-        && bytes.len() <= 64
-        && (bytes[0].is_ascii_alphabetic() || bytes[0] == b'_')
-        && bytes
-            .iter()
-            .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
 }
 
 fn valid_mcp_url(value: &str) -> bool {
@@ -625,35 +653,6 @@ pub(crate) fn resolve_workspace(raw: &str) -> BridgeResult<PathBuf> {
     Ok(resolved)
 }
 
-pub fn valid_model_token(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 160
-        && !value.starts_with('-')
-        && value.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric()
-                || matches!(
-                    byte,
-                    b'.' | b'_' | b'-' | b':' | b'/' | b'@' | b'+' | b'[' | b']'
-                )
-        })
-}
-
-pub fn valid_token(token: &str) -> bool {
-    (16..=256).contains(&token.len())
-        && token
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'~' | b'-'))
-}
-
-pub fn valid_method(method: &str) -> bool {
-    let bytes = method.as_bytes();
-    !bytes.is_empty()
-        && bytes.len() <= 128
-        && bytes[0].is_ascii_alphabetic()
-        && bytes
-            .iter()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'))
-}
 
 #[cfg(test)]
 mod tests {

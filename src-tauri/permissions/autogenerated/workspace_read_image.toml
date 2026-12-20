@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-workspace-read-image"
+description = "Enables the workspace_read_image command without any pre-configured scope."
+commands.allow = ["workspace_read_image"]
+
+[[permission]]
+identifier = "deny-workspace-read-image"
+description = "Denies the workspace_read_image command without any pre-configured scope."
+commands.deny = ["workspace_read_image"]

@@ -1,5 +1,5 @@
 import { ArrowUpRight, Gauge, RefreshCw, Waypoints } from "lucide-react"
-import { useEffect, useRef, useState, type RefObject } from "react"
+import {  useEffect, useRef, useState, type RefObject } from "react"
 import { currentLimits, footerWindows, planName, planReadings, resetText, tightestWindow, toolName, usageLevel, usePlanLimits, windowKey, windowLabel, type PlanAccount, type PlanReading, type PlanSource } from "../../app/limits"
 import type { ToolProxy } from "../../app/picker"
 import { readAccountUsage, useAccountLabels, usageReadOffered, usePlanLimitsOn, useToolProxies, useUsageAccounts, useUsageSignIns } from "../../app/planUsage"
@@ -257,6 +257,7 @@ export function UsageRings({ readings, accounts = [], labels, proxies = {} }: { 
           }
           return (
             <span
+              // Popover types its trigger ref for HTMLButtonElement; runtime only measures/focuses HTMLElement.
               ref={ref as unknown as RefObject<HTMLSpanElement>}
               className="plan-rings"
               role="group"

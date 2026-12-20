@@ -281,6 +281,8 @@ impl Drop for Frames {
     }
 }
 
+/// Safety: `data` must point to the live `Inner` allocated by `Frames::start` and kept alive
+/// until after `pw_stream_destroy` and `pw_thread_loop_stop` complete.
 unsafe extern "C" fn on_state(data: *mut c_void, _old: c_int, now: c_int, _error: *const c_char) {
     let inner = &*(data as *const Inner);
     if now == STATE_ERROR || now == STATE_UNCONNECTED {
@@ -288,6 +290,8 @@ unsafe extern "C" fn on_state(data: *mut c_void, _old: c_int, now: c_int, _error
     }
 }
 
+/// Safety: `data` must point to the live `Inner` allocated by `Frames::start`; when non-null,
+/// `param` must point to a valid PipeWire SPA pod whose 4-byte leading size matches its allocation.
 unsafe extern "C" fn on_param(data: *mut c_void, id: u32, param: *const c_void) {
     if id != PARAM_FORMAT || param.is_null() {
         return;
@@ -304,6 +308,9 @@ unsafe extern "C" fn on_param(data: *mut c_void, id: u32, param: *const c_void) 
     }
 }
 
+/// Safety: `data` must point to the live `Inner` allocated by `Frames::start`. Any dequeued
+/// `PwBuffer`, its `SpaBuffer`/`SpaData`, and its `SpaChunk` are owned by PipeWire until queued
+/// back via `pw_stream_queue_buffer`, with offsets/sizes bounds-checked against `first.maxsize`.
 unsafe extern "C" fn on_process(data: *mut c_void) {
     let inner = &*(data as *const Inner);
     let Some(library) = library() else { return };

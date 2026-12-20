@@ -30,11 +30,13 @@ const ROLE_ICONS: Readonly<Record<SetupRoleName, ReactNode>> = {
 }
 const ROLE_WORK: Readonly<Record<SetupRoleName, string>> = { planner: "Reads the code and plans", executor: "Changes the code", reviewer: "Reads and reviews the result" }
 
-export function AgentsView({ runId }: { readonly runId?: string | undefined }) {
+export function AgentsView({ projectId: wantedProjectId, setupId: wantedSetupId, runId }: { readonly projectId?: string | undefined; readonly setupId?: string | undefined; readonly runId?: string | undefined }) {
   const projects = useApp((state) => state.projects)
   const gitProjects = useMemo(() => projects.filter((project) => project.git), [projects])
-  const [projectId, setProjectId] = useState(() => (activeProject()?.git === true ? activeProject()?.id : undefined) ?? gitProjects[0]?.id)
-  const [selected, setSelected] = useState<Selected | undefined>(runId === undefined ? undefined : { kind: "run", runId })
+  const [projectId, setProjectId] = useState(() => wantedProjectId ?? (activeProject()?.git === true ? activeProject()?.id : undefined) ?? gitProjects[0]?.id)
+  const [selected, setSelected] = useState<Selected | undefined>(
+    runId !== undefined ? { kind: "run", runId } : wantedSetupId !== undefined ? { kind: "setup", id: wantedSetupId } : undefined,
+  )
   const listing = useSetups((state) => (projectId === undefined ? undefined : state.byProject[projectId]))
   const allRuns = useSetups((state) => state.runs)
   // An eval's runs are listed on Evals.
@@ -44,15 +46,19 @@ export function AgentsView({ runId }: { readonly runId?: string | undefined }) {
   const developer = useApp((state) => state.prefs.developer)
 
   useEffect(() => {
+    if (wantedProjectId !== undefined) setProjectId(wantedProjectId)
+  }, [wantedProjectId])
+  useEffect(() => {
     if (runId !== undefined) setSelected({ kind: "run", runId })
-  }, [runId])
+    else if (wantedSetupId !== undefined) setSelected({ kind: "setup", id: wantedSetupId })
+  }, [runId, wantedSetupId])
   useEffect(() => {
     if (projectId !== undefined) void loadSetups(projectId)
   }, [projectId])
 
   if (projectId === undefined)
     return (
-      <main className="agents" aria-label="Agents">
+      <main className="agents" aria-label="Setups">
         <div className="agents-empty">
           <EmptyState icon={<Bot size={20} />} title="Add a git project first">
             A setup works in a worktree of a git repository. Add one from the threads list.
@@ -65,12 +71,20 @@ export function AgentsView({ runId }: { readonly runId?: string | undefined }) {
   const current = selected?.kind === "setup" ? setups.find((setup) => setup.id === selected.id) : undefined
 
   return (
-    <main className="agents" aria-label="Agents">
+    <main className="agents" aria-label="Setups">
       <nav className="agents-list" aria-label="Setups and runs">
         <div className="agents-list-top" data-tauri-drag-region>
-          <span className="agents-title">Agents</span>
+          <span className="agents-title">Setups</span>
         </div>
-        <ProjectPicker projects={gitProjects} value={projectId} onChange={setProjectId} title="Setups run in a worktree of this project" />
+        <ProjectPicker
+          projects={gitProjects}
+          value={projectId}
+          onChange={(id) => {
+            setProjectId(id)
+            setSelected(undefined)
+          }}
+          title="Setups run in a worktree of this project"
+        />
         <div className="agents-section">
           <span>Setups</span>
           <IconButton label="New setup" size="sm" onClick={() => setSelected({ kind: "new" })}>
@@ -267,14 +281,49 @@ function SetupEditor({
     })
   }
 
+  const duplicate = async (): Promise<void> => {
+    if (existing === undefined) return
+    setBusy(true)
+    setError(undefined)
+    try {
+      const copy: SetupDraft = {
+        ...draftOf(existing),
+        id: `${existing.id}-copy-${Date.now().toString(36).slice(-4)}`,
+        name: `${existing.name} copy`,
+      }
+      const saved = await saveSetup(projectId, copy)
+      toast("success", `Duplicated as ${saved.name}`)
+      onSaved(saved.id)
+    } catch (cause) {
+      setError(toHostError(cause).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const approves = existing !== undefined && existing.rules.approvePlan && existing.roles.planner !== undefined
   const unbound = rolesWithoutModel(draft.roles, prefs.developer)
   const savedUnbound = existing === undefined ? [] : rolesWithoutModel(existing.roles, prefs.developer)
   return (
     <div className="agents-body">
       <header className="agents-page-head">
-        <h1>{existing?.name ?? "New setup"}</h1>
-        <p>{existing !== undefined ? rolesLine(existing, catalog, prefs.developer) : "Who plans, who executes, who reviews, and the rules between them."}</p>
+        <div className="agents-row">
+          <div>
+            <h1>{existing?.name ?? "New setup"}</h1>
+            <p>{existing !== undefined ? rolesLine(existing, catalog, prefs.developer) : "Who plans, who executes, who reviews, and the rules between them."}</p>
+          </div>
+          <span className="agents-spacer" />
+          {existing !== undefined && (
+            <Button size="sm" onClick={() => set({ view: { kind: "evals", projectId } })}>
+              Evaluate
+            </Button>
+          )}
+          {readOnly && existing !== undefined && (
+            <Button size="sm" loading={busy} onClick={() => void duplicate()}>
+              Duplicate
+            </Button>
+          )}
+        </div>
       </header>
       {existing !== undefined && (
         <section className="agents-launch" aria-label="Run it on a task">

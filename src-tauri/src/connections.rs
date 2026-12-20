@@ -87,16 +87,7 @@ fn refused(message: &str) -> BridgeError {
     BridgeError::new("HOST_RPC_REFUSED", message).with_status(403)
 }
 
-/// `^[A-Za-z][A-Za-z0-9._:-]{0,255}$`, the engine's own connection id pattern.
-pub fn valid_connection_id(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    !bytes.is_empty()
-        && bytes.len() <= 256
-        && bytes[0].is_ascii_alphabetic()
-        && bytes
-            .iter()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'))
-}
+pub use runrail_core::validate::valid_connection_id;
 
 /// `^login-[0-9a-f-]{36}$`, the engine's own sign-in id pattern.
 pub fn valid_login_id(value: &str) -> bool {

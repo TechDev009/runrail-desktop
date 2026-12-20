@@ -17,6 +17,7 @@
     "build": "tsc && vite build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "bun test",
+    "check:size": "bun scripts/check-size.ts",
     "check:security": "python3 scripts/check-security.py",
     "preview": "vite preview",
     "tauri": "tauri",

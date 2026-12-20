@@ -38,7 +38,7 @@ pub struct Status {
     pub sdk: bool,
     /// The SDK's `emulator`, which lists and starts virtual devices.
     pub emulator: bool,
-    /// The emulator needs KVM on Linux; always true on macOS.
+    /// The emulator needs KVM on Linux or WHPX on Windows; always true on macOS.
     pub kvm: bool,
     /// The person lets agents use running emulators.
     pub agents: bool,
@@ -88,7 +88,7 @@ pub fn init(app_data: &Path) {
 }
 
 pub fn agents_on() -> bool {
-    SETTINGS.get().and_then(|settings| settings.agents.lock().ok().map(|agents| *agents)).unwrap_or(false)
+    SETTINGS.get().map(|settings| *settings.agents.lock().unwrap_or_else(std::sync::PoisonError::into_inner)).unwrap_or(false)
 }
 
 /// Turning it on asks the person in a dialog the page cannot draw; turning it off does not.
@@ -132,6 +132,11 @@ pub struct Sdk {
 /// Where an SDK may be: the variables Android's tools read, then Android Studio's default folder.
 pub fn sdk_roots(env: &dyn Fn(&str) -> Option<OsString>, home: Option<&Path>) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = ["ANDROID_HOME", "ANDROID_SDK_ROOT"].iter().filter_map(|name| env(name)).filter(|value| !value.is_empty()).map(PathBuf::from).collect();
+    if cfg!(target_os = "windows") {
+        if let Some(local) = env("LOCALAPPDATA").filter(|value| !value.is_empty()) {
+            roots.push(PathBuf::from(local).join("Android/Sdk"));
+        }
+    }
     if let Some(home) = home {
         roots.push(home.join(if cfg!(target_os = "macos") { "Library/Android/sdk" } else { "Android/Sdk" }));
     }
@@ -139,10 +144,12 @@ pub fn sdk_roots(env: &dyn Fn(&str) -> Option<OsString>, home: Option<&Path>) ->
 }
 
 pub fn sdk_in(roots: &[PathBuf], on_path: &dyn Fn(&str) -> Option<PathBuf>) -> Option<Sdk> {
+    let adb_name = crate::platform::executable_name("adb");
+    let emulator_name = crate::platform::executable_name("emulator");
     for root in roots {
-        let adb = root.join("platform-tools/adb");
+        let adb = root.join("platform-tools").join(&adb_name);
         if adb.is_file() {
-            let emulator = Some(root.join("emulator/emulator")).filter(|path| path.is_file());
+            let emulator = Some(root.join("emulator").join(&emulator_name)).filter(|path| path.is_file());
             return Some(Sdk { adb, emulator, root: Some(root.clone()) });
         }
     }
@@ -151,10 +158,10 @@ pub fn sdk_in(roots: &[PathBuf], on_path: &dyn Fn(&str) -> Option<PathBuf>) -> O
 }
 
 pub fn find_sdk() -> Option<Sdk> {
-    if !cfg!(any(target_os = "macos", target_os = "linux")) {
+    if !cfg!(any(target_os = "macos", target_os = "linux", target_os = "windows")) {
         return None;
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = crate::platform::home_dir();
     sdk_in(&sdk_roots(&|name| std::env::var_os(name), home.as_deref()), &crate::engine::find_on_path)
 }
 
@@ -162,7 +169,21 @@ fn sdk() -> BridgeResult<Sdk> {
     find_sdk().ok_or_else(|| BridgeError::new("ANDROID_UNAVAILABLE", "the Android SDK is not installed, so there are no emulators").with_status(501))
 }
 
-/// The emulator runs only with hardware acceleration, which on Linux is KVM.
+/// Parses `emulator -accel-check` output on Windows.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn accel_check_ok(ran_ok: bool, stdout: &[u8]) -> bool {
+    if !ran_ok {
+        return false;
+    }
+    let text = String::from_utf8_lossy(stdout).to_ascii_lowercase();
+    if text.contains("installed and usable") {
+        return true;
+    }
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    lines.windows(2).any(|pair| pair[0] == "accel:" && pair[1] == "0")
+}
+
+/// The emulator runs only with hardware acceleration: KVM on Linux, WHPX on Windows.
 fn kvm_ready() -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -171,7 +192,17 @@ fn kvm_ready() -> bool {
         #[allow(unsafe_code)]
         unsafe { libc::access(path.as_ptr(), libc::R_OK | libc::W_OK) == 0 }
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        let Some(emulator) = find_sdk().and_then(|sdk| sdk.emulator) else {
+            return false;
+        };
+        let mut command = Command::new(emulator);
+        command.arg("-accel-check");
+        crate::platform::no_window(&mut command);
+        run(command, None, QUICK).is_ok_and(|ran| accel_check_ok(ran.ok, &ran.stdout))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         true
     }
@@ -179,7 +210,13 @@ fn kvm_ready() -> bool {
 
 pub fn status() -> Status {
     let found = find_sdk();
-    Status { supported: cfg!(any(target_os = "macos", target_os = "linux")), sdk: found.is_some(), emulator: found.as_ref().is_some_and(|sdk| sdk.emulator.is_some()), kvm: kvm_ready(), agents: agents_on() }
+    Status {
+        supported: cfg!(any(target_os = "macos", target_os = "linux", target_os = "windows")),
+        sdk: found.is_some(),
+        emulator: found.as_ref().is_some_and(|sdk| sdk.emulator.is_some()),
+        kvm: kvm_ready(),
+        agents: agents_on(),
+    }
 }
 
 /// The first `adb` call starts its server, which keeps the output pipes open; starting it first
@@ -340,7 +377,12 @@ pub fn boot(avd: &str) -> BridgeResult<String> {
     let sdk = sdk()?;
     let emulator = sdk.emulator.clone().ok_or_else(|| BridgeError::new("ANDROID_UNAVAILABLE", "the Android emulator is not installed; add it in Android Studio's SDK Manager").with_status(501))?;
     if !kvm_ready() {
-        return Err(BridgeError::new("ANDROID_UNAVAILABLE", "the emulator needs KVM: /dev/kvm is missing or you are not in its group (often `kvm`)").with_status(501));
+        let message = if cfg!(target_os = "windows") {
+            "the emulator needs hardware acceleration: turn on Windows Hypervisor Platform (WHPX) in Windows Features"
+        } else {
+            "the emulator needs KVM: /dev/kvm is missing or you are not in its group (often `kvm`)"
+        };
+        return Err(BridgeError::new("ANDROID_UNAVAILABLE", message).with_status(501));
     }
     let running = running(&sdk)?;
     if let Some((serial, _, _)) = running.iter().find(|(_, _, name)| name.as_deref() == Some(avd)) {
@@ -386,7 +428,7 @@ pub fn boot(avd: &str) -> BridgeResult<String> {
         });
     }
     let serial = format!("emulator-{port}");
-    let stopped: &dyn Fn() -> bool = &|| exited.lock().ok().and_then(|exited| *exited).is_some();
+    let stopped: &dyn Fn() -> bool = &|| exited.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some();
     wait_booted(&sdk, &serial, Some(stopped)).map_err(|error| {
         if stopped() {
             let log = log.lock().map(|log| String::from_utf8_lossy(&log).into_owned()).unwrap_or_default();
@@ -476,7 +518,7 @@ fn aapt2(sdk: &Sdk) -> Option<PathBuf> {
         .filter_map(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
             let version: Vec<u32> = name.split(['.', '-']).filter_map(|part| part.parse().ok()).collect();
-            let aapt2 = entry.path().join("aapt2");
+            let aapt2 = entry.path().join(crate::platform::executable_name("aapt2"));
             aapt2.is_file().then_some((version, aapt2))
         })
         .collect();
@@ -563,11 +605,11 @@ pub fn encode(png: &[u8], max_side: u32) -> BridgeResult<Screen> {
 
 /// The screen's size in pixels, from the last capture or a new one.
 pub fn size(serial: &str) -> BridgeResult<(f64, f64)> {
-    if let Some(known) = sizes().lock().ok().and_then(|sizes| sizes.get(serial).copied()) {
+    if let Some(known) = sizes().lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(serial).copied() {
         return Ok(known);
     }
     screenshot(serial, 64)?;
-    sizes().lock().ok().and_then(|sizes| sizes.get(serial).copied()).ok_or_else(|| BridgeError::new("ANDROID_FAILED", "the screen size is unknown"))
+    sizes().lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(serial).copied().ok_or_else(|| BridgeError::new("ANDROID_FAILED", "the screen size is unknown"))
 }
 
 /// A point in a capture scaled to `max_side`, in the screen's pixels, which input takes; none
@@ -651,6 +693,7 @@ pub fn text_pieces(text: &str) -> Result<Vec<Result<String, u32>>, String> {
     Ok(pieces)
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn pixel(value: f64) -> String {
     format!("{}", value.round().max(0.0) as u32)
 }
@@ -763,7 +806,10 @@ esac
         for tool in ["emulator/emulator", "platform-tools/adb"] {
             std::fs::set_permissions(root.join(tool), std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        std::env::set_var("ANDROID_HOME", &root);
+        #[allow(unsafe_code)]
+        unsafe {
+            std::env::set_var("ANDROID_HOME", &root);
+        }
         // A size kept from another test's screen would place taps by it.
         sizes().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
         FakeSdk { root, _turn: turn }
@@ -789,7 +835,10 @@ esac
 #[cfg(all(test, unix))]
 impl Drop for FakeSdk {
     fn drop(&mut self) {
-        std::env::remove_var("ANDROID_HOME");
+        #[allow(unsafe_code)]
+        unsafe {
+            std::env::remove_var("ANDROID_HOME");
+        }
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }
@@ -882,6 +931,16 @@ mod tests {
         let keys = ["Return", "Enter", "Backspace", "Tab", "Escape", "Home", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "F5", "a"];
         assert_eq!(keys.map(agent_key), [Some(66), Some(66), Some(67), Some(61), Some(4), Some(3), Some(19), Some(20), Some(21), Some(22), Some(62), None, None]);
         assert_eq!(key_code("Escape"), Some(111));
+    }
+
+    #[test]
+    fn accel_check_parses_windows_emulator_output() {
+        assert!(accel_check_ok(true, b"accel:\n0\nWHPX(10.0.22621) is installed and usable.\naccel\n"));
+        assert!(accel_check_ok(true, b"accel:\n0\nAEHD is installed and usable.\naccel\n"));
+        assert!(accel_check_ok(true, b"accel:\n0\n\n"));
+        assert!(!accel_check_ok(true, b"accel:\n6\nWHPX is not installed on this machine.\naccel\n"));
+        assert!(!accel_check_ok(false, b"accel:\n0\nWHPX(10.0.22621) is installed and usable.\naccel\n"));
+        assert!(!accel_check_ok(true, b""));
     }
 
     #[cfg(unix)]

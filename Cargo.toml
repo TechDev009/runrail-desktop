@@ -1,0 +1,40 @@
+[workspace]
+resolver = "2"
+members = ["runrail-core", "runraild", "src-tauri"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.85"
+
+# whisper.cpp built without optimization takes seconds per second of speech; development builds
+# compile it optimized too.
+[profile.dev.package.whisper-rs-sys]
+opt-level = 3
+
+# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+trivial_casts = "deny"
+trivial_numeric_casts = "deny"
+unused_import_braces = "deny"
+unused_qualifications = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+redundant_clone = "deny"
+cloned_instead_of_copied = "deny"
+implicit_clone = "deny"
+clone_on_ref_ptr = "deny"

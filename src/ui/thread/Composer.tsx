@@ -1,34 +1,16 @@
-import { AppWindowMac, ArrowUp, Bot, Clock, File, Folder, ListChecks, MessageSquare, MessagesSquare, Play, Slash, Square, Target, Trash, TriangleAlert, Workflow, X, Zap } from "lucide-react"
+import { ArrowUp, Bot, File, Folder, MessagesSquare, Slash, Square, Workflow, X, Zap } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { confirmAction, connectModel, openDialog, startNewThread, workspaceOf } from "../../app/actions"
-import { archiveWithUndo } from "../../app/archive"
-import { computerPlace, useComputerActivity } from "../../app/computerAgent"
-import { clearPageComments, elementLabel, pageCommentsBlock, removePageComment, usePageComments, type PageComment } from "../../app/pageComments"
+
+import { clearPageComments, pageCommentsBlock, removePageComment, usePageComments } from "../../app/pageComments"
 import { getThreadBuffers } from "../../app/contextBuffers"
 import { ContextGroupBar } from "./ContextGroupBar"
 import { useCatalog, useFiles } from "../../app/catalog"
-import { commandName, runSetupOn, runWorkflowNow, useRunnables } from "../../app/composerRuns"
+import { commandName, runSetupOn, runWorkflowNow, runWorkflowOn, useRunnables } from "../../app/composerRuns"
 import { threadContext } from "../../app/threadMention"
 import type { ThreadMeta } from "../../app/persist"
-import {
-  cancel,
-  compactThread,
-  editQueued,
-  removeQueued,
-  restartEngine,
-  resumeQueue,
-  send,
-  setAccess,
-  setMode,
-  setModel,
-  setFastMode,
-  setComputerUse,
-  setSelection,
-  startFailureText,
-  steer,
-  stopGoal,
-} from "../../app/engines"
+import { cancel, compactThread, editQueued, send, setAccess, setMode, setModel, setFastMode, setSelection, steer } from "../../app/engines"
 import { closeCoveringPanel } from "../../app/overlays"
 import { supportsFastMode } from "../../app/fastMode"
 import { hasCapability, type Contract } from "../../protocol/schemas"
@@ -36,11 +18,9 @@ import { accessOf, effectivePermission, nextAccess, withAccess, type Access } fr
 import { newId, type PermissionPreset, type ThreadMode } from "../../app/persist"
 import { anyConnected, carried, classifyPick, defaultSelection, problemHint, pushRecent, selectionLabel, selectionProblem, type PickerValue, type Selection } from "../../app/picker"
 import { setStartDefault } from "../../app/connectionSettings"
-import { isRunning, stopAllBackground, useBackground } from "../../app/background"
-import { openPanel, openPanelHere } from "../../app/panels"
+import { openPanelHere } from "../../app/panels"
 import { readProjectGit } from "../../app/projectGit"
-import { createThread, draftFromPrompt, draftSelection, get, paneFocused, patchRuntime, set, setPrefs, sitsOnDefault, toast, useApp, type Attachment, type QueuedPrompt } from "../../app/store"
-import { openTask, useTaskRows } from "../../app/tasks"
+import { createThread, draftFromPrompt, draftSelection, get, paneFocused, set, setPrefs, sitsOnDefault, toast, useApp, type Attachment, type QueuedPrompt } from "../../app/store"
 import { PasteAttachment } from "./PasteAttachment"
 import { attachPastes, nextPasteId, promptLabel, shouldFold, type PastedBlock } from "../../app/paste"
 import { continueInNewThread, createWorktreeThread, shareOffered, threadHasHistory } from "../../app/workflows"
@@ -48,13 +28,13 @@ import { issueAsk, issueMessage, readIssue } from "../../app/issues"
 import { HEAD_START, type WorktreeStart } from "../../app/worktreeStart"
 import { getHost, toHostError } from "../../host"
 import type { Thinking } from "../../host/types"
-import { compact, duration, firstLine } from "../../lib/format"
+import { compact } from "../../lib/format"
 import { rank } from "../../lib/fuzzy"
 import { isImage, prepareImage, type PreparedImage } from "../../lib/images"
 import { isBusy } from "../../thread/reducer"
-import { Button, cx, IconButton, Kbd, Spinner, useTicker } from "../common"
+import { Button, cx, IconButton, Spinner } from "../common"
 import { useProject, useRuntime, useThread } from "../hooks"
-import { AccessMenu, AddMenu, GoalChip, SetupMenu, TokenChip, WorktreeMenu, type ComposerToken } from "./ComposerMenus"
+import { AccessMenu, AddMenu, GoalChip, SetupMenu, TokenChip, WorktreeMenu, type ComposerRunner, type ComposerToken } from "./ComposerMenus"
 import { ContextRing } from "./ContextRing"
 import { ModelPicker } from "./ModelPicker"
 import { MicButton, TalkButton, useTalkAvailable } from "./Voice"
@@ -66,6 +46,10 @@ import { RepoMark, ThreadBar } from "./ThreadBar"
  * Without a thread it is the new-thread composer: settings are chosen up front and the thread
  * is created (optionally in its own worktree) on first send.
  */
+
+import { QueueCard } from "./composer/QueueCard"
+import { NO_PAGE_COMMENTS, PageCommentChip, Strips } from "./composer/Strips"
+export { QueueCard } from "./composer/QueueCard"
 
 const MAX_ATTACHMENTS = 8
 /** The last "Switch model" request a composer answered, so one that mounts later does not answer it again. */
@@ -119,249 +103,6 @@ function placeholderFor(mode: ThreadMode, busy: boolean, fresh: boolean, project
  * Messages waiting for the turn to end: a card joined to the top of the box, the box's width.
  * Steer sends one now where the thread takes guidance mid-turn; clicking one puts it back in the box.
  */
-export function QueueCard({ threadId, queue, paused, attaching = false, canSteer, steerKey, onEdit }: { readonly threadId: string; readonly queue: readonly QueuedPrompt[]; readonly paused: boolean; readonly attaching?: boolean; readonly canSteer: boolean; readonly steerKey: string; readonly onEdit: (item: QueuedPrompt) => void }) {
-  if (queue.length === 0) return null
-  return (
-    <div className="queue-card" role="group" aria-label="Queued messages">
-      {paused ? (
-        <div className="queue-head is-paused">
-          <TriangleAlert size={12} />
-          <span className="queue-head-text">Queue paused. The last turn stopped or failed.</span>
-          <Button size="sm" icon={<Play size={12} />} onClick={() => resumeQueue(threadId)}>
-            Resume
-          </Button>
-        </div>
-      ) : (
-        <div className="queue-head">
-          <span className="queue-head-text">{queue.length === 1 ? "1 queued" : `${String(queue.length)} queued`}, {attaching ? "sent when the agent is ready" : "sent when this turn ends"}</span>
-          <span className="queue-keys">
-            {canSteer && (
-              <>
-                <Kbd keys={steerKey} /> steer ·{" "}
-              </>
-            )}
-            <Kbd keys="escape" /> stop
-          </span>
-        </div>
-      )}
-      {queue.map((item) => (
-        <div key={item.id} className="queue-item">
-          <Clock size={12} className="queue-icon" aria-hidden="true" />
-          <button
-            type="button"
-            className="queue-text"
-            title={`${promptLabel(item.text).slice(0, 500)}\n\nClick to edit`}
-            onClick={() => {
-              const taken = editQueued(threadId, item.id)
-              if (taken !== undefined) onEdit(taken)
-            }}
-          >
-            {firstLine(promptLabel(item.text), 200) || `${String(item.attachments.length)} attachment(s)`}
-          </button>
-          {item.attachments.length > 0 && <span className="queue-attach">+{item.attachments.length}</span>}
-          {canSteer && (
-            <Button
-              size="sm"
-              title="Send now and redirect the current turn"
-              onClick={() => {
-                removeQueued(threadId, item.id)
-                void steer(threadId, { text: item.text, attachments: item.attachments })
-              }}
-            >
-              Steer
-            </Button>
-          )}
-          <IconButton size="sm" label="Delete queued message" onClick={() => removeQueued(threadId, item.id)}>
-            <Trash size={12} />
-          </IconButton>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-const NO_PAGE_COMMENTS: readonly PageComment[] = []
-
-function PageCommentChip({ comment, onRemove }: { readonly comment: PageComment; readonly onRemove: () => void }) {
-  const label = elementLabel(comment)
-  return (
-    <span className="composer-token is-comment" title={`${comment.url}${comment.width === undefined ? "" : ` at ${String(comment.width)} px wide`}\n${label}: ${comment.comment}`}>
-      <MessageSquare size={12} />
-      <span className="composer-token-name">
-        {label}: {comment.comment}
-      </span>
-      <button type="button" className="chip-remove" aria-label={`Remove the comment on ${label}`} onClick={onRemove}>
-        <X size={12} />
-      </button>
-    </span>
-  )
-}
-
-function LiveSubagentsStrip({ threadId, agents }: { readonly threadId: string; readonly agents: readonly ReturnType<typeof useTaskRows>["running"][number][] }) {
-  const now = useTicker(agents.length > 0, 1_000)
-  return (
-    <div className="strip subagents-strip" role="status" aria-label="Running subagents">
-      <Bot size={14} aria-hidden="true" />
-      <div className="subagents-pills">
-        {agents.map((agent) => (
-          <button
-            key={agent.id}
-            type="button"
-            className="subagent-pill"
-            title={`${agent.label}${agent.detail ? ` — ${agent.detail}` : ""} · Click to inspect or steer`}
-            onClick={() => openTask(threadId, agent.id)}
-          >
-            <Spinner size={10} />
-            <span className="subagent-pill-label">{firstLine(agent.label, 34)}</span>
-            {agent.startedAt !== undefined && <span className="subagent-pill-time">{duration(Math.max(0, now - agent.startedAt))}</span>}
-          </button>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-function Strips({ threadId }: { readonly threadId: string }) {
-  const runtime = useRuntime(threadId)
-  const worktree = useApp((state) => state.threads.find((item) => item.id === threadId)?.worktree !== undefined)
-  const [restarting, setRestarting] = useState(false)
-  const [stopping, setStopping] = useState(false)
-  const background = useBackground(useShallow((state) => (state[threadId]?.entries ?? []).filter(isRunning).map((entry) => (entry.stoppable ? 1 : 0))))
-  const { running: runningTasks } = useTaskRows(threadId)
-  const runningAgents = useMemo(() => runningTasks.filter((row) => row.kind === "agent"), [runningTasks])
-  const computing = useComputerActivity((state) => state[threadId])
-  const place = computerPlace(useApp((state) => state.platform))
-  const busy = isBusy(runtime.timeline)
-  const strips: ReactNode[] = []
-  if (runningAgents.length > 0) strips.push(<LiveSubagentsStrip key="subagents" threadId={threadId} agents={runningAgents} />)
-  // The agent is acting on the person's screen; one click takes it off.
-  if (busy && computing !== undefined)
-    strips.push(
-      <div key="computer" className="strip is-computer" role="status">
-        <AppWindowMac size={14} />
-        <span className="strip-text">{computing.app === undefined ? `Using apps on ${place}` : `Using ${computing.app} on ${place}`}</span>
-        <Button
-          size="sm"
-          onClick={() => {
-            setComputerUse(threadId, false)
-            void cancel(threadId)
-          }}
-        >
-          Stop
-        </Button>
-      </div>,
-    )
-  // Once the turn ends its Stop button goes; work it left running keeps one here.
-  if (!busy && background.length > 0) {
-    const stoppable = background.filter((value) => value === 1).length
-    strips.push(
-      <div key="background" className="strip is-background">
-        <ListChecks size={14} />
-        <span className="strip-text">{background.length === 1 ? "1 task running in the background" : `${String(background.length)} tasks running in the background`}</span>
-        <Button size="sm" onClick={() => openPanel(threadId, "tasks")}>
-          View
-        </Button>
-        {stoppable > 0 && (
-          <Button
-            size="sm"
-            loading={stopping}
-            onClick={() => {
-              setStopping(true)
-              void stopAllBackground(threadId)
-                .then(({ failed }) => failed > 0 && toast("error", failed === 1 ? "A task could not be stopped" : `${String(failed)} tasks could not be stopped`))
-                .finally(() => setStopping(false))
-            }}
-          >
-            {stoppable === background.length ? "Stop all" : `Stop ${String(stoppable)}`}
-          </Button>
-        )}
-      </div>,
-    )
-  }
-  // A removed connection is named under the composer, where picking another model fixes it.
-  if (runtime.engine === "failed" && runtime.engineError !== "CONNECTION_REMOVED")
-    strips.push(
-      <div key="engine" className="strip is-error" role="alert">
-        <TriangleAlert size={14} />
-        <span>{startFailureText(runtime.engineError, runtime.lastError, worktree)}</span>
-        {runtime.engineError === "WORKSPACE_MISSING" ? (
-          <Button size="sm" onClick={() => void archiveWithUndo(threadId)}>
-            Archive
-          </Button>
-        ) : (
-          <Button
-            size="sm"
-            loading={restarting}
-            onClick={() => {
-              setRestarting(true)
-              void restartEngine(threadId).finally(() => setRestarting(false))
-            }}
-          >
-            Retry
-          </Button>
-        )}
-      </div>,
-    )
-  if (runtime.goal !== undefined && runtime.goal.status === "running")
-    strips.push(
-      <div key="goal" className="strip is-goal">
-        <Target size={14} />
-        <span className="strip-text">
-          Goal · attempt {runtime.goal.iteration} of {runtime.goal.max} · <span className="muted">{firstLine(promptLabel(runtime.goal.objective), 80)}</span>
-        </span>
-        <Button size="sm" onClick={() => stopGoal(threadId)}>
-          Stop goal
-        </Button>
-      </div>,
-    )
-  else if (runtime.goal !== undefined && runtime.goal.status !== "stopped")
-    strips.push(
-      <div key="goal" className={cx("strip", runtime.goal.status === "passed" ? "is-ok" : "is-warn")}>
-        <Target size={14} />
-        <span className="strip-text">{runtime.goal.status === "passed" ? `Goal reached after ${String(runtime.goal.iteration)} attempt(s)` : `Goal not reached after ${String(runtime.goal.max)} attempts`}</span>
-        <IconButton size="sm" label="Dismiss" onClick={() => patchRuntime(threadId, { goal: undefined })}>
-          <X size={12} />
-        </IconButton>
-      </div>,
-    )
-  if (runtime.restartPending)
-    strips.push(
-      <div key="restart" className="strip">
-        <span className="strip-text">{busy ? "New settings apply when this turn ends." : "New settings apply when the background work ends."}</span>
-        {!busy && (
-          <Button
-            size="sm"
-            loading={restarting}
-            onClick={() =>
-              confirmAction({
-                title: "Apply the new settings now?",
-                body: "The agent restarts, and the work it left running in the background stops.",
-                confirm: "Restart",
-                danger: true,
-                onConfirm: () => {
-                  setRestarting(true)
-                  void restartEngine(threadId).finally(() => setRestarting(false))
-                },
-              })
-            }
-          >
-            Apply now
-          </Button>
-        )}
-      </div>,
-    )
-  if (runtime.lastError !== undefined && runtime.engine !== "failed")
-    strips.push(
-      <div key="error" className="strip is-error" role="alert">
-        <TriangleAlert size={14} />
-        <span className="strip-text">{runtime.lastError}</span>
-        <IconButton size="sm" label="Dismiss" onClick={() => patchRuntime(threadId, { lastError: undefined })}>
-          <X size={12} />
-        </IconButton>
-      </div>,
-    )
-  return strips.length === 0 ? null : <div className="strips">{strips}</div>
-}
 
 const NO_PASTES: readonly PastedBlock[] = []
 
@@ -535,11 +276,12 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
   const chooseMode = (value: ThreadMode): void => (threadId === undefined ? setConfig((current) => ({ ...current, mode: value })) : setMode(threadId, value))
   const chooseAccess = (value: Access): void => (threadId === undefined ? setConfig((current) => ({ ...current, ...withAccess(current, value) })) : setAccess(threadId, value))
   const chooseGoal = (on: boolean): void => chooseMode(on ? "goal" : "agent")
-  const setupChosen = tokens.find((token) => token.kind === "setup")
-  // The footer's setup chip shows the chosen setup where it is offered.
-  const chipTokens = project?.git === true ? tokens.filter((token) => token.kind !== "setup") : tokens
-  const chooseSetup = (setup: { readonly id: string; readonly name: string } | undefined): void => {
-    setTokens((current) => [...current.filter((token) => token.kind !== "setup"), ...(setup === undefined ? [] : [{ kind: "setup" as const, ...setup }])])
+  const runnerChosenToken = tokens.find((token): token is ComposerToken & { readonly kind: "setup" | "workflow" } => token.kind === "setup" || token.kind === "workflow")
+  const setupChosen: ComposerRunner | undefined = runnerChosenToken === undefined ? undefined : { kind: runnerChosenToken.kind, id: runnerChosenToken.id, name: runnerChosenToken.name }
+  // The footer's workflow/setup chip shows the chosen runner where it is offered.
+  const chipTokens = project?.git === true ? tokens.filter((token) => token.kind !== "setup" && token.kind !== "workflow") : tokens
+  const chooseSetup = (runner: ComposerRunner | undefined): void => {
+    setTokens((current) => [...current.filter((token) => token.kind !== "setup" && token.kind !== "workflow"), ...(runner === undefined ? [] : [runner])])
     inputRef.current?.focus()
   }
   const addToken = (token: ComposerToken): void => {
@@ -659,15 +401,26 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
       if (canCompact) list.push({ id: "compact", label: "/compact", detail: "Summarize context to free up room", icon: <Slash size={14} />, run: () => void compactThread(threadId) })
       if (shareOffered(prefs.developer)) list.push({ id: "share", label: "/share", detail: "Make a content-free share record of this thread", icon: <Slash size={14} />, run: () => openDialog({ kind: "share", threadId }) })
     }
-    // Saved setups run on the message; saved workflows start at once. Both come before skills.
+    // Saved workflows (task-input workflows bind to the message; others start at once) and legacy setups come before skills.
     const free = (label: string): boolean => !list.some((item) => item.label === label)
-    for (const setup of runnables.setups) {
-      const label = `/${commandName(setup.name)}`
-      if (free(label)) list.push({ id: `setup:${setup.id}`, label, detail: `Run the ${setup.name} setup on your message`, icon: <Bot size={14} />, run: () => setTokens((current) => [...current.filter((token) => token.kind !== "setup"), { kind: "setup", id: setup.id, name: setup.name }]) })
-    }
     for (const workflow of runnables.workflows) {
       const label = `/${commandName(workflow.name)}`
-      if (free(label)) list.push({ id: `workflow:${workflow.id}`, label, detail: `Run the ${workflow.name} workflow now`, icon: <Workflow size={14} />, run: () => void runWorkflowNow(projectId, workflow) })
+      if (!free(label)) continue
+      if (workflow.input === "task") {
+        list.push({
+          id: `workflow:${workflow.id}`,
+          label,
+          detail: `Run ${workflow.name} on your message`,
+          icon: <Workflow size={14} />,
+          run: () => setTokens((current) => [...current.filter((token) => token.kind !== "setup" && token.kind !== "workflow"), { kind: "workflow", id: workflow.id, name: workflow.name }]),
+        })
+      } else {
+        list.push({ id: `workflow:${workflow.id}`, label, detail: `Run the ${workflow.name} workflow now`, icon: <Workflow size={14} />, run: () => void runWorkflowNow(projectId, workflow) })
+      }
+    }
+    for (const setup of runnables.setups) {
+      const label = `/${commandName(setup.name)}`
+      if (free(label)) list.push({ id: `setup:${setup.id}`, label, detail: `Run the ${setup.name} setup on your message`, icon: <Bot size={14} />, run: () => setTokens((current) => [...current.filter((token) => token.kind !== "setup" && token.kind !== "workflow"), { kind: "setup", id: setup.id, name: setup.name }]) })
     }
     for (const skill of catalog.skills) {
       if (skill.enabled === false) continue
@@ -767,17 +520,19 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
       exact.run()
       return
     }
-    const setupToken = tokens.find((token) => token.kind === "setup")
-    if (setupToken !== undefined) {
+    const runnerToken = tokens.find((token) => token.kind === "setup" || token.kind === "workflow")
+    if (runnerToken !== undefined) {
       if (value.length === 0 || project === undefined) {
-        toast("info", `Describe the task for ${setupToken.name}, then send it`)
+        toast("info", `Describe the task for ${runnerToken.name}, then send it`)
         return
       }
       setText("")
       clearPastes()
       setTokens([])
       // A new thread's Local checkout choice holds for the run; from a thread it gets its own worktree.
-      void runSetupOn(project, setupToken, value, threadId === undefined && !config.worktree)
+      const checkout = threadId === undefined && !config.worktree
+      if (runnerToken.kind === "workflow") void runWorkflowOn(project, runnerToken, value, checkout)
+      else void runSetupOn(project, runnerToken, value, checkout)
       return
     }
     if (problem !== undefined) {
@@ -1163,3 +918,4 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
 export function mentionOf(path: string): string {
   return /\s/.test(path) ? `@${JSON.stringify(path)}` : `@${path}`
 }
+

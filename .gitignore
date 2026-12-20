@@ -76,3 +76,5 @@ scripts/perf/framebench
 /CLAUDE.md
 /GEMINI.md
 /runraild/target
+/target/debug
+/target

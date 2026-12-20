@@ -122,6 +122,8 @@ export function createTauriHost(): Host {
     workspaceReveal: (workspace, relative) => call<void>("workspace_reveal", { workspace, relative: relative ?? null }),
     workspaceOpenIn: (workspace, relative, editor: EditorId) =>
       call<void>("workspace_open_in", { workspace, relative: relative ?? null, editor }),
+    workspaceReadImage: (workspace, relative) =>
+      call<{ readonly dataUrl: string; readonly mime: string; readonly bytes: number }>("workspace_read_image", { workspace, relative }),
     openInApps: () => call<EditorId[]>("open_in_apps"),
     attachmentSave: (workspace, mediaType, data) => call<string>("attachment_save", { workspace, mediaType, data: Array.from(data) }),
     instructionsRead: (workspace) => call<ProjectInstructions>("instructions_read", { workspace }),
@@ -215,25 +217,29 @@ export function createTauriHost(): Host {
     fcgStatus: (root) => call<FcgStatus>("fcg_status", { root }),
     fcgFind: ({ root, query, kind, pathPrefix, compact, exact, maxTokens }) =>
       call<FcgFindResult>("fcg_find", {
-        root,
-        query,
-        ...(kind === undefined ? {} : { kind }),
-        ...(pathPrefix === undefined ? {} : { pathPrefix }),
-        ...(compact === undefined ? {} : { compact }),
-        ...(exact === undefined ? {} : { exact }),
-        ...(maxTokens === undefined ? {} : { maxTokens }),
+        req: {
+          root,
+          query,
+          ...(kind === undefined ? {} : { kind }),
+          ...(pathPrefix === undefined ? {} : { pathPrefix }),
+          ...(compact === undefined ? {} : { compact }),
+          ...(exact === undefined ? {} : { exact }),
+          ...(maxTokens === undefined ? {} : { maxTokens }),
+        },
       }),
     fcgOutline: ({ root, paths, depth, maxTokens }) =>
       call<FcgOutlineResult>("fcg_outline", { root, paths, ...(depth === undefined ? {} : { depth }), ...(maxTokens === undefined ? {} : { maxTokens }) }),
     fcgImpact: ({ root, target, direction, hops, includeTests, bundle, maxTokens }) =>
       call<FcgImpactResult>("fcg_impact", {
-        root,
-        target,
-        ...(direction === undefined ? {} : { direction }),
-        ...(hops === undefined ? {} : { hops }),
-        ...(includeTests === undefined ? {} : { includeTests }),
-        ...(bundle === undefined ? {} : { bundle }),
-        ...(maxTokens === undefined ? {} : { maxTokens }),
+        req: {
+          root,
+          target,
+          ...(direction === undefined ? {} : { direction }),
+          ...(hops === undefined ? {} : { hops }),
+          ...(includeTests === undefined ? {} : { includeTests }),
+          ...(bundle === undefined ? {} : { bundle }),
+          ...(maxTokens === undefined ? {} : { maxTokens }),
+        },
       }),
     fcgSlice: ({ root, spans, contextLines, maxTokens }) =>
       call<FcgSliceResult>("fcg_slice", { root, spans, ...(contextLines === undefined ? {} : { contextLines }), ...(maxTokens === undefined ? {} : { maxTokens }) }),
@@ -286,14 +292,16 @@ export function createTauriHost(): Host {
       }),
     fcgLspCodeActions: ({ root, path, line, col, endLine, endCol, limit, text }) =>
       call<readonly FcgLspCodeAction[]>("fcg_lsp_code_actions", {
-        root,
-        path,
-        line,
-        col,
-        ...(endLine === undefined ? {} : { endLine }),
-        ...(endCol === undefined ? {} : { endCol }),
-        ...(limit === undefined ? {} : { limit }),
-        ...(text === undefined ? {} : { text }),
+        req: {
+          root,
+          path,
+          line,
+          col,
+          ...(endLine === undefined ? {} : { endLine }),
+          ...(endCol === undefined ? {} : { endCol }),
+          ...(limit === undefined ? {} : { limit }),
+          ...(text === undefined ? {} : { text }),
+        },
       }),
     fcgLspSymbols: ({ root, path, limit }) =>
       call<readonly FcgLspSymbol[]>("fcg_lsp_symbols", { root, path, ...(limit === undefined ? {} : { limit }) }),

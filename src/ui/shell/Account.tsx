@@ -29,7 +29,8 @@ export function useMenuItems(): MenuEntry[] {
 export function Mark({ unread }: { readonly unread: boolean }) {
   return (
     <span className="account-mark" aria-hidden="true">
-      R{unread && <span className="account-dot" />}
+      <img className="account-mark-img" src="/runrail-icon.png" width={28} height={28} alt="" />
+      {unread && <span className="account-dot" />}
     </span>
   )
 }

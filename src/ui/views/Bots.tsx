@@ -1,4 +1,4 @@
-import { Bot, CircleAlert, Play, Plus, Power, RefreshCw, Save, Shield, Square, Trash2, X } from "lucide-react"
+import { Bot, CircleAlert, Pencil, Play, Plus, Power, RefreshCw, Save, Shield, Square, Trash2, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import {
   deleteBot,
@@ -12,12 +12,13 @@ import {
   setBotEnabled,
   startBotRun,
   stopBotRun,
+  useBotsStatus,
 } from "../../app/bots"
 import { projectById, set, toast, useApp } from "../../app/store"
 import { toHostError } from "../../host"
 import { relativeTime, timeAgo } from "../../lib/format"
 import type { BotDetail, BotInfo, BotRunStatus, BotTemplate, BotTrigger, BotTriggerKind } from "../../protocol/schemas"
-import { Button, cx, EmptyState, IconButton, Select, Spinner, Toggle, useTicker } from "../common"
+import { Button, cx, EmptyState, IconButton, Segmented, Select, Spinner, Toggle, useTicker } from "../common"
 import { ProjectPicker } from "./ProjectPicker"
 
 const MAX_SOUL_CHARS = 16_000
@@ -64,14 +65,29 @@ function isRunActive(state: BotRunStatus["state"]): boolean {
  * Bots: local-first persistent agents with their own SOUL.md persona, isolated `bot:<id>`
  * memory scope, triggers, read-only enforcement, and execution budgets.
  */
-export function BotsView({ botId: initialBotId }: { readonly botId?: string }) {
+export function BotsView({
+  projectId: initialProjectId,
+  botId: initialBotId,
+  botTemplate: initialTemplateId,
+}: {
+  readonly projectId?: string | undefined
+  readonly botId?: string | undefined
+  readonly botTemplate?: string | undefined
+}) {
   const projects = useApp((state) => state.projects)
   const activeProjectId = useApp((state) => state.layout.activeProjectId)
 
   const [projectId, setProjectId] = useState<string | undefined>(() => {
+    if (initialProjectId !== undefined && projects.some((project) => project.id === initialProjectId)) return initialProjectId
     if (activeProjectId !== undefined && projects.some((project) => project.id === activeProjectId)) return activeProjectId
     return projects[0]?.id
   })
+
+  useEffect(() => {
+    if (initialProjectId !== undefined && projects.some((project) => project.id === initialProjectId)) {
+      setProjectId(initialProjectId)
+    }
+  }, [initialProjectId, projects])
 
   useEffect(() => {
     if (projectId !== undefined && projects.some((project) => project.id === projectId)) return
@@ -89,7 +105,15 @@ export function BotsView({ botId: initialBotId }: { readonly botId?: string }) {
   const [detail, setDetail] = useState<BotDetail | undefined>()
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | undefined>()
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState(initialTemplateId !== undefined)
+
+  useEffect(() => {
+    if (initialTemplateId !== undefined) {
+      setCreating(true)
+      setSelectedId(undefined)
+      setDetail(undefined)
+    }
+  }, [initialTemplateId])
 
   const now = useTicker(true, 30_000)
   const listSeqRef = useRef(0)
@@ -105,6 +129,12 @@ export function BotsView({ botId: initialBotId }: { readonly botId?: string }) {
     }
     return map
   }, [liveRuns])
+
+  const setBotsRunning = useBotsStatus((state) => state.setRunning)
+  useEffect(() => {
+    if (projectId === undefined) return
+    setBotsRunning(projectId, liveRuns.filter((run) => isRunActive(run.state)).length)
+  }, [projectId, liveRuns, setBotsRunning])
 
   const loadList = async (targetProjectId: string | undefined = projectId): Promise<void> => {
     if (targetProjectId === undefined) return
@@ -180,6 +210,10 @@ export function BotsView({ botId: initialBotId }: { readonly botId?: string }) {
 
   // Poll active runs so status transitions and history update automatically.
   const hasActiveRuns = liveRuns.some((run) => isRunActive(run.state))
+  const prevActiveIdsRef = useRef<ReadonlySet<string>>(new Set())
+  useEffect(() => {
+    prevActiveIdsRef.current = new Set(liveRuns.filter((run) => isRunActive(run.state)).map((run) => run.botId))
+  }, [liveRuns])
   useEffect(() => {
     if (projectId === undefined || !hasActiveRuns) return
     let cancelled = false
@@ -188,12 +222,16 @@ export function BotsView({ botId: initialBotId }: { readonly botId?: string }) {
         try {
           const runs = await listBotRuns(projectId)
           if (cancelled) return
+          const nextActiveIds = new Set(runs.filter((run) => isRunActive(run.state)).map((run) => run.botId))
+          const prevActiveIds = prevActiveIdsRef.current
+          const finishedAny = [...prevActiveIds].some((id) => !nextActiveIds.has(id))
           setLiveRuns(runs)
-          const stillActive = runs.some((run) => isRunActive(run.state))
-          if (!stillActive) {
+          const currentSelected = selectedIdRef.current
+          if (finishedAny) {
             await loadList(projectId)
-            const currentSelected = selectedIdRef.current
-            if (!cancelled && currentSelected !== undefined) await loadDetail(projectId, currentSelected)
+            if (!cancelled && currentSelected !== undefined && prevActiveIds.has(currentSelected) && !nextActiveIds.has(currentSelected)) {
+              await loadDetail(projectId, currentSelected)
+            }
           }
         } catch {
           // Ignore transient poll errors.
@@ -320,6 +358,7 @@ export function BotsView({ botId: initialBotId }: { readonly botId?: string }) {
           <CreateBotPane
             projectId={projectId}
             templates={templates}
+            initialTemplateId={initialTemplateId}
             onCancel={() => setCreating(false)}
             onCreated={handleCreated}
           />
@@ -372,28 +411,41 @@ export function BotsView({ botId: initialBotId }: { readonly botId?: string }) {
 function CreateBotPane({
   projectId,
   templates,
+  initialTemplateId,
+  editing,
   onCancel,
   onCreated,
 }: {
   readonly projectId: string
   readonly templates: readonly BotTemplate[]
+  readonly initialTemplateId?: string | undefined
+  readonly editing?: BotDetail
   readonly onCancel: () => void
   readonly onCreated: (detail: BotDetail) => Promise<void>
 }) {
   const project = projectById(projectId)
+  const initialBot = editing?.bot
+  const initialSchedule = initialBot?.trigger.kind === "schedule" ? initialBot.trigger.schedule : undefined
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | undefined>()
-  const [id, setId] = useState("")
-  const [name, setName] = useState("")
-  const [description, setDescription] = useState("")
-  const [triggerKind, setTriggerKind] = useState<BotTriggerKind>("manual")
-  const [issueLabels, setIssueLabels] = useState("")
-  const [scheduleMinutes, setScheduleMinutes] = useState(60)
-  const [templateSchedule, setTemplateSchedule] = useState<Extract<BotTrigger, { readonly kind: "schedule" }>["schedule"] | undefined>()
-  const [where, setWhere] = useState<"worktree" | "checkout">("worktree")
-  const [readOnly, setReadOnly] = useState(true)
-  const [maxMinutes, setMaxMinutes] = useState(20)
-  const [maxRunsPerHour, setMaxRunsPerHour] = useState(6)
-  const [soul, setSoul] = useState("")
+  const [id, setId] = useState(initialBot?.id ?? "")
+  const [name, setName] = useState(initialBot?.name ?? "")
+  const [description, setDescription] = useState(initialBot?.description ?? "")
+  const [triggerKind, setTriggerKind] = useState<BotTriggerKind>(initialBot?.trigger.kind ?? "manual")
+  const [issueLabels, setIssueLabels] = useState(
+    initialBot?.trigger.kind === "github-issue-opened" && initialBot.trigger.labels !== undefined
+      ? initialBot.trigger.labels.join(", ")
+      : "",
+  )
+  const [scheduleKind, setScheduleKind] = useState<"interval" | "daily" | "weekdays" | "weekly">(initialSchedule?.kind ?? "interval")
+  const [scheduleMinutes, setScheduleMinutes] = useState(initialSchedule?.kind === "interval" ? initialSchedule.minutes : 60)
+  const [scheduleDay, setScheduleDay] = useState(initialSchedule?.kind === "weekly" ? initialSchedule.day : 1)
+  const [scheduleHour, setScheduleHour] = useState(initialSchedule !== undefined && initialSchedule.kind !== "interval" ? initialSchedule.hour : 9)
+  const [scheduleMinute, setScheduleMinute] = useState(initialSchedule !== undefined && initialSchedule.kind !== "interval" ? initialSchedule.minute : 0)
+  const [where, setWhere] = useState<"worktree" | "checkout">(initialBot?.where ?? "worktree")
+  const [readOnly, setReadOnly] = useState(initialBot !== undefined ? initialBot.readOnly === true : true)
+  const [maxMinutes, setMaxMinutes] = useState(initialBot?.budget.maxMinutes ?? 20)
+  const [maxRunsPerHour, setMaxRunsPerHour] = useState(initialBot?.budget.maxRunsPerHour ?? 6)
+  const [soul, setSoul] = useState(editing?.soul ?? "")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | undefined>()
 
@@ -405,10 +457,14 @@ function CreateBotPane({
     setTriggerKind(template.trigger.kind)
     setIssueLabels(template.trigger.kind === "github-issue-opened" && template.trigger.labels !== undefined ? template.trigger.labels.join(", ") : "")
     if (template.trigger.kind === "schedule") {
-      setTemplateSchedule(template.trigger.schedule)
-      if (template.trigger.schedule.kind === "interval") setScheduleMinutes(template.trigger.schedule.minutes)
-    } else {
-      setTemplateSchedule(undefined)
+      setScheduleKind(template.trigger.schedule.kind)
+      if (template.trigger.schedule.kind === "interval") {
+        setScheduleMinutes(template.trigger.schedule.minutes)
+      } else {
+        setScheduleHour(template.trigger.schedule.hour)
+        setScheduleMinute(template.trigger.schedule.minute)
+        if (template.trigger.schedule.kind === "weekly") setScheduleDay(template.trigger.schedule.day)
+      }
     }
     setWhere(template.where)
     setReadOnly(template.readOnly === true)
@@ -418,6 +474,13 @@ function CreateBotPane({
     setError(undefined)
   }
 
+  useEffect(() => {
+    if (editing !== undefined || initialTemplateId === undefined || selectedTemplateId !== undefined) return
+    const match = templates.find((item) => item.id === initialTemplateId)
+    if (match !== undefined) applyTemplate(match)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialTemplateId, templates, editing, selectedTemplateId])
+
   const buildTrigger = (): BotTrigger => {
     switch (triggerKind) {
       case "manual":
@@ -426,10 +489,13 @@ function CreateBotPane({
       case "webhook":
         return { kind: triggerKind }
       case "schedule":
-        if (templateSchedule !== undefined && templateSchedule.kind !== "interval") {
-          return { kind: "schedule", schedule: templateSchedule }
+        if (scheduleKind === "interval") {
+          return { kind: "schedule", schedule: { kind: "interval", minutes: Math.max(5, Math.min(10_080, Math.round(scheduleMinutes) || 60)) } }
         }
-        return { kind: "schedule", schedule: { kind: "interval", minutes: Math.max(5, Math.min(10_080, Math.round(scheduleMinutes) || 60)) } }
+        if (scheduleKind === "weekly") {
+          return { kind: "schedule", schedule: { kind: "weekly", day: scheduleDay, hour: scheduleHour, minute: scheduleMinute } }
+        }
+        return { kind: "schedule", schedule: { kind: scheduleKind, hour: scheduleHour, minute: scheduleMinute } }
       case "github-issue-opened": {
         const labels = issueLabels
           .split(",")
@@ -460,9 +526,9 @@ function CreateBotPane({
           id: cleanId,
           name: cleanName,
           ...(description.trim().length > 0 ? { description: description.trim() } : {}),
-          state: "off",
+          state: initialBot?.state ?? "off",
           trigger: buildTrigger(),
-          role: { route: "native", access: "ask" },
+          role: initialBot?.role ?? { route: "native", access: "ask" },
           where,
           ...(readOnly ? { readOnly: true as const } : {}),
           budget: {
@@ -492,7 +558,7 @@ function CreateBotPane({
       <header className="agents-page-head">
         <div className="agents-row">
           <div>
-            <h1>New bot</h1>
+            <h1>{editing !== undefined ? `Edit ${editing.bot.name}` : "New bot"}</h1>
             {project !== undefined && <p>Runs in {project.name} with its own SOUL.md instructions and isolated memory.</p>}
           </div>
           <span className="agents-spacer" />
@@ -508,7 +574,7 @@ function CreateBotPane({
         </p>
       )}
 
-      {templates.length > 0 && (
+      {editing === undefined && templates.length > 0 && (
         <section className="agents-card" aria-label="Starter templates">
           <div className="agents-card-head">
             <h2>Starter templates</h2>
@@ -542,6 +608,7 @@ function CreateBotPane({
               className="input mono"
               maxLength={64}
               placeholder="issue-triager"
+              disabled={editing !== undefined}
               value={id}
               onChange={(event) => setId(event.target.value)}
             />
@@ -581,7 +648,7 @@ function CreateBotPane({
               <option value="github-issue-opened">GitHub issue opened</option>
               <option value="pr-review-requested">PR review requested</option>
               <option value="pr-opened">PR opened</option>
-              <option value="schedule">Schedule (interval)</option>
+              <option value="schedule">Schedule</option>
               <option value="webhook">Webhook</option>
             </Select>
           </div>
@@ -611,24 +678,59 @@ function CreateBotPane({
         )}
 
         {triggerKind === "schedule" && (
-          <label className="field">
-            <span className="field-label">
-              {templateSchedule !== undefined && templateSchedule.kind !== "interval"
-                ? `Schedule (${triggerSummary({ kind: "schedule", schedule: templateSchedule })} — edit minutes to switch to interval)`
-                : "Interval (minutes, 5–10080)"}
-            </span>
-            <input
-              className="input"
-              type="number"
-              min={5}
-              max={10080}
-              value={scheduleMinutes}
-              onChange={(event) => {
-                setTemplateSchedule(undefined)
-                setScheduleMinutes(Number(event.target.value))
-              }}
-            />
-          </label>
+          <div className="field">
+            <span className="field-label">Schedule</span>
+            <div className="schedule">
+              <Segmented
+                label="Schedule kind"
+                size="sm"
+                value={scheduleKind}
+                onChange={setScheduleKind}
+                options={[
+                  { value: "interval", label: "Every" },
+                  { value: "daily", label: "Daily" },
+                  { value: "weekdays", label: "Weekdays" },
+                  { value: "weekly", label: "Weekly" },
+                ]}
+              />
+              {scheduleKind === "interval" ? (
+                <input
+                  className="input"
+                  type="number"
+                  min={5}
+                  max={10080}
+                  aria-label="Interval minutes"
+                  value={scheduleMinutes}
+                  onChange={(event) => setScheduleMinutes(Number(event.target.value))}
+                />
+              ) : (
+                <>
+                  {scheduleKind === "weekly" && (
+                    <Select label="Day" value={scheduleDay} onChange={(next) => setScheduleDay(Number(next))}>
+                      {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((day, at) => (
+                        <option key={day} value={at}>
+                          {day}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                  <input
+                    className="input time"
+                    type="time"
+                    aria-label="Time"
+                    value={`${pad2(scheduleHour)}:${pad2(scheduleMinute)}`}
+                    onChange={(event) => {
+                      const [hour, minute] = event.target.value.split(":").map(Number)
+                      if (hour !== undefined && minute !== undefined && Number.isFinite(hour) && Number.isFinite(minute)) {
+                        setScheduleHour(hour)
+                        setScheduleMinute(minute)
+                      }
+                    }}
+                  />
+                </>
+              )}
+            </div>
+          </div>
         )}
       </section>
 
@@ -720,17 +822,34 @@ function BotDetailPane({
   readonly onRunStarted: (run: BotRunStatus) => void
 }) {
   const { bot } = detail
+  const [editingBot, setEditingBot] = useState(false)
   const [soulDraft, setSoulDraft] = useState(detail.soul)
   const [runInput, setRunInput] = useState("")
   const [busy, setBusy] = useState<"soul" | "enable" | "run" | "stop" | "delete" | undefined>()
 
   useEffect(() => {
+    setEditingBot(false)
     setSoulDraft(detail.soul)
   }, [detail.bot.id, detail.soul])
 
   useEffect(() => {
     setRunInput("")
   }, [detail.bot.id])
+
+  if (editingBot) {
+    return (
+      <CreateBotPane
+        projectId={projectId}
+        templates={[]}
+        editing={detail}
+        onCancel={() => setEditingBot(false)}
+        onCreated={async () => {
+          setEditingBot(false)
+          await onUpdated()
+        }}
+      />
+    )
+  }
 
   const soulDirty = soulDraft !== detail.soul
 
@@ -831,6 +950,14 @@ function BotDetailPane({
           <span className="agents-spacer" />
           <Button
             size="sm"
+            icon={<Pencil size={14} />}
+            disabled={busy !== undefined}
+            onClick={() => setEditingBot(true)}
+          >
+            Edit
+          </Button>
+          <Button
+            size="sm"
             icon={<Power size={14} />}
             loading={busy === "enable"}
             disabled={busy !== undefined && busy !== "enable"}
@@ -891,7 +1018,13 @@ function BotDetailPane({
       <section className="agents-card">
         <div className="agents-card-head">
           <h2>Configuration</h2>
-          <span className="mono">{bot.memoryScope}</span>
+          <button
+            type="button"
+            className="link-button mono"
+            onClick={() => set({ settings: "memory" })}
+          >
+            {bot.memoryScope}
+          </button>
         </div>
         <div className="bots-config-grid">
           <div className="bots-config-item">

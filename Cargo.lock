@@ -3673,6 +3673,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "runrail-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "runrail-desktop-web"
 version = "0.6.0"
 dependencies = [
@@ -3700,6 +3708,7 @@ dependencies = [
  "objc2-web-kit",
  "reqwest",
  "ring",
+ "runrail-core",
  "security-framework",
  "serde",
  "serde_json",
@@ -3714,9 +3723,21 @@ dependencies = [
  "toml",
  "webkit2gtk",
  "whisper-rs",
+ "windows-sys 0.61.2",
  "x11rb 0.14.0",
  "zbus",
  "zeroize",
+]
+
+[[package]]
+name = "runraild"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "runrail-core",
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

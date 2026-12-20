@@ -17,6 +17,14 @@ All notable changes to Runrail Desktop will be documented here.
   Android Emulator.
 - Rewrite the README, redesign the GitHub Pages site, and refresh screenshots
   for 0.6.0.
+- Add workflow authoring and run history for scheduled automations, tasks, and
+  bots, with live step status and approval handling.
+- Add scoped project and personal memory browsing, source management, and
+  keyword and semantic recall controls.
+- Add a GitHub view for issues and pull requests, plus IDE image previews and
+  clearer handling for files the editor cannot open.
+- Expand native daemon and workspace controls across desktop platforms, with
+  improved notifications, shell handling, and runtime lifecycle management.
 
 ## [0.5.0] - 2026-12-17
 

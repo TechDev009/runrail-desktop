@@ -36,6 +36,7 @@ mod pages;
 mod phone;
 mod preview;
 mod preview_agent;
+mod platform;
 #[cfg(target_os = "linux")]
 mod preview_gtk;
 mod process;
@@ -54,7 +55,7 @@ mod test_runner;
 #[cfg(target_os = "macos")]
 mod titlebar;
 mod update;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 mod voice;
 mod wake;
 mod workspace;
@@ -664,12 +665,14 @@ async fn workspace_reveal(workspace: String, relative: Option<String>) -> Bridge
     .await
 }
 
-/// The "Open in" choices this computer has: macOS's fixed list, or what is installed on Linux.
+/// The "Open in" choices this computer has: macOS's fixed list, Windows's supported list, or what is installed on Linux.
 #[tauri::command]
 async fn open_in_apps() -> Vec<&'static str> {
     #[cfg(target_os = "linux")]
     return tauri::async_runtime::spawn_blocking(open_in::available).await.unwrap_or_default();
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    return vec!["vscode", "cursor", "zed", "finder", "terminal"];
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     vec!["vscode", "cursor", "zed", "xcode", "finder", "terminal", "iterm", "ghostty"]
 }
 
@@ -682,6 +685,12 @@ async fn workspace_open_in(workspace: String, relative: Option<String>, editor: 
         workspace::open_in_editor(&editor, &target)
     })
     .await
+}
+
+/// Reads a workspace image as a bounded base64 data URL for the IDE image viewer.
+#[tauri::command]
+async fn workspace_read_image(workspace: String, relative: String) -> BridgeResult<workspace::WorkspaceImage> {
+    blocking(move || workspace::read_image(&workspace, &relative)).await
 }
 
 /// Saves a pasted or dropped image inside the workspace so the engine can attach it. Core only
@@ -1094,12 +1103,12 @@ fn notify_take_opened() -> Option<String> {
     notify::take_opened()
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 fn voice_unavailable() -> BridgeError {
-    BridgeError::new("VOICE_UNAVAILABLE", "voice input on the host needs macOS or Linux")
+    BridgeError::new("VOICE_UNAVAILABLE", "voice input on the host needs macOS, Linux, or Windows")
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn voice_emit(app: &tauri::AppHandle) -> voice::Emit {
     let handle = app.clone();
     Arc::new(move |name, payload| {
@@ -1109,20 +1118,20 @@ fn voice_emit(app: &tauri::AppHandle) -> voice::Emit {
 
 #[tauri::command]
 async fn voice_devices() -> BridgeResult<Value> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     return blocking(|| serde_json::to_value(voice::devices()).map_err(|_| BridgeError::new("VOICE_FAILED", "could not list microphones"))).await;
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     Err(voice_unavailable())
 }
 
 #[tauri::command]
 async fn voice_models(state: State<'_, HostState>) -> BridgeResult<Value> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     {
         let app_data = state.supervisor.app_data().to_path_buf();
         blocking(move || serde_json::to_value(voice::models::list(&app_data)).map_err(|_| BridgeError::new("VOICE_FAILED", "could not list models"))).await
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = state;
         Err(voice_unavailable())
@@ -1132,13 +1141,13 @@ async fn voice_models(state: State<'_, HostState>) -> BridgeResult<Value> {
 /// Starts a download of one model from the fixed list; progress comes as `voice:model` events.
 #[tauri::command]
 async fn voice_model_download(app: tauri::AppHandle, state: State<'_, HostState>, id: String) -> BridgeResult<()> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     {
         let app_data = state.supervisor.app_data().to_path_buf();
         let emit = voice_emit(&app);
         return blocking(move || voice::models::download(&app_data, &id, emit)).await;
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = (app, state, id);
         Err(voice_unavailable())
@@ -1147,20 +1156,20 @@ async fn voice_model_download(app: tauri::AppHandle, state: State<'_, HostState>
 
 #[tauri::command]
 async fn voice_model_cancel(id: String) {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     let _ = tauri::async_runtime::spawn_blocking(move || voice::models::cancel(&id)).await;
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     let _ = id;
 }
 
 #[tauri::command]
 async fn voice_model_remove(state: State<'_, HostState>, id: String) -> BridgeResult<Value> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     {
         let app_data = state.supervisor.app_data().to_path_buf();
         blocking(move || voice::models::remove(&app_data, &id).and_then(|()| serde_json::to_value(voice::models::list(&app_data)).map_err(|_| BridgeError::new("VOICE_FAILED", "could not list models")))).await
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = (state, id);
         Err(voice_unavailable())
@@ -1170,14 +1179,14 @@ async fn voice_model_remove(state: State<'_, HostState>, id: String) -> BridgeRe
 /// Starts listening; returns the session id once the microphone and recognizer run.
 #[tauri::command]
 async fn voice_start(app: tauri::AppHandle, state: State<'_, HostState>, input: Value) -> BridgeResult<u64> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     {
         let input: voice::ListenInput = serde_json::from_value(input).map_err(|_| BridgeError::new("VOICE_INVALID", "listening request is invalid"))?;
         let app_data = state.supervisor.app_data().to_path_buf();
         let emit = voice_emit(&app);
         return blocking(move || voice::start(&app_data, input, emit)).await;
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = (app, state, input);
         Err(voice_unavailable())
@@ -1186,17 +1195,17 @@ async fn voice_start(app: tauri::AppHandle, state: State<'_, HostState>, input: 
 
 #[tauri::command]
 fn voice_stop(session: u64) {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     voice::stop(session);
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     let _ = session;
 }
 
 #[tauri::command]
 fn voice_cancel(session: u64) {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     voice::cancel(session);
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     let _ = session;
 }
 
@@ -1225,7 +1234,7 @@ async fn skill_import(app: tauri::AppHandle, workspace: String) -> BridgeResult<
 }
 
 fn home_dir() -> BridgeResult<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from).filter(|path| path.is_absolute()).ok_or_else(|| BridgeError::new("IMPORT_UNAVAILABLE", "the home folder is unknown"))
+    platform::home_dir().ok_or_else(|| BridgeError::new("IMPORT_UNAVAILABLE", "the home folder is unknown"))
 }
 
 /// What Claude Code, Codex, and the other tools on this Mac are set up with. Reads only.
@@ -1361,7 +1370,7 @@ fn host_info(app: tauri::AppHandle, state: State<'_, HostState>) -> HostInfo {
     HostInfo {
         version: app.package_info().version.to_string(),
         platform: std::env::consts::OS,
-        terminal: cfg!(unix),
+        terminal: cfg!(any(unix, windows)),
         updates: update::enabled(),
         credential_store: state.supervisor.credentials().vault.flag(),
         clipboard_secrets: connections::CLIPBOARD_SECRETS,
@@ -1575,10 +1584,9 @@ async fn fcg_status(
         .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg status task failed"))?
 }
 
-#[allow(clippy::too_many_arguments)]
-#[tauri::command]
-async fn fcg_find(
-    state: State<'_, Arc<fcg::FcgPool>>,
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FcgFindRequest {
     root: String,
     query: String,
     kind: Option<String>,
@@ -1586,32 +1594,38 @@ async fn fcg_find(
     compact: Option<bool>,
     exact: Option<bool>,
     max_tokens: Option<u32>,
+}
+
+#[tauri::command]
+async fn fcg_find(
+    state: State<'_, Arc<fcg::FcgPool>>,
+    req: FcgFindRequest,
 ) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        fcg::validate_text(&query, "query", 512)?;
-        fcg::validate_optional_flag(kind.as_deref(), "kind", 64)?;
-        if let Some(p) = path_prefix.as_deref() {
-            let canonical = fcg::FcgPool::canonical_root(&root)?;
+        fcg::validate_text(&req.query, "query", 512)?;
+        fcg::validate_optional_flag(req.kind.as_deref(), "kind", 64)?;
+        if let Some(p) = req.path_prefix.as_deref() {
+            let canonical = fcg::FcgPool::canonical_root(&req.root)?;
             fcg::validate_relative_path(&canonical, p)?;
         }
-        let mut args = serde_json::json!({ "query": query, "json": true });
-        if let Some(k) = kind {
+        let mut args = serde_json::json!({ "query": req.query, "json": true });
+        if let Some(k) = req.kind {
             args["kind"] = Value::String(k);
         }
-        if let Some(p) = path_prefix {
+        if let Some(p) = req.path_prefix {
             args["pathPrefix"] = Value::String(p);
         }
-        if compact == Some(true) {
+        if req.compact == Some(true) {
             args["compact"] = Value::Bool(true);
         }
-        if exact == Some(true) {
+        if req.exact == Some(true) {
             args["exact"] = Value::Bool(true);
         }
-        if let Some(m) = max_tokens {
+        if let Some(m) = req.max_tokens {
             args["maxTokens"] = Value::from(m.min(4000));
         }
-        pool.call_tool(&root, "fcg_find", args)
+        pool.call_tool(&req.root, "fcg_find", args)
     })
     .await
     .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg find task failed"))?
@@ -1642,10 +1656,9 @@ async fn fcg_outline(
     .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg outline task failed"))?
 }
 
-#[allow(clippy::too_many_arguments)]
-#[tauri::command]
-async fn fcg_explore(
-    state: State<'_, Arc<fcg::FcgPool>>,
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FcgExploreRequest {
     root: String,
     query: String,
     path_prefix: Option<String>,
@@ -1653,40 +1666,45 @@ async fn fcg_explore(
     hops: Option<u8>,
     include_tests: Option<bool>,
     max_tokens: Option<u32>,
+}
+
+#[tauri::command]
+async fn fcg_explore(
+    state: State<'_, Arc<fcg::FcgPool>>,
+    req: FcgExploreRequest,
 ) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        fcg::validate_text(&query, "query", 512)?;
-        if let Some(p) = path_prefix.as_deref() {
-            let canonical = fcg::FcgPool::canonical_root(&root)?;
+        fcg::validate_text(&req.query, "query", 512)?;
+        if let Some(p) = req.path_prefix.as_deref() {
+            let canonical = fcg::FcgPool::canonical_root(&req.root)?;
             fcg::validate_relative_path(&canonical, p)?;
         }
-        let mut args = serde_json::json!({ "query": query, "json": true });
-        if let Some(p) = path_prefix {
+        let mut args = serde_json::json!({ "query": req.query, "json": true });
+        if let Some(p) = req.path_prefix {
             args["pathPrefix"] = Value::String(p);
         }
-        if let Some(e) = max_entries {
+        if let Some(e) = req.max_entries {
             args["maxEntries"] = Value::from(e.clamp(1, 8));
         }
-        if let Some(h) = hops {
+        if let Some(h) = req.hops {
             args["hops"] = Value::from(h.clamp(1, 3));
         }
-        if let Some(t) = include_tests {
+        if let Some(t) = req.include_tests {
             args["includeTests"] = Value::Bool(t);
         }
-        if let Some(m) = max_tokens {
+        if let Some(m) = req.max_tokens {
             args["maxTokens"] = Value::from(m.min(16000));
         }
-        pool.call_tool(&root, "fcg_explore", args)
+        pool.call_tool(&req.root, "fcg_explore", args)
     })
     .await
     .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg explore task failed"))?
 }
 
-#[allow(clippy::too_many_arguments)]
-#[tauri::command]
-async fn fcg_impact(
-    state: State<'_, Arc<fcg::FcgPool>>,
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FcgImpactRequest {
     root: String,
     target: String,
     direction: Option<String>,
@@ -1694,11 +1712,17 @@ async fn fcg_impact(
     include_tests: Option<bool>,
     bundle: Option<bool>,
     max_tokens: Option<u32>,
+}
+
+#[tauri::command]
+async fn fcg_impact(
+    state: State<'_, Arc<fcg::FcgPool>>,
+    req: FcgImpactRequest,
 ) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        fcg::validate_text(&target, "target", 512)?;
-        if let Some(d) = direction.as_deref() {
+        fcg::validate_text(&req.target, "target", 512)?;
+        if let Some(d) = req.direction.as_deref() {
             if !matches!(d, "callers" | "callees" | "both") {
                 return Err(BridgeError::new(
                     "FCG_INVALID_INPUT",
@@ -1706,23 +1730,23 @@ async fn fcg_impact(
                 ));
             }
         }
-        let mut args = serde_json::json!({ "target": target, "json": true });
-        if let Some(d) = direction {
+        let mut args = serde_json::json!({ "target": req.target, "json": true });
+        if let Some(d) = req.direction {
             args["direction"] = Value::String(d);
         }
-        if let Some(h) = hops {
+        if let Some(h) = req.hops {
             args["hops"] = Value::from(h.clamp(1, 4));
         }
-        if let Some(t) = include_tests {
+        if let Some(t) = req.include_tests {
             args["includeTests"] = Value::Bool(t);
         }
-        if bundle == Some(true) {
+        if req.bundle == Some(true) {
             args["bundle"] = Value::Bool(true);
         }
-        if let Some(m) = max_tokens {
+        if let Some(m) = req.max_tokens {
             args["maxTokens"] = Value::from(m.min(4000));
         }
-        pool.call_tool(&root, "fcg_impact", args)
+        pool.call_tool(&req.root, "fcg_impact", args)
     })
     .await
     .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg impact task failed"))?
@@ -2265,10 +2289,9 @@ async fn fcg_lsp_formatting(
     .map_err(|_| BridgeError::new("FCG_LSP_TASK_FAILED", "fcg lsp formatting task failed"))?
 }
 
-#[allow(clippy::too_many_arguments)]
-#[tauri::command]
-async fn fcg_lsp_code_actions(
-    state: State<'_, Arc<fcg::FcgLspPool>>,
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FcgLspCodeActionsRequest {
     root: String,
     path: String,
     line: u32,
@@ -2277,12 +2300,18 @@ async fn fcg_lsp_code_actions(
     end_col: Option<u32>,
     limit: Option<u32>,
     text: Option<String>,
+}
+
+#[tauri::command]
+async fn fcg_lsp_code_actions(
+    state: State<'_, Arc<fcg::FcgLspPool>>,
+    req: FcgLspCodeActionsRequest,
 ) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        let canonical = fcg::FcgLspPool::canonical_root(&root)?;
-        fcg::validate_relative_path(&canonical, &path)?;
-        if let Some(buf) = text.as_deref() {
+        let canonical = fcg::FcgLspPool::canonical_root(&req.root)?;
+        fcg::validate_relative_path(&canonical, &req.path)?;
+        if let Some(buf) = req.text.as_deref() {
             if buf.len() > fcg::MAX_FRAME_BYTES {
                 return Err(BridgeError::new(
                     "FCG_FRAME_TOO_LARGE",
@@ -2290,20 +2319,20 @@ async fn fcg_lsp_code_actions(
                 ));
             }
         }
-        let start_line = line.max(1);
-        let start_col = col.max(1);
+        let start_line = req.line.max(1);
+        let start_col = req.col.max(1);
         let mut args = serde_json::json!({
-            "path": path,
+            "path": req.path,
             "line": start_line,
             "col": start_col,
-            "endLine": end_line.unwrap_or(start_line).max(start_line),
-            "endCol": end_col.unwrap_or(start_col).max(1),
-            "limit": limit.unwrap_or(20).clamp(1, 100)
+            "endLine": req.end_line.unwrap_or(start_line).max(start_line),
+            "endCol": req.end_col.unwrap_or(start_col).max(1),
+            "limit": req.limit.unwrap_or(20).clamp(1, 100)
         });
-        if let Some(buf) = text {
+        if let Some(buf) = req.text {
             args["text"] = Value::String(buf);
         }
-        pool.call_method(&root, "lsp/code_actions", args)
+        pool.call_method(&req.root, "lsp/code_actions", args)
     })
     .await
     .map_err(|_| BridgeError::new("FCG_LSP_TASK_FAILED", "fcg lsp code actions task failed"))?
@@ -2429,7 +2458,7 @@ async fn testing_run(
 pub fn run() {
     #[cfg(all(target_os = "macos", debug_assertions))]
     responsibility::claim();
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     if wake::service_passthrough().is_some() {
         std::process::exit(1);
     }
@@ -2438,14 +2467,16 @@ pub fn run() {
     let builder = tauri::Builder::default().register_uri_scheme_protocol(custom_screen::SCHEME, |context, request| {
         custom_screen::respond(context.app_handle(), context.webview_label(), &request)
     });
-    // A second launch reopens the window over the session bus; first, so it exits
-    // before anything else starts. Without a session bus there is nothing to ask.
+    // A second launch reopens the window over the session bus on Linux, or via Tauri's named
+    // mutex on Windows; first, so it exits before anything else starts.
     #[cfg(target_os = "linux")]
     let builder = if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some() || std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|dir| Path::new(&dir).join("bus").exists()) {
         builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| background::launched_again(app, &args)))
     } else {
         builder
     };
+    #[cfg(target_os = "windows")]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| background::launched_again(app, &args)));
     let builder = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -2534,7 +2565,7 @@ pub fn run() {
                     if !woken {
                         wake::refresh(&identifier, &home);
                     }
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", target_os = "windows"))]
                     login::refresh(&identifier);
                 });
             }
@@ -2639,6 +2670,7 @@ pub fn run() {
             archive_pick,
             workspace_reveal,
             workspace_open_in,
+            workspace_read_image,
             open_in_apps,
             attachment_save,
             instructions_read,
@@ -2801,7 +2833,7 @@ pub fn run() {
             if let Ok(home) = home_dir() {
                 wake::note_quit(&home);
             }
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
             voice::shutdown();
             if let Some(state) = handle.try_state::<HostState>() {
                 state.supervisor.stop_all();

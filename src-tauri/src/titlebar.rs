@@ -21,6 +21,8 @@ pub fn position_traffic_lights(window: &tauri::WebviewWindow) {
     let Ok(ns_window_ptr) = window.ns_window() else {
         return;
     };
+    // SAFETY: Tauri's `WebviewWindow::ns_window()` returns a valid `NSWindow*` (or null), and
+    // `position_traffic_lights` is invoked on the main thread from Tauri's window lifecycle hooks.
     #[allow(unsafe_code)]
     unsafe {
         let Some(ns_window) = (ns_window_ptr as *mut NSWindow).as_ref() else {

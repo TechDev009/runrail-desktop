@@ -1,8 +1,9 @@
 //! System notifications: Apple's UserNotifications on macOS, the freedesktop notification server
-//! on Linux. macOS lets only an app bundle use them: a development build run from `target/` has no
-//! bundle, so it reports them unavailable and the window keeps showing its own notes. Linux needs
-//! a notification server on the session bus. A click on a notification opens its thread.
-#![cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
+//! on Linux, and WinRT toast notifications on Windows. macOS lets only an app bundle use them: a
+//! development build run from `target/` has no bundle, so it reports them unavailable and the
+//! window keeps showing its own notes. Linux needs a notification server on the session bus.
+//! A click on a notification opens its thread on macOS and Linux.
+#![cfg_attr(not(any(target_os = "macos", target_os = "linux", target_os = "windows")), allow(dead_code))]
 
 use std::sync::{Mutex, OnceLock};
 
@@ -75,7 +76,7 @@ pub fn check(note: &Note) -> BridgeResult<(String, String)> {
 
 /// The thread a click opened, once.
 pub fn take_opened() -> Option<String> {
-    OPENED.lock().ok().and_then(|mut opened| opened.take())
+    OPENED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()
 }
 
 fn opened(thread: String) {
@@ -266,10 +267,11 @@ mod freedesktop {
             let Ok(handle) = note.show() else { return };
             let id = handle.id();
             posted(id);
-            let oldest = LIVE.lock().ok().and_then(|mut live| {
+            let oldest = {
+                let mut live = LIVE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 live.push(id);
                 (live.len() > MAX_LIVE).then(|| live.remove(0))
-            });
+            };
             if let Some(oldest) = oldest {
                 close(&[oldest.to_string()]);
             }
@@ -300,6 +302,96 @@ mod freedesktop {
     }
 }
 
+#[cfg(target_os = "windows")]
+mod toast {
+    use std::process::{Command, Stdio};
+
+    const APP_ID: &str = "com.runrail.desktop";
+    const SHOW_SCRIPT: &str = r#"
+$ErrorActionPreference = 'Stop'
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+$xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+$xml.LoadXml($env:RUNRAIL_TOAST_XML)
+$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
+if ($env:RUNRAIL_TOAST_GROUP) { $toast.Group = $env:RUNRAIL_TOAST_GROUP }
+if ($env:RUNRAIL_TOAST_TAG) { $toast.Tag = $env:RUNRAIL_TOAST_TAG }
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($env:RUNRAIL_TOAST_APP_ID).Show($toast)
+"#;
+    const CLEAR_SCRIPT: &str = r#"
+$ErrorActionPreference = 'Stop'
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+[Windows.UI.Notifications.ToastNotificationManager]::History.RemoveGroup($env:RUNRAIL_TOAST_GROUP, $env:RUNRAIL_TOAST_APP_ID)
+"#;
+
+    pub fn escape_xml(text: &str) -> String {
+        text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
+    }
+
+    pub fn toast_xml(title: &str, body: &str, sound: bool) -> String {
+        let title = escape_xml(title);
+        let body = escape_xml(body);
+        let audio = if sound { "" } else { r#"<audio silent="true"/>"# };
+        format!(
+            r#"<toast><visual><binding template="ToastGeneric"><text>{title}</text><text>{body}</text></binding></visual>{audio}</toast>"#
+        )
+    }
+
+    /// WinRT `Group` and `Tag` are limited to 16 characters; hash the thread id deterministically.
+    pub fn thread_group(thread: &str) -> String {
+        use sha2::{Digest, Sha256};
+        let digest = Sha256::digest(thread.as_bytes());
+        let mut out = String::with_capacity(16);
+        for byte in &digest[..8] {
+            use std::fmt::Write as _;
+            let _ = write!(&mut out, "{byte:02x}");
+        }
+        out
+    }
+
+    /// Shows a Windows toast notification off the calling thread, grouped by thread so `clear`
+    /// can dismiss it from Action Center. PowerShell WinRT toasts do not deliver COM
+    /// click-to-open-thread callbacks for unpackaged apps.
+    pub fn post(thread: &str, title: String, body: String, sound: bool) {
+        let xml = toast_xml(&title, &body, sound);
+        let group = thread_group(thread);
+        let tag = format!(
+            "{:016x}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos() as u64)
+                .unwrap_or(0)
+        );
+        let _ = std::thread::Builder::new().name("runrail-notification".into()).spawn(move || {
+            let mut cmd = Command::new("powershell.exe");
+            cmd.args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", SHOW_SCRIPT])
+                .env("RUNRAIL_TOAST_XML", xml)
+                .env("RUNRAIL_TOAST_APP_ID", APP_ID)
+                .env("RUNRAIL_TOAST_GROUP", group)
+                .env("RUNRAIL_TOAST_TAG", tag)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            let _ = crate::platform::no_window(&mut cmd).status();
+        });
+    }
+
+    /// Removes delivered toasts for `thread` from Windows Action Center.
+    pub fn clear(thread: &str) {
+        let group = thread_group(thread);
+        let _ = std::thread::Builder::new().name("runrail-notification-close".into()).spawn(move || {
+            let mut cmd = Command::new("powershell.exe");
+            cmd.args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", CLEAR_SCRIPT])
+                .env("RUNRAIL_TOAST_APP_ID", APP_ID)
+                .env("RUNRAIL_TOAST_GROUP", group)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            let _ = crate::platform::no_window(&mut cmd).status();
+        });
+    }
+}
+
 /// Sets the click handler; called once at startup so a click that launches the app is heard.
 pub fn install(app: &AppHandle) {
     let _ = APP.set(app.clone());
@@ -317,6 +409,9 @@ pub fn status() -> Status {
     if freedesktop::available() {
         return Status { available: true, permission: Permission::Granted };
     }
+    #[cfg(target_os = "windows")]
+    return Status { available: true, permission: Permission::Granted };
+    #[cfg(not(target_os = "windows"))]
     Status { available: false, permission: Permission::Unknown }
 }
 
@@ -346,7 +441,13 @@ pub fn send(note: &Note) -> BridgeResult<()> {
         freedesktop::post(note.thread_id.clone(), &title, &body, note.sound, move |id| remember(&thread, &id.to_string()));
         Ok(())
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        toast::post(&note.thread_id, title, body, note.sound);
+        remember(&note.thread_id, "win");
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         let _ = (title, body);
         Err(BridgeError::new("NOTIFY_UNAVAILABLE", "system notifications need the installed app"))
@@ -365,6 +466,10 @@ pub fn clear(thread: &str) -> BridgeResult<()> {
     }
     #[cfg(target_os = "linux")]
     freedesktop::close(&ids);
+    #[cfg(target_os = "windows")]
+    if !ids.is_empty() {
+        toast::clear(thread);
+    }
     let _ = ids;
     Ok(())
 }

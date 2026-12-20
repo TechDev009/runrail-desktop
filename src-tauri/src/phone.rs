@@ -220,13 +220,13 @@ struct Answer {
 pub type Assets = Arc<dyn Fn(&str) -> Option<(Vec<u8>, String)> + Send + Sync>;
 
 /// What the phone page and its answers call the computer Runrail runs on.
-const COMPUTER: &str = if cfg!(target_os = "linux") { "computer" } else { "Mac" };
+const COMPUTER: &str = if cfg!(any(target_os = "linux", target_os = "windows")) { "computer" } else { "Mac" };
 
-/// Marks the page's root as served by Linux, so it names "your computer", not "your Mac".
-fn linux_page(page: Vec<u8>) -> Vec<u8> {
+/// Marks the page's root with the serving OS on non-macOS hosts so it uses neutral wording.
+fn platform_page(page: Vec<u8>, host: &str) -> Vec<u8> {
     const ROOT: &[u8] = b"<html";
     let Some(at) = page.windows(ROOT.len()).position(|window| window == ROOT).map(|at| at + ROOT.len()) else { return page };
-    [&page[..at], b" data-host=\"linux\"", &page[at..]].concat()
+    [&page[..at], b" data-host=\"", host.as_bytes(), b"\"", &page[at..]].concat()
 }
 
 const SHARE_SEAL_PREFIX: &str = "enc:v1:";
@@ -285,7 +285,7 @@ fn load_or_create_keychain_key(service: &str) -> BridgeResult<Zeroizing<[u8; 32]
     }
 }
 
-#[cfg(all(not(test), target_os = "linux"))]
+#[cfg(all(not(test), any(target_os = "linux", target_os = "windows")))]
 fn load_or_create_keychain_key(service: &str) -> BridgeResult<Zeroizing<[u8; 32]>> {
     let unreadable = || BridgeError::new("PHONE_KEYCHAIN_FAILED", "the key for shared links could not be read from the keyring");
     let entry = keyring::Entry::new(service, "key").map_err(|_| unreadable())?;
@@ -300,7 +300,7 @@ fn load_or_create_keychain_key(service: &str) -> BridgeResult<Zeroizing<[u8; 32]
     }
 }
 
-#[cfg(all(not(test), not(any(target_os = "macos", target_os = "linux"))))]
+#[cfg(all(not(test), not(any(target_os = "macos", target_os = "linux", target_os = "windows"))))]
 fn load_or_create_keychain_key(_service: &str) -> BridgeResult<Zeroizing<[u8; 32]>> {
     Err(BridgeError::new("PHONE_KEYCHAIN_FAILED", "Shared links require a supported OS keychain."))
 }
@@ -1060,7 +1060,17 @@ impl Phone {
         let headers = if name == "phone.html" { vec![("Content-Security-Policy", PAGE_CSP.to_string())] } else { Vec::new() };
         // Built bundles carry a hash in their names; the page and its worker must always be fresh.
         let cache = if name.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
-        let body = if cfg!(target_os = "linux") && name == "phone.html" { linux_page(bytes) } else { bytes };
+        let body = if name == "phone.html" {
+            if cfg!(target_os = "linux") {
+                platform_page(bytes, "linux")
+            } else if cfg!(target_os = "windows") {
+                platform_page(bytes, "windows")
+            } else {
+                bytes
+            }
+        } else {
+            bytes
+        };
         Response { status: 200, kind, body, cache, headers }
     }
 
@@ -1303,8 +1313,9 @@ mod tests {
 
     #[test]
     fn a_linux_served_page_says_so_on_its_root() {
-        assert_eq!(linux_page(b"<!doctype html>\n<html lang=\"en\"><body>".to_vec()), b"<!doctype html>\n<html data-host=\"linux\" lang=\"en\"><body>");
-        assert_eq!(linux_page(b"no root".to_vec()), b"no root");
+        assert_eq!(platform_page(b"<!doctype html>\n<html lang=\"en\"><body>".to_vec(), "linux"), b"<!doctype html>\n<html data-host=\"linux\" lang=\"en\"><body>");
+        assert_eq!(platform_page(b"<!doctype html>\n<html lang=\"en\"><body>".to_vec(), "windows"), b"<!doctype html>\n<html data-host=\"windows\" lang=\"en\"><body>");
+        assert_eq!(platform_page(b"no root".to_vec(), "linux"), b"no root");
     }
 
     #[test]

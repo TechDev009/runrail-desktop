@@ -16,7 +16,7 @@ def findings(report):
 
 def main(scanner):
     scan = subprocess.run(
-        [scanner, "scan", "source", "--lockfile=./src-tauri/Cargo.lock", "--format=json"],
+        [scanner, "scan", "source", "--lockfile=./Cargo.lock", "--format=json"],
         stdout=subprocess.PIPE,
     )
     if scan.returncode not in (0, 1):
