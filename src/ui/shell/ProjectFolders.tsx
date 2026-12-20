@@ -40,21 +40,36 @@ export function ProjectFolders({ project }: { readonly project: Project }) {
     }
   }
   return (
-    <span className="project-folders">
-      {folders.map((path) => (
-        <span key={path} className="project-folder" title={path}>
-          <Folder size={12} aria-hidden="true" />
-          {basename(path)}
-          <button type="button" className="project-folder-remove" aria-label={`Remove ${basename(path)}`} onClick={() => change(folders.filter((item) => item !== path))}>
-            <X size={12} />
-          </button>
+    <div className="project-folders-section">
+      <div className="project-row">
+        <span className="project-row-text">
+          <span className="project-row-label">
+            <Folder size={12} aria-hidden="true" />
+            <span>Related folders</span>
+          </span>
+          {folders.length === 0 && <span className="setting-hint">None — add another folder the agent can also read and edit</span>}
         </span>
-      ))}
-      {folders.length < MAX_PROJECT_FOLDERS && (
-        <Button size="sm" className="project-folder-add" onClick={() => void add()} title="A folder the agent may also read and edit, such as another repository this project works with" icon={<Plus size={12} aria-hidden="true" />}>
-          Add folder
-        </Button>
+        {folders.length < MAX_PROJECT_FOLDERS && (
+          <span className="project-row-actions">
+            <Button size="sm" className="project-folder-add" onClick={() => void add()} title="A folder the agent may also read and edit, such as another repository this project works with" icon={<Plus size={12} aria-hidden="true" />}>
+              Add folder
+            </Button>
+          </span>
+        )}
+      </div>
+      {folders.length > 0 && (
+        <div className="project-folders">
+          {folders.map((path) => (
+            <span key={path} className="project-folder" title={path}>
+              <Folder size={12} aria-hidden="true" />
+              {basename(path)}
+              <button type="button" className="project-folder-remove" aria-label={`Remove ${basename(path)}`} onClick={() => change(folders.filter((item) => item !== path))}>
+                <X size={12} />
+              </button>
+            </span>
+          ))}
+        </div>
       )}
-    </span>
+    </div>
   )
 }

@@ -1,28 +1,41 @@
+import { Trash2 } from "lucide-react"
 import { useMemo, useState } from "react"
 import { confirmAction } from "../../app/actions"
-import { clearUsageHistory, setUsageEnabled, usageDayKey, usageSummary, type UsageRange } from "../../app/usageHistory"
+import { setPlanLimits } from "../../app/planUsage"
 import { useApp } from "../../app/store"
-import { Button, Select, Toggle } from "../common"
+import { clearUsageHistory, setUsageEnabled, usageDayKey, usageSummary, type UsageRange } from "../../app/usageHistory"
+import { plural } from "../../lib/format"
+import { Button, cx, Segmented, Toggle } from "../common"
+import { PlanLimitsDashboard } from "../thread/PlanUsage"
 
-type Range = 7 | 30 | 90 | 365 | "all"
+type Range = "7" | "30" | "90" | "365" | "all"
+
+const RANGE_OPTIONS: readonly { readonly value: Range; readonly label: string }[] = [
+  { value: "7", label: "7d" },
+  { value: "30", label: "30d" },
+  { value: "90", label: "90d" },
+  { value: "365", label: "1y" },
+  { value: "all", label: "All" },
+]
 
 function rangeBounds(range: Range): UsageRange {
   if (range === "all") return {}
+  const days = Number(range)
   const now = new Date()
   now.setHours(0, 0, 0, 0)
   const from = new Date(now)
-  from.setDate(from.getDate() - (range - 1))
+  from.setDate(from.getDate() - (days - 1))
   return { from: usageDayKey(from.getTime()), to: usageDayKey(now.getTime()) }
 }
 
 function hourLabel(hour: number): string {
   const suffix = hour < 12 ? "AM" : "PM"
   const value = hour % 12 === 0 ? 12 : hour % 12
-  return String(value) + " " + suffix
+  return `${String(value)} ${suffix}`
 }
 
 function dayLabel(day: string): string {
-  const date = new Date(day + "T12:00:00")
+  const date = new Date(`${day}T12:00:00`)
   return Number.isNaN(date.getTime()) ? day : date.toLocaleDateString(undefined, { month: "short", day: "numeric" })
 }
 
@@ -38,101 +51,178 @@ function Card({ label, value, hint }: { readonly label: string; readonly value: 
 
 export function UsageView() {
   const history = useApp((state) => state.usageHistory)
-  const [range, setRange] = useState<Range>(30)
-  const summary = useMemo(() => usageSummary(history, rangeBounds(range)), [history, range])
+  const [range, setRange] = useState<Range>("30")
+  const bounds = useMemo(() => rangeBounds(range), [range])
+  const summary = useMemo(() => usageSummary(history, bounds), [history, bounds])
   const days = useMemo(() => {
-    const filtered = history.days.filter((day) => {
-      const bounds = rangeBounds(range)
-      return (bounds.from === undefined || day.day >= bounds.from) && (bounds.to === undefined || day.day <= bounds.to)
-    })
+    const filtered = history.days.filter((day) => (bounds.from === undefined || day.day >= bounds.from) && (bounds.to === undefined || day.day <= bounds.to))
     return filtered.slice(-14)
-  }, [history.days, range])
+  }, [history.days, bounds])
+  const maxTurns = useMemo(() => Math.max(1, ...days.map((day) => day.turns)), [days])
+  const totalModelTurns = useMemo(() => summary.models.reduce((sum, item) => sum + item.turns, 0), [summary.models])
+
   const enable = (on: boolean): void => {
     setUsageEnabled(on)
   }
+
   return (
-    <main className="usage-view">
-      <header className="usage-head">
-        <div>
-          <h1>Usage history</h1>
-          <p>Local activity summaries stay on this computer. Runrail never sends them anywhere.</p>
-        </div>
-        <Toggle label="Store local usage history" checked={history.enabled} onChange={enable} />
+    <main className="view usage" aria-label="Usage">
+      <header className="view-header" data-tauri-drag-region>
+        <div className="pane-toolbar-spacer" data-tauri-drag-region />
       </header>
-      {!history.enabled ? (
-        <section className="usage-empty">
-          <h2>Usage history is off</h2>
-          <p>Turn it on to count future messages, turns, active days, and model selections. Existing sessions are not backfilled.</p>
-          <Button variant="primary" onClick={() => enable(true)}>Turn on local history</Button>
-        </section>
-      ) : (
-        <>
-          <div className="usage-toolbar">
-            <label>
-              <span className="sr-only">Date range</span>
-              <Select value={range} onChange={(value) => setRange(value === "all" ? "all" : Number(value) as Range)} label="Date range">
-                <option value={7}>Last 7 days</option>
-                <option value={30}>Last 30 days</option>
-                <option value={90}>Last 90 days</option>
-                <option value={365}>Last year</option>
-                <option value="all">All retained history</option>
-              </Select>
-            </label>
-            <Button size="sm" onClick={() => confirmAction({
-                title: "Clear usage history?",
-                body: "This removes the local activity summaries saved on this computer.",
-                confirm: "Clear history",
-                danger: true,
-                onConfirm: clearUsageHistory,
-              })}>Clear history</Button>
-          </div>
-          <section className="usage-cards" aria-label="Usage summary">
-            <Card label="Messages" value={String(summary.messages)} />
-            <Card label="Agent turns" value={String(summary.turns)} />
-            <Card label="Active days" value={String(summary.activeDays)} />
-            <Card label="Current streak" value={String(summary.currentStreak)} hint="days" />
-            <Card label="Longest streak" value={String(summary.longestStreak)} hint="days" />
-            <Card label="Peak hour" value={summary.peakHours.length === 0 ? "No data" : summary.peakHours.map(hourLabel).join(", ")} hint="local time" />
-          </section>
-          <section className="usage-panel">
-            <div className="usage-panel-head">
-              <div>
-                <h2>Token reporting</h2>
-                <p>Token totals remain unavailable until the connected engine reports durable per-turn usage.</p>
+      <div className="usage-scroll">
+        <div className="usage-page">
+          <header className="usage-head">
+            <div className="usage-head-top">
+              <div className="settings-title-wrap">
+                <h1>Usage</h1>
+                <span className={cx("settings-pill", history.enabled ? "is-ok" : "is-off")}>{history.enabled ? "Recording" : "Paused"}</span>
               </div>
-              <span className="usage-status">Unavailable</span>
+              <div className="usage-head-actions">
+                {history.enabled && history.days.length > 0 && (
+                  <Button
+                    size="sm"
+                    icon={<Trash2 size={13} />}
+                    onClick={() =>
+                      confirmAction({
+                        title: "Clear usage history?",
+                        body: "This removes the local activity summaries saved on this computer.",
+                        confirm: "Clear history",
+                        danger: true,
+                        onConfirm: clearUsageHistory,
+                      })
+                    }
+                  >
+                    Clear
+                  </Button>
+                )}
+                <Toggle label="Store local usage history" checked={history.enabled} onChange={enable} />
+              </div>
             </div>
+            <p className="usage-lead">Live plan limits and local activity summaries. Everything stays on this computer and is never sent anywhere.</p>
+          </header>
+
+          <section className="usage-section" aria-label="Plan limits">
+            <div className="usage-section-head">
+              <h2>Plan limits</h2>
+            </div>
+            <PlanLimitsDashboard onEnable={() => setPlanLimits(true)} />
           </section>
-          <section className="usage-panel">
-            <h2>By model</h2>
-            {summary.models.length === 0 ? <p className="usage-muted">No model selections recorded in this range.</p> : (
-              <div className="usage-models" role="list">
-                {summary.models.map((model) => (
-                  <div key={model.key} className="usage-model-row" role="listitem">
-                    <span>{model.key}</span>
-                    <strong>{String(model.turns)} turns</strong>
+
+          <section className="usage-section" aria-label="Local activity">
+            <div className="usage-section-head">
+              <h2>Local activity</h2>
+              {history.enabled && <Segmented label="Date range" value={range} onChange={setRange} options={RANGE_OPTIONS} />}
+            </div>
+
+            {!history.enabled ? (
+              <div className="usage-empty">
+                <h3>Local usage history is off</h3>
+                <p>Turn it on to count future messages, turns, active days, and model selections. Existing sessions are not backfilled.</p>
+                <Button size="sm" variant="primary" onClick={() => enable(true)}>
+                  Turn on local history
+                </Button>
+              </div>
+            ) : (
+              <>
+                <div className="usage-cards" aria-label="Usage summary">
+                  <Card label="Messages" value={summary.messages.toLocaleString("en-US")} />
+                  <Card label="Agent turns" value={summary.turns.toLocaleString("en-US")} />
+                  <Card label="Active days" value={String(summary.activeDays)} />
+                  <Card label="Streak" value={`${String(summary.currentStreak)}d`} hint={`Best ${String(summary.longestStreak)}d`} />
+                  <Card label="Peak hour" value={summary.peakHours.length === 0 ? "—" : hourLabel(summary.peakHours[0]!)} hint={summary.peakHours.length > 1 ? `+${String(summary.peakHours.length - 1)} tied` : "local time"} />
+                </div>
+
+                <div className="usage-split">
+                  <div className="usage-panel">
+                    <div className="usage-panel-head">
+                      <h3>By model</h3>
+                      {summary.models.length > 0 && <span className="settings-pill is-count">{summary.models.length}</span>}
+                    </div>
+                    {summary.models.length === 0 ? (
+                      <p className="usage-muted">No model selections recorded in this range.</p>
+                    ) : (
+                      <div className="usage-models" role="list">
+                        {summary.models.map((model) => {
+                          const share = totalModelTurns === 0 ? 0 : Math.round((model.turns / totalModelTurns) * 100)
+                          return (
+                            <div key={model.key} className="usage-model-item" role="listitem">
+                              <div className="usage-model-row">
+                                <span className="usage-model-name" title={model.key}>
+                                  {model.key}
+                                </span>
+                                <span className="usage-model-meta">
+                                  <strong>{plural(model.turns, "turn")}</strong>
+                                  <span className="settings-pill is-count">{share}%</span>
+                                </span>
+                              </div>
+                              <div className="usage-share-track" aria-hidden="true">
+                                <div className="usage-share-fill" style={{ width: `${String(Math.max(2, share))}%` }} />
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
                   </div>
-                ))}
-              </div>
+
+                  <div className="usage-panel">
+                    <div className="usage-panel-head">
+                      <h3>Recent activity</h3>
+                      {days.length > 0 && <span className="settings-pill">{plural(days.length, "day")}</span>}
+                    </div>
+                    {days.length === 0 ? (
+                      <p className="usage-muted">No activity in this range.</p>
+                    ) : (
+                      <>
+                        <div className="usage-bars" aria-label="Daily turns chart">
+                          {days.map((day) => {
+                            const height = Math.max(8, Math.round((day.turns / maxTurns) * 100))
+                            return (
+                              <div key={day.day} className="usage-bar-col" title={`${dayLabel(day.day)}: ${plural(day.turns, "turn")}, ${plural(day.messages, "message")}`}>
+                                <div className="usage-bar-fill" style={{ height: `${String(height)}%` }} />
+                              </div>
+                            )
+                          })}
+                        </div>
+                        <div className="usage-bars-axis" aria-hidden="true">
+                          <span>{dayLabel(days[0]!.day)}</span>
+                          <span>{dayLabel(days[days.length - 1]!.day)}</span>
+                        </div>
+                        <div className="usage-table-wrap">
+                          <table className="usage-table">
+                            <caption className="sr-only">Recent activity by local day</caption>
+                            <thead>
+                              <tr>
+                                <th scope="col">Day</th>
+                                <th scope="col">Messages</th>
+                                <th scope="col">Turns</th>
+                                <th scope="col">Active hours</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {[...days].reverse().map((day) => (
+                                <tr key={day.day}>
+                                  <th scope="row">{dayLabel(day.day)}</th>
+                                  <td>{day.messages}</td>
+                                  <td>{day.turns}</td>
+                                  <td>{day.activeHours.length === 0 ? "—" : day.activeHours.map(hourLabel).join(", ")}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <p className="usage-foot">Stored locally for up to 36 months. Prompts, transcripts, files, paths, credentials, and account details are never recorded. Token totals will appear once the engine reports durable per-turn usage.</p>
+              </>
             )}
           </section>
-          <section className="usage-panel">
-            <h2>Recent activity</h2>
-            {days.length === 0 ? <p className="usage-muted">No activity in this range.</p> : (
-              <div className="usage-table-wrap">
-                <table className="usage-table">
-                  <caption className="sr-only">Recent activity by local day</caption>
-                  <thead><tr><th scope="col">Day</th><th scope="col">Messages</th><th scope="col">Turns</th><th scope="col">Active hours</th></tr></thead>
-                  <tbody>
-                    {days.map((day) => <tr key={day.day}><th scope="row">{dayLabel(day.day)}</th><td>{day.messages}</td><td>{day.turns}</td><td>{day.activeHours.length === 0 ? "None" : day.activeHours.map(hourLabel).join(", ")}</td></tr>)}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-          <p className="usage-foot">Stored locally for up to 36 months. This history does not include prompts, transcripts, files, paths, credentials, or account details.</p>
-        </>
-      )}
+        </div>
+      </div>
     </main>
   )
 }

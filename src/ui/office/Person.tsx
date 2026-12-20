@@ -91,6 +91,7 @@ export interface PersonTag {
   readonly model: string
   readonly worktree: boolean
   readonly pinned: boolean
+  readonly updatedAt?: number
   /** Share of the context window used, 0 to 100, when the engine reported one. */
   readonly context?: number
   readonly background: number
@@ -117,6 +118,7 @@ export const Person = memo(function Person(props: PersonProps) {
         model: thread === undefined ? "" : thread.model !== undefined ? modelLabel(thread.model) : BACKEND_LABELS[thread.backend],
         worktree: thread?.worktree !== undefined,
         pinned: thread?.pinned === true,
+        updatedAt: thread?.updatedAt ?? 0,
         ...(share === undefined ? {} : { context: share }),
       }
     }),
@@ -163,6 +165,7 @@ export function PersonCard({ threadId, project, quietSince, now, selected, filte
         </span>
         <span className="person-meta">
           <span className="person-model">{tag.model}</span>
+          {tag.updatedAt !== undefined && tag.updatedAt > 0 && <span className="person-age" title={new Date(tag.updatedAt).toLocaleString()}>{relativeTime(tag.updatedAt, now)}</span>}
           {tag.context !== undefined && (
             <span className={cx("person-context", tag.context >= 80 ? "is-full" : tag.context >= 60 && "is-filling")} title={`Context ${String(tag.context)}% used`}>
               <span style={{ width: `${String(tag.context)}%` }} />

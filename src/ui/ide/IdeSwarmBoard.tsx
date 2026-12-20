@@ -24,14 +24,37 @@ import {
 import { get, openThread, toast, useApp } from "../../app/store"
 import { setVerifyBeforeDone, useTestingMode } from "../../app/testingMode"
 import { pendingApprovals } from "../../thread/reducer"
-import { Button, cx, IconButton, StatusIcon, statusLabel } from "../common"
+import type { GitEntry } from "../../protocol/schemas"
+import { cx, IconButton, StatusIcon, statusLabel } from "../common"
 import { useProject } from "../hooks"
+
+function summarizeGitChanges(entries: readonly GitEntry[]): {
+  readonly added: number
+  readonly modified: number
+  readonly deleted: number
+  readonly total: number
+} {
+  let added = 0
+  let modified = 0
+  let deleted = 0
+  for (const entry of entries) {
+    if (entry.untracked) {
+      added += 1
+      continue
+    }
+    const code = entry.index !== "." && entry.index !== " " ? entry.index : entry.worktree
+    if (code === "A") added += 1
+    else if (code === "D") deleted += 1
+    else modified += 1
+  }
+  return { added, modified, deleted, total: entries.length }
+}
 
 /**
  * Phase 1: Swarm Mission Control Board.
  *
  * Shows all active (non-archived) agent threads for the current project in a single dense
- * control table with live status, active tool phase, modified file count, pending approval count,
+ * control table with live status, active tool phase, color-coded file changes, pending approval count,
  * and explicit-selection broadcast controls.
  */
 export function IdeSwarmBoard({
@@ -43,7 +66,7 @@ export function IdeSwarmBoard({
 }) {
   const project = useProject(projectId)
   const threads = useApp((state) => state.threads)
-  // Narrow primitive signature: only re-renders when a thread's status, active tool, approval count, or dirty file count changes.
+  // Narrow primitive signature: only re-renders when a thread's status, active tool, approval count, or git change breakdown changes.
   const fleetSig = useApp((state) => {
     if (projectId === undefined) return ""
     return state.threads
@@ -54,8 +77,8 @@ export function IdeSwarmBoard({
         const tl = rt?.timeline
         const toolKey = tl !== undefined ? runningTool(tl)?.key ?? "" : ""
         const approvals = tl !== undefined ? pendingApprovals(tl).length : 0
-        const dirty = state.git[t.id]?.status?.entries.length ?? 0
-        return `${t.id}:${tl?.status ?? "idle"}:${toolKey}:${String(approvals)}:${String(dirty)}:${String(t.updatedAt)}`
+        const changes = summarizeGitChanges(state.git[t.id]?.status?.entries ?? [])
+        return `${t.id}:${tl?.status ?? "idle"}:${toolKey}:${String(approvals)}:${String(changes.added)}/${String(changes.modified)}/${String(changes.deleted)}:${String(t.updatedAt)}`
       })
       .join("|")
   })
@@ -160,7 +183,7 @@ export function IdeSwarmBoard({
         const activeTool = tl !== undefined ? runningTool(tl) : undefined
         const approvals = tl !== undefined ? pendingApprovals(tl).length : 0
         const gitEntries = state.git[thread.id]?.status?.entries ?? []
-        const dirtyCount = gitEntries.length
+        const changes = summarizeGitChanges(gitEntries)
         const protectedHits = protectedPathHits(gitEntries.map((e) => e.path), guardrails.protectedPaths)
         const branch = thread.worktree?.branch ?? state.git[thread.id]?.status?.branch ?? "HEAD"
         return {
@@ -168,7 +191,7 @@ export function IdeSwarmBoard({
           status,
           activeToolName: activeTool?.presentation.title || activeTool?.name,
           approvals,
-          dirtyCount,
+          changes,
           protectedHits,
           branch,
           colorIndex: agentColorIndex(thread.id),
@@ -217,36 +240,48 @@ export function IdeSwarmBoard({
     <div className="ide-swarm-board" role="region" aria-label="Swarm Mission Control">
       <div className="ide-swarm-head">
         <div className="ide-swarm-title">
-          <Layers size={15} />
-          <span>Swarm Mission Control</span>
-          {project !== undefined && <span className="muted">· {project.name}</span>}
-          <span className="ide-bottom-count">{rows.length} threads</span>
-          {runningCount > 0 && <span className="ide-blast-pill">{runningCount} active</span>}
-          {waitingApprovals > 0 && <span className="ide-bottom-count is-error">{waitingApprovals} waiting</span>}
+          <Layers size={14} className="ide-swarm-title-icon" />
+          <span className="ide-swarm-title-text">Swarm Control</span>
+          {project !== undefined && (
+            <span className="ide-swarm-project" title={project.name}>
+              {project.name}
+            </span>
+          )}
+          <span className="ide-swarm-pill">{rows.length} threads</span>
+          {runningCount > 0 && <span className="ide-swarm-pill is-active">{runningCount} active</span>}
+          {waitingApprovals > 0 && <span className="ide-swarm-pill is-error">{waitingApprovals} waiting</span>}
         </div>
         <div className="ide-swarm-head-actions">
           {project !== undefined && project.remote === undefined && (
-            <Button
-              size="sm"
-              variant={plannerOpen ? "primary" : "secondary"}
-              icon={<Sparkles size={12} />}
+            <button
+              type="button"
+              className={cx("ide-swarm-head-btn", plannerOpen && "is-active")}
+              title="Split a multi-part goal into disjoint module workstreams via FCG"
               onClick={() => setPlannerOpen((v) => !v)}
             >
-              Split into Swarm
-            </Button>
+              <Sparkles size={12} />
+              <span className="ide-swarm-btn-label">Split into Swarm</span>
+            </button>
           )}
-          <Button
-            size="sm"
-            variant={guardrailsOpen ? "primary" : "secondary"}
-            icon={<SlidersHorizontal size={12} />}
+          <button
+            type="button"
+            className={cx("ide-swarm-head-btn", guardrailsOpen && "is-active")}
+            title="Configure concurrent agent limits, file warnings, and protected paths"
             onClick={() => setGuardrailsOpen((v) => !v)}
           >
-            Guardrails
-          </Button>
+            <SlidersHorizontal size={12} />
+            <span className="ide-swarm-btn-label">Guardrails</span>
+          </button>
           {project !== undefined && (
-            <Button size="sm" variant="secondary" icon={<SquarePen size={12} />} onClick={() => startNewThread(project.id)}>
-              New agent
-            </Button>
+            <button
+              type="button"
+              className="ide-swarm-head-btn is-primary"
+              title="Start a new agent thread in this project"
+              onClick={() => startNewThread(project.id)}
+            >
+              <SquarePen size={12} />
+              <span className="ide-swarm-btn-label">New agent</span>
+            </button>
           )}
           <IconButton label="Close Swarm Board" size="sm" onClick={() => setIdeSwarmBoardOpen(false)}>
             <X size={14} />
@@ -428,37 +463,79 @@ export function IdeSwarmBoard({
             const checked = selectedIds.has(row.thread.id)
             const isCurrent = row.thread.id === activeThreadId
             const busy = row.status === "running" || row.status === "waiting"
+            const threadTitle = row.thread.titled ? row.thread.title : "New thread"
+            const scopes = scopesByThread[row.thread.id] ?? []
+            const editingScope = scopeEditId === row.thread.id
+            const showScopesRow = scopes.length > 0 || editingScope
+            const changeSummaryTitle =
+              row.changes.total === 0
+                ? "Working tree clean"
+                : [
+                    row.changes.added > 0 ? `${String(row.changes.added)} added` : "",
+                    row.changes.modified > 0 ? `${String(row.changes.modified)} edited` : "",
+                    row.changes.deleted > 0 ? `${String(row.changes.deleted)} deleted` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(", ")
             return (
               <div key={row.thread.id} className={cx("ide-swarm-row", isCurrent && "is-current")}>
                 <input
                   type="checkbox"
                   className="ide-swarm-check"
                   checked={checked}
-                  aria-label={`Select ${row.thread.titled ? row.thread.title : "New thread"} for broadcast`}
+                  aria-label={`Select ${threadTitle} for broadcast`}
                   onChange={() => toggleSelect(row.thread.id)}
                 />
                 <span className={cx("ide-presence-dot", `is-c${String(row.colorIndex)}`)} aria-hidden />
                 <div className="ide-swarm-main">
                   <div className="ide-swarm-row-top">
-                    <span className="ide-swarm-name">{row.thread.titled ? row.thread.title : "New thread"}</span>
-                    <span className="ide-swarm-branch">
-                      <GitBranch size={11} />
-                      <span>{row.branch}</span>
-                    </span>
+                    <span className="ide-swarm-name" title={threadTitle}>{threadTitle}</span>
                   </div>
                   <div className="ide-swarm-row-meta">
                     <span className="ide-swarm-status">
                       <StatusIcon status={row.status} size={11} />
                       <span>{statusLabel(row.status)}</span>
                     </span>
+                    <span className="ide-swarm-branch" title={`Branch: ${row.branch}`}>
+                      <GitBranch size={10} />
+                      <span>{row.branch}</span>
+                    </span>
                     {row.activeToolName !== undefined && <span className="ide-swarm-tool">tool: {row.activeToolName}</span>}
-                    <span className="muted">{row.dirtyCount} changed</span>
+                    {row.changes.total === 0 ? (
+                      <span className="ide-swarm-changes is-clean" title={changeSummaryTitle}>
+                        Clean
+                      </span>
+                    ) : (
+                      <span className="ide-swarm-changes" title={changeSummaryTitle}>
+                        {row.changes.added > 0 && (
+                          <span className="ide-swarm-change-stat is-added">
+                            <span className="ide-swarm-change-dot" aria-hidden />
+                            {row.changes.added}
+                          </span>
+                        )}
+                        {row.changes.modified > 0 && (
+                          <span className="ide-swarm-change-stat is-modified">
+                            <span className="ide-swarm-change-dot" aria-hidden />
+                            {row.changes.modified}
+                          </span>
+                        )}
+                        {row.changes.deleted > 0 && (
+                          <span className="ide-swarm-change-stat is-deleted">
+                            <span className="ide-swarm-change-dot" aria-hidden />
+                            {row.changes.deleted}
+                          </span>
+                        )}
+                        <span className="ide-swarm-changes-label">
+                          {row.changes.total === 1 ? "file" : "files"}
+                        </span>
+                      </span>
+                    )}
                     {row.approvals > 0 && (
                       <span className="ide-swarm-approval">
                         <ShieldAlert size={11} /> {row.approvals} approval{row.approvals === 1 ? "" : "s"}
                       </span>
                     )}
-                    {(row.protectedHits.length > 0 || row.dirtyCount > guardrails.maxFilesPerTurn) && (
+                    {(row.protectedHits.length > 0 || row.changes.total > guardrails.maxFilesPerTurn) && (
                       <span
                         className="ide-swarm-approval"
                         title={
@@ -473,46 +550,7 @@ export function IdeSwarmBoard({
                           : `>${String(guardrails.maxFilesPerTurn)} files`}
                       </span>
                     )}
-                  </div>
-                  <div className="ide-swarm-scopes">
-                    {(scopesByThread[row.thread.id] ?? []).map((pattern) => (
-                      <span key={pattern} className="ide-scope-chip" title={`Soft-lock scope: ${pattern}`}>
-                        <Lock size={9} />
-                        <span>{pattern}</span>
-                        <button
-                          type="button"
-                          className="ide-review-chip-rm"
-                          aria-label={`Remove scope ${pattern}`}
-                          onClick={() => removeThreadScope(row.thread.id, pattern)}
-                        >
-                          <X size={9} />
-                        </button>
-                      </span>
-                    ))}
-                    {scopeEditId === row.thread.id ? (
-                      <span className="ide-scope-editor">
-                        <input
-                          type="text"
-                          className="ide-scope-input"
-                          value={scopeDraft}
-                          placeholder="src/auth/**"
-                          autoFocus
-                          onChange={(e) => setScopeDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault()
-                              submitScope(row.thread.id)
-                            } else if (e.key === "Escape") {
-                              setScopeEditId(null)
-                              setScopeDraft("")
-                            }
-                          }}
-                        />
-                        <button type="button" className="ide-pin-btn" onClick={() => submitScope(row.thread.id)}>
-                          Add
-                        </button>
-                      </span>
-                    ) : (
+                    {!showScopesRow && (
                       <button
                         type="button"
                         className="ide-scope-add"
@@ -526,6 +564,60 @@ export function IdeSwarmBoard({
                       </button>
                     )}
                   </div>
+                  {showScopesRow && (
+                    <div className="ide-swarm-scopes">
+                      {scopes.map((pattern) => (
+                        <span key={pattern} className="ide-scope-chip" title={`Soft-lock scope: ${pattern}`}>
+                          <Lock size={9} />
+                          <span>{pattern}</span>
+                          <button
+                            type="button"
+                            className="ide-review-chip-rm"
+                            aria-label={`Remove scope ${pattern}`}
+                            onClick={() => removeThreadScope(row.thread.id, pattern)}
+                          >
+                            <X size={9} />
+                          </button>
+                        </span>
+                      ))}
+                      {editingScope ? (
+                        <span className="ide-scope-editor">
+                          <input
+                            type="text"
+                            className="ide-scope-input"
+                            value={scopeDraft}
+                            placeholder="src/auth/**"
+                            autoFocus
+                            onChange={(e) => setScopeDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault()
+                                submitScope(row.thread.id)
+                              } else if (e.key === "Escape") {
+                                setScopeEditId(null)
+                                setScopeDraft("")
+                              }
+                            }}
+                          />
+                          <button type="button" className="ide-pin-btn" onClick={() => submitScope(row.thread.id)}>
+                            Add
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="ide-scope-add"
+                          title="Add soft-lock scope glob for this worktree"
+                          onClick={() => {
+                            setScopeEditId(row.thread.id)
+                            setScopeDraft("")
+                          }}
+                        >
+                          <Plus size={10} /> scope
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div className="ide-swarm-row-actions">
                   {(() => {

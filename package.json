@@ -23,6 +23,7 @@
     "sidecar": "bun scripts/sidecar.ts",
     "runraild": "bun scripts/runraild.ts",
     "e2e:native": "bun scripts/e2e-native.ts",
+    "e2e:swarm": "node scripts/e2e-swarm-ui.mjs",
     "release:config": "bun scripts/release.ts config",
     "release:mac": "bun scripts/release.ts mac",
     "release:manifest": "bun scripts/release.ts manifest"

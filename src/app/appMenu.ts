@@ -63,6 +63,8 @@ const VIEW: readonly Entry[] = [
   { id: "terminal", text: "Terminal" },
   { id: "tasks", text: "Tasks" },
   { id: "browser", text: "Browser Preview" },
+  { id: "simulator", text: "iOS Simulator" },
+  { id: "android", text: "Android Emulator" },
   "separator",
   { id: "next-tab", text: "Next Panel Tab" },
   { id: "prev-tab", text: "Previous Panel Tab" },

@@ -1,6 +1,5 @@
-import { Building2, CalendarDays, Gauge, Puzzle, Search, Server, Settings, SquarePen, Workflow } from "lucide-react"
+import { Building2, CalendarDays, Gauge, Puzzle, Search, Server, Settings, Workflow } from "lucide-react"
 import type { ReactNode } from "react"
-import { startNewThread } from "../../app/actions"
 import { useEvals } from "../../app/evals"
 import { unreadCount, useInbox } from "../../app/inbox"
 import { ariaKeys, navItems, navSections, placeOf, type PinnedPlace } from "../../app/nav"
@@ -27,13 +26,11 @@ const ACCOUNT_ICONS: Readonly<Partial<Record<View["kind"], ReactNode>>> = {
 /** The rows pinned above the threads. */
 export function SidebarNav() {
   const view = useApp((state) => state.view)
-  const noProjects = useApp((state) => state.projects.length === 0)
   const reviewsWaiting = useReviews((state) => state.waiting)
   const agentsWaiting = useSetups((state) => Object.values(state.runs).filter((entry) => entry.run.waiting?.kind === "approve").length)
   const evalsRunning = useEvals((state) => Object.values(state.runs).filter((entry) => entry.run.state === "running").length)
   return (
     <nav className="sidebar-nav" aria-label="Primary">
-      <NavRow icon={<SquarePen size={16} />} label="New thread" keys="mod+n" {...(noProjects ? { note: "Open a project first" } : {})} onClick={() => startNewThread()} />
       {/* Always here: choosing it turns Office mode on if it was off. */}
       <NavRow icon={<Building2 size={16} />} label="Office" keys="mod+8" active={view.kind === "office"} onClick={showOffice} />
       <NavRow icon={<Search size={16} />} label="Search" keys="mod+k" onClick={() => set({ palette: true })} />

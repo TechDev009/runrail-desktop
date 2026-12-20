@@ -12,7 +12,7 @@ import { branchView, changesLabel, fetchedLabel, filesLabel, oneButton, startVie
 import { applyWinner } from "../../app/workflows"
 import type { GitPushPreview } from "../../protocol/schemas"
 import { toHostError } from "../../host"
-import { cx, Menu, Spinner, type MenuEntry } from "../common"
+import { cx, Popover, Spinner } from "../common"
 import { useGit, useProject, useThread } from "../hooks"
 import { PushDialog } from "../inspector/ReviewPane"
 import { openProjectSettings } from "../shell/revealSetting"
@@ -83,18 +83,18 @@ export function RepoMark({ project }: { readonly project: Project }) {
 
 function TheButton({ button, working, onPull, onPush }: { readonly button: OneButton; readonly working: "fetch" | "pull" | "push" | undefined; readonly onPull: () => void; readonly onPush: () => void }) {
   const running = (button.kind === "pull" && working === "pull") || ((button.kind === "push" || button.kind === "publish") && working === "push")
-  const icon = button.kind === "pull" ? <ArrowDownToLine size={12} /> : button.kind === "sync" ? <GitMerge size={12} /> : button.kind === "publish" ? <Upload size={12} /> : <ArrowUpFromLine size={12} />
+  const icon = button.kind === "pull" ? <ArrowDownToLine size={11} /> : button.kind === "sync" ? <GitMerge size={11} /> : button.kind === "publish" ? <Upload size={11} /> : <ArrowUpFromLine size={11} />
   return (
     <button
       type="button"
-      className={cx("bar-button", button.kind === "sync" && "is-diverged")}
+      className={cx("bar-button", button.kind === "sync" && "is-diverged", button.disabled === undefined && button.kind !== "sync" && "is-ready")}
       disabled={button.disabled !== undefined || working !== undefined}
       title={button.disabled}
       aria-label={button.disabled === undefined ? button.label : `${button.label}: ${button.disabled}`}
       onClick={() => (button.kind === "pull" ? onPull() : onPush())}
     >
-      {running ? <Spinner size={12} /> : icon}
-      {button.label}
+      {running ? <Spinner size={11} /> : icon}
+      <span>{button.label}</span>
     </button>
   )
 }
@@ -132,52 +132,18 @@ function BranchControl({
   const noRemote = git.remotes !== undefined && git.remotes.length === 0
   const workspace = workspaceOf(threadId)
 
-  const pullReason = upstream === undefined ? "Not published" : behind === 0 ? "Up to date" : ahead > 0 ? "Both changed: pull only fast-forwards" : busy ? "Wait for the agent to finish" : undefined
-  const pushReason = name === undefined ? "No branch is checked out" : noRemote ? "This repository has no remote" : upstream !== undefined && ahead === 0 ? "Nothing to push" : undefined
-  const items: MenuEntry[] = [
-    { id: "heading", heading: name === undefined ? "No branch" : upstream === undefined ? `${name} · Not published` : `${name} → ${upstream}` },
-    { id: "fetched", heading: git.busy === "fetch" ? "Fetching…" : fetchedLabel(fetchedAt(threadId), now) },
-    { id: "fetch", label: "Fetch", icon: <RefreshCw size={14} />, disabled: upstream === undefined || git.busy !== undefined, ...(upstream === undefined ? { description: "Not published" } : {}), onSelect: () => void fetchUpstream(threadId, "button") },
-    { id: "pull", label: behind > 0 ? `Pull ↓${String(behind)}` : "Pull", icon: <ArrowDownToLine size={14} />, disabled: pullReason !== undefined || git.busy !== undefined, ...(pullReason === undefined ? {} : { description: pullReason }), onSelect: () => void pullBranch(threadId) },
-    {
-      id: "push",
-      label: upstream === undefined ? "Publish branch" : ahead > 0 ? `Push ↑${String(ahead)}` : "Push",
-      icon: upstream === undefined ? <Upload size={14} /> : <ArrowUpFromLine size={14} />,
-      disabled: pushReason !== undefined || git.busy !== undefined,
-      ...(pushReason === undefined ? {} : { description: pushReason }),
-      onSelect: onPush,
-    },
-    ...(button?.kind === "sync" ? [{ id: "diverged", label: "Sync", icon: <GitMerge size={14} />, disabled: true, description: button.disabled, onSelect: () => undefined }] : []),
-    { id: "sep", separator: true },
-    ...(thread?.worktree !== undefined
-      ? [
-          { id: "editor", label: "Open in editor", icon: <SquareArrowOutUpRight size={14} />, onSelect: () => void openInEditor(workspace) },
-          { id: "reveal", label: words.reveal, icon: <FolderOpen size={14} />, onSelect: () => void reveal(workspace) },
-          {
-            id: "apply",
-            label: "Apply to project",
-            icon: <Check size={14} />,
-            description: "Copies this worktree's changes into the project checkout, staged",
-            onSelect: () =>
-              confirmAction({
-                title: "Apply to project?",
-                body: "This worktree's changes are applied to the project checkout and staged for review there. The worktree is kept.",
-                confirm: "Apply",
-                onConfirm: () => void applyWinner(threadId, false).catch((error: unknown) => toast("error", `Could not apply: ${toHostError(error).message}`)),
-              }),
-          },
-        ]
-      : []),
-    ...(name === undefined
-      ? []
-      : [{ id: "copy", label: "Copy branch name", icon: <Copy size={14} />, onSelect: () => void navigator.clipboard.writeText(name).then(() => toast("success", "Branch name copied")) }]),
-  ]
+  const pullReason = upstream === undefined ? "Not published" : behind === 0 ? "Up to date" : ahead > 0 ? "Diverged" : busy ? "Agent running" : undefined
+  const pushReason = name === undefined ? "No branch" : noRemote ? "No remote" : upstream !== undefined && ahead === 0 ? "Up to date" : undefined
+  const fetchDisabled = upstream === undefined || git.busy !== undefined
+  const pullDisabled = pullReason !== undefined || git.busy !== undefined
+  const pushDisabled = pushReason !== undefined || git.busy !== undefined
+  const fetchedText = git.busy === "fetch" ? "Fetching…" : fetchedLabel(fetchedAt(threadId), now)
 
   return (
-    <Menu
+    <Popover
       side="top"
-      width={280}
-      items={items}
+      width={300}
+      className="branch-popover"
       trigger={({ toggle, ref, open: shown }) => (
         <button
           ref={ref}
@@ -194,6 +160,155 @@ function BranchControl({
           {counts !== undefined && <span className="bar-branch-counts">{counts}</span>}
         </button>
       )}
-    />
+    >
+      {(close) => (
+        <div className="branch-pop" role="menu" aria-label="Branch actions">
+          <div className="branch-pop-head">
+            <div className="branch-pop-row">
+              <span className="branch-pop-name" title={name ?? "No branch"}>
+                <GitBranch size={12} />
+                <span>{name ?? "No branch"}</span>
+              </span>
+              <span className="branch-pop-time">{fetchedText}</span>
+            </div>
+            <div className="branch-pop-upstream" title={upstream ?? "Not published"}>
+              {upstream !== undefined ? `→ ${upstream}` : "Not published to remote"}
+            </div>
+          </div>
+
+          <div className="branch-pop-list">
+            <button
+              type="button"
+              role="menuitem"
+              className="branch-pop-item"
+              disabled={fetchDisabled}
+              onClick={() => {
+                close()
+                void fetchUpstream(threadId, "button")
+              }}
+            >
+              <RefreshCw size={13} className="branch-pop-icon" />
+              <span className="branch-pop-label">Fetch</span>
+              {upstream === undefined && <span className="branch-pop-meta">Not published</span>}
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              className={cx("branch-pop-item", !pullDisabled && behind > 0 && "is-actionable")}
+              disabled={pullDisabled}
+              title={pullReason === "Diverged" ? "Both changed: pull only fast-forwards" : pullReason}
+              onClick={() => {
+                close()
+                void pullBranch(threadId)
+              }}
+            >
+              <ArrowDownToLine size={13} className="branch-pop-icon" />
+              <span className="branch-pop-label">Pull</span>
+              {behind > 0 ? (
+                <span className="branch-pop-pill">↓{behind}</span>
+              ) : (
+                pullReason !== undefined && <span className="branch-pop-meta">{pullReason}</span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              className={cx("branch-pop-item", !pushDisabled && "is-actionable")}
+              disabled={pushDisabled}
+              title={pushReason}
+              onClick={() => {
+                close()
+                onPush()
+              }}
+            >
+              {upstream === undefined ? <Upload size={13} className="branch-pop-icon" /> : <ArrowUpFromLine size={13} className="branch-pop-icon" />}
+              <span className="branch-pop-label">{upstream === undefined ? "Publish branch" : "Push"}</span>
+              {ahead > 0 ? (
+                <span className="branch-pop-pill is-accent">↑{ahead}</span>
+              ) : (
+                pushReason !== undefined && <span className="branch-pop-meta">{pushReason}</span>
+              )}
+            </button>
+
+            {button?.kind === "sync" && (
+              <div className="branch-pop-note">
+                <GitMerge size={12} />
+                <span>{button.disabled ?? "Branch diverged from upstream"}</span>
+              </div>
+            )}
+          </div>
+
+          {(thread?.worktree !== undefined || name !== undefined) && (
+            <>
+              <div className="branch-pop-sep" role="separator" />
+              <div className="branch-pop-list">
+                {thread?.worktree !== undefined && (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="branch-pop-item"
+                      onClick={() => {
+                        close()
+                        void openInEditor(workspace)
+                      }}
+                    >
+                      <SquareArrowOutUpRight size={13} className="branch-pop-icon" />
+                      <span className="branch-pop-label">Open in editor</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="branch-pop-item"
+                      onClick={() => {
+                        close()
+                        void reveal(workspace)
+                      }}
+                    >
+                      <FolderOpen size={13} className="branch-pop-icon" />
+                      <span className="branch-pop-label">{words.reveal}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="branch-pop-item"
+                      title="Copies this worktree's changes into the project checkout, staged"
+                      onClick={() => {
+                        close()
+                        confirmAction({
+                          title: "Apply to project?",
+                          body: "This worktree's changes are applied to the project checkout and staged for review there. The worktree is kept.",
+                          confirm: "Apply",
+                          onConfirm: () => void applyWinner(threadId, false).catch((error: unknown) => toast("error", `Could not apply: ${toHostError(error).message}`)),
+                        })
+                      }}
+                    >
+                      <Check size={13} className="branch-pop-icon" />
+                      <span className="branch-pop-label">Apply to project</span>
+                    </button>
+                  </>
+                )}
+                {name !== undefined && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="branch-pop-item"
+                    onClick={() => {
+                      close()
+                      void navigator.clipboard.writeText(name).then(() => toast("success", "Branch name copied"))
+                    }}
+                  >
+                    <Copy size={13} className="branch-pop-icon" />
+                    <span className="branch-pop-label">Copy branch name</span>
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </Popover>
   )
 }

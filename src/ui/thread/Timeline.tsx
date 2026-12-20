@@ -534,8 +534,8 @@ export function WorkingFooter({ threadId, runtime }: { readonly threadId: string
   if (runtime.engine === "starting")
     return (
       <div className="row-working">
-        <Spinner size={14} />
         <span className="working-phase shimmer">Starting agent…</span>
+        <Spinner size={14} />
       </div>
     )
 
@@ -558,7 +558,6 @@ export function WorkingFooter({ threadId, runtime }: { readonly threadId: string
 
   return (
     <div className={cx("row-working", stalled && "is-stalled")} title={tooltipParts.length > 0 ? tooltipParts.join(" · ") : undefined}>
-      <Spinner size={14} />
       {since !== undefined && <span className="working-meta">{duration(elapsedMs)}</span>}
       {activity.tokens > 0 && (
         <>
@@ -568,6 +567,7 @@ export function WorkingFooter({ threadId, runtime }: { readonly threadId: string
       )}
       {(since !== undefined || activity.tokens > 0) && <span className="working-sep" aria-hidden="true">·</span>}
       <span className={cx("working-phase", !stalled && "shimmer")}>{phase}</span>
+      <Spinner size={14} />
       <span className="muted working-hint">Esc to stop</span>
     </div>
   )
@@ -759,6 +759,61 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
     }
   }
 
+  const userRows = useMemo(() => {
+    const list: { readonly key: string; readonly index: number; readonly label: string }[] = []
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index]
+      if (row?.type !== "item" || row.item.kind !== "user") continue
+      const compactText = row.item.text.replace(/\s+/g, " ").trim()
+      const label = compactText.length > 72 ? `${compactText.slice(0, 72)}…` : compactText || "Message"
+      list.push({ key: row.key, index, label })
+    }
+    return list
+  }, [rows])
+
+  const visibleItems = virtualizer.getVirtualItems()
+  const scrollOffset = virtualizer.scrollOffset ?? 0
+  const scrollHeight = scrollRef.current?.clientHeight ?? 0
+  const activeUserKeys = useMemo(() => {
+    const active = new Set<string>()
+    if (userRows.length === 0) return active
+    const viewStart = scrollOffset
+    const viewEnd = scrollOffset + scrollHeight
+    for (const virtual of visibleItems) {
+      if (virtual.end < viewStart || virtual.start > viewEnd) continue
+      const row = rows[virtual.index]
+      if (row?.type === "item" && row.item.kind === "user") active.add(row.key)
+    }
+    if (active.size === 0) {
+      const firstVisible = visibleItems.find((virtual) => virtual.end > viewStart)?.index ?? 0
+      let fallback = userRows[0]!
+      for (const entry of userRows) {
+        if (entry.index <= firstVisible) fallback = entry
+        else break
+      }
+      active.add(fallback.key)
+    }
+    return active
+  }, [userRows, visibleItems, rows, scrollOffset, scrollHeight])
+
+  const timelineRef = useRef<HTMLDivElement | null>(null)
+  const [hoveredRail, setHoveredRail] = useState<{ readonly key: string; readonly label: string; readonly number: number; readonly top: number } | undefined>(undefined)
+
+  const showRailPreview = (event: { readonly currentTarget: HTMLButtonElement }, entry: { readonly key: string; readonly label: string }, position: number): void => {
+    const container = timelineRef.current
+    if (container === null) return
+    const box = container.getBoundingClientRect()
+    const tick = event.currentTarget.getBoundingClientRect()
+    const rawTop = tick.top - box.top + tick.height / 2
+    const clampedTop = Math.max(28, Math.min(box.height - 28, rawTop))
+    setHoveredRail({ key: entry.key, label: entry.label, number: position + 1, top: clampedTop })
+  }
+
+  const jumpToUserRow = (index: number): void => {
+    pause()
+    virtualizer.scrollToIndex(index, { align: "center" })
+  }
+
   if (!runtime.historyLoaded && runtime.engine !== "failed" && timeline.items.length === 0)
     return (
       <div className="timeline" aria-busy>
@@ -782,7 +837,7 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
     )
 
   return (
-    <div className={cx("timeline", compact && "is-compact")}>
+    <div ref={timelineRef} className={cx("timeline", compact && "is-compact")}>
       <AgentActivitySummary threadId={threadId} agents={agents} />
       {find !== undefined && (
         <FindBar
@@ -797,7 +852,7 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
       )}
       <div ref={scrollRef} className="timeline-scroll" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation">
         <div className={cx("timeline-canvas", !ready && "is-settling")} style={{ height: total }}>
-          {virtualizer.getVirtualItems().map((virtual) => {
+          {visibleItems.map((virtual) => {
             const row = rows[virtual.index]
             if (row === undefined) return null
             return (
@@ -808,6 +863,34 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
           })}
         </div>
       </div>
+      {userRows.length >= 2 && (
+        <nav className="message-rail" aria-label="Jump to message" onMouseLeave={() => setHoveredRail(undefined)}>
+          {userRows.map((entry, position) => {
+            const isActive = activeUserKeys.has(entry.key)
+            return (
+              <button
+                key={entry.key}
+                type="button"
+                className={cx("message-rail-tick", isActive && "is-active")}
+                aria-label={`Jump to message ${String(position + 1)}: ${entry.label}`}
+                aria-current={isActive ? "location" : undefined}
+                onMouseEnter={(event) => showRailPreview(event, entry, position)}
+                onFocus={(event) => showRailPreview(event, entry, position)}
+                onBlur={() => setHoveredRail(undefined)}
+                onClick={() => jumpToUserRow(entry.index)}
+              >
+                <span className="message-rail-bar" aria-hidden="true" />
+              </button>
+            )
+          })}
+        </nav>
+      )}
+      {hoveredRail !== undefined && (
+        <div className="message-rail-preview" role="tooltip" style={{ top: hoveredRail.top }}>
+          <span className="message-rail-preview-index">Message {hoveredRail.number} of {userRows.length}</span>
+          <span className="message-rail-preview-text">{hoveredRail.label}</span>
+        </div>
+      )}
       {detached && (
         <button
           type="button"

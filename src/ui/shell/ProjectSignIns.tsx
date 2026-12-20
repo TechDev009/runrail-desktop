@@ -31,13 +31,18 @@ export function ProjectSignIns({ project }: { readonly project: Project }) {
   }, [on, project.id])
   const fail = (error: unknown): void => toast("error", `Could not change the saved sign-ins: ${toHostError(error).message}`)
   return (
-    <>
-      <span className="project-sign-ins">
-        <KeyRound size={12} aria-hidden="true" />
-        <span>Keep browser sign-ins</span>
-        <Toggle label={`Keep browser sign-ins for ${project.name}`} checked={on && unavailable === undefined} disabled={unavailable !== undefined} onChange={(value) => void setBrowserSignIns(project.id, value).catch(fail)} />
+    <div className="project-row project-sign-ins">
+      <span className="project-row-text">
+        <span className="project-row-label">
+          <KeyRound size={12} aria-hidden="true" />
+          <span>Keep browser sign-ins</span>
+        </span>
+        {unavailable !== undefined && <span className="project-sign-ins-off">{unavailable}</span>}
+      </span>
+      <span className="project-row-actions">
         {on && saved && (
-          <Button size="sm"
+          <Button
+            size="sm"
             onClick={() =>
               void forgetSignIns(project.id)
                 .then(() => {
@@ -50,8 +55,8 @@ export function ProjectSignIns({ project }: { readonly project: Project }) {
             Forget saved sign-ins
           </Button>
         )}
+        <Toggle label={`Keep browser sign-ins for ${project.name}`} checked={on && unavailable === undefined} disabled={unavailable !== undefined} onChange={(value) => void setBrowserSignIns(project.id, value).catch(fail)} />
       </span>
-      {unavailable !== undefined && <span className="project-sign-ins-off">{unavailable}</span>}
-    </>
+    </div>
   )
 }

@@ -12,6 +12,11 @@ All notable changes to Runrail Desktop will be documented here.
 - Add managed daemon, Bots, and GitHub Issues views for background agent work.
 - Add multiple terminals, output logs, editor breadcrumbs, auto-save, and live
   project sync, with layout and interaction polish across the IDE.
+- Refine the Swarm Control layout, timeline message rail, side chat pane, and
+  settings/appearance views, plus macOS menu shortcuts for iOS Simulator and
+  Android Emulator.
+- Rewrite the README, redesign the GitHub Pages site, and refresh screenshots
+  for 0.6.0.
 
 ## [0.5.0] - 2026-12-17
 

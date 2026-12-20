@@ -1,11 +1,12 @@
+import { Brush, Plus } from "lucide-react"
 import { useRef, useState, type CSSProperties, type ChangeEvent } from "react"
 import { confirmAction } from "../../app/actions"
 import { ACCENTS, PALETTES, newId, type Accent, type Palette, type Prefs, type ThemeProfile } from "../../app/persist"
 import { get, removeThemeProfile, saveThemeProfile, setActiveThemeProfile, toast } from "../../app/store"
-import { CURATED_THEME_FILES, DEFAULT_THEME_SEED, deriveThemeTokens, downloadThemeFile, normalizeSeedColor, profileFromThemeFile, readThemeFile, themeFileFor, type ThemeFile } from "../../app/themeProfiles"
+import { CURATED_THEME_FILES, DEFAULT_THEME_SEED, deriveOrbColors, deriveThemeTokens, downloadThemeFile, normalizeSeedColor, profileFromThemeFile, readThemeFile, themeFileFor, type ThemeFile } from "../../app/themeProfiles"
 import { cx, Select } from "../common"
 
-/** Appearance controls for Settings: the theme and palette as small previews, the accent as color dots. */
+/** Appearance controls for Settings: mode previews, atmospheric dual-orb themes, and accent dots. */
 
 type Theme = Prefs["theme"]
 
@@ -141,6 +142,24 @@ function profileFromDraft(draft: ProfileDraft): ThemeProfile | undefined {
   }
 }
 
+function OrbPair({ seedColor }: { readonly seedColor: string }) {
+  const orbs = deriveOrbColors(seedColor)
+  const style = {
+    "--orb-light-hi": orbs.lightHighlight,
+    "--orb-light-mid": orbs.lightMid,
+    "--orb-light-edge": orbs.lightEdge,
+    "--orb-dark-hi": orbs.darkHighlight,
+    "--orb-dark-mid": orbs.darkMid,
+    "--orb-dark-edge": orbs.darkEdge,
+  } as CSSProperties
+  return (
+    <span className="theme-orb-pair" style={style} aria-hidden="true">
+      <span className="theme-orb is-light" />
+      <span className="theme-orb is-dark" />
+    </span>
+  )
+}
+
 function ThemePreview({ seedColor }: { readonly seedColor: string }) {
   const dark = deriveThemeTokens(seedColor, true)
   const light = deriveThemeTokens(seedColor, false)
@@ -168,23 +187,43 @@ function ThemePreview({ seedColor }: { readonly seedColor: string }) {
   )
 }
 
+function matchesCurated(profile: ThemeProfile, theme: ThemeFile): boolean {
+  return profile.name.toLowerCase() === theme.name.toLowerCase() && profile.seedColor.toLowerCase() === theme.seedColor.toLowerCase() && profile.palette === theme.basePalette
+}
+
 export function ThemeProfiles({ profiles, activeId }: { readonly profiles: readonly ThemeProfile[]; readonly activeId?: string }) {
   const [draft, setDraft] = useState<ProfileDraft>()
   const [pendingImport, setPendingImport] = useState<ThemeFile>()
   const [error, setError] = useState<string>()
   const input = useRef<HTMLInputElement | null>(null)
   const editing = draft !== undefined
+  const activeProfile = activeId === undefined ? undefined : profiles.find((item) => item.id === activeId)
+  const customProfiles = profiles.filter((profile) => !CURATED_THEME_FILES.some((theme) => matchesCurated(profile, theme)))
   const update = (patch: Partial<ProfileDraft>): void => setDraft((current) => (current === undefined ? current : { ...current, ...patch }))
   const save = (): void => {
     if (draft === undefined) return
     const profile = profileFromDraft(draft)
     if (profile === undefined) {
-      setError("Enter a theme name and a six-digit hex color such as #6aa6ff.")
+      setError("Enter a theme name and a six-digit hex color such as #a882ff.")
       return
     }
     saveThemeProfile(profile, true)
     setDraft(undefined)
     setError(undefined)
+  }
+  const applyCurated = (theme: ThemeFile): void => {
+    setError(undefined)
+    const existing = profiles.find((profile) => matchesCurated(profile, theme))
+    if (existing !== undefined) {
+      setActiveThemeProfile(existing.id)
+      return
+    }
+    if (profiles.length >= 50) {
+      setError("You can save up to 50 themes.")
+      return
+    }
+    const created = profileFromThemeFile(theme)
+    saveThemeProfile(created, true)
   }
   const importFile = (event: ChangeEvent<HTMLInputElement>): void => {
     const file = event.target.files?.[0]
@@ -203,60 +242,95 @@ export function ThemeProfiles({ profiles, activeId }: { readonly profiles: reado
       .catch((failure: unknown) => setError(failure instanceof Error ? failure.message : "Theme could not be imported."))
   }
   return (
-    <div className="theme-profiles" data-setting="theme-profiles">
-      <div className="theme-profiles-head">
+    <div className="theme-profiles" data-setting="palette">
+      <div className="theme-profiles-head" data-setting="theme-profiles">
         <div>
-          <div className="setting-label">Saved themes</div>
-          <div className="setting-hint">Create a named accent preset, keep it on this computer, and share it as a .rrtheme file.</div>
+          <div className="setting-label">Themes</div>
+          <div className="setting-hint">Tinted translucent surfaces for light and dark mode.</div>
         </div>
         <div className="theme-profile-actions">
-          <button type="button" className="btn btn-sm btn-secondary" onClick={() => {
+          <button
+            type="button"
+            className="btn btn-sm btn-secondary"
+            onClick={() => {
               if (profiles.length >= 50) {
                 setError("You can save up to 50 themes.")
                 return
               }
               setError(undefined)
               setDraft(profileDraft())
-            }}>New</button>
-          <button type="button" className="btn btn-sm btn-secondary" onClick={() => input.current?.click()}>Import</button>
+            }}
+          >
+            <Brush size={12} /> Create theme
+          </button>
+          <button type="button" className="btn btn-sm btn-secondary" onClick={() => input.current?.click()}>
+            <Plus size={12} /> Import
+          </button>
           <input ref={input} type="file" accept=".rrtheme,application/json" className="theme-profile-file" onChange={importFile} aria-label="Import theme file" />
         </div>
       </div>
-      {profiles.length === 0 && !editing && <p className="setting-hint">No saved themes yet.</p>}
-      {profiles.length > 0 && (
-        <div className="theme-profile-list">
-          {profiles.map((profile) => (
-            <div key={profile.id} className={cx("theme-profile-card", activeId === profile.id && "is-active")}>
-              <ThemePreview seedColor={profile.seedColor} />
-              <div className="theme-profile-copy">
-                <strong>{profile.name}</strong>
-                <span>{PALETTE_INFO[profile.palette].label} · {profile.seedColor}</span>
+
+      <div className="theme-orb-grid" role="radiogroup" aria-label="Themes">
+        {CURATED_THEME_FILES.map((theme) => {
+          const isActive = activeProfile !== undefined && matchesCurated(activeProfile, theme)
+          const scene = theme.basePalette === "default" ? undefined : PALETTE_INFO[theme.basePalette].label
+          return (
+            <button
+              key={theme.name}
+              type="button"
+              role="radio"
+              aria-checked={isActive}
+              title={scene === undefined ? theme.name : `${theme.name} · ${scene} scene`}
+              className={cx("theme-orb-card", isActive && "is-active")}
+              onClick={() => applyCurated(theme)}
+            >
+              <span className="theme-orb-box" aria-hidden="true">
+                <OrbPair seedColor={theme.seedColor} />
+              </span>
+              <span className="theme-orb-name">{theme.name}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      {customProfiles.length > 0 && (
+        <div className="theme-saved-section">
+          <div className="theme-saved-title">Your custom themes</div>
+          <div className="theme-profile-list">
+            {customProfiles.map((profile) => (
+              <div key={profile.id} className={cx("theme-profile-card", activeId === profile.id && "is-active")}>
+                <ThemePreview seedColor={profile.seedColor} />
+                <div className="theme-profile-copy">
+                  <strong>{profile.name}</strong>
+                  <span>{PALETTE_INFO[profile.palette].label} · {profile.seedColor}</span>
+                </div>
+                <div className="theme-profile-card-actions">
+                  {activeId === profile.id ? <span className="theme-profile-active">Active</span> : <button type="button" className="btn btn-sm btn-secondary" onClick={() => setActiveThemeProfile(profile.id)}>Apply</button>}
+                  <button type="button" className="btn btn-sm btn-secondary" onClick={() => setDraft(profileDraft(profile))}>Edit</button>
+                  <button type="button" className="btn btn-sm btn-secondary" onClick={() => {
+                      if (profiles.length >= 50) {
+                        setError("You can save up to 50 themes.")
+                        return
+                      }
+                      const duplicate = profileFromThemeFile({ ...themeFileFor(profile), name: `${profile.name} copy` })
+                      saveThemeProfile(duplicate, false)
+                      toast("success", "Theme duplicated")
+                    }}>Duplicate</button>
+                  <button type="button" className="btn btn-sm btn-secondary" onClick={() => downloadThemeFile(profile)}>Export</button>
+                  <button type="button" className="btn btn-sm btn-danger" onClick={() => confirmAction({
+                      title: `Delete ${profile.name}?`,
+                      body: activeId === profile.id ? "The built-in palette and accent will be restored." : "This saved theme will be removed from this computer.",
+                      confirm: "Delete theme",
+                      danger: true,
+                      onConfirm: () => removeThemeProfile(profile.id),
+                    })}>Delete</button>
+                </div>
               </div>
-              <div className="theme-profile-card-actions">
-                {activeId === profile.id ? <span className="theme-profile-active">Active</span> : <button type="button" className="btn btn-sm btn-secondary" onClick={() => setActiveThemeProfile(profile.id)}>Apply</button>}
-                <button type="button" className="btn btn-sm btn-secondary" onClick={() => setDraft(profileDraft(profile))}>Edit</button>
-                <button type="button" className="btn btn-sm btn-secondary" onClick={() => {
-                    if (profiles.length >= 50) {
-                      setError("You can save up to 50 themes.")
-                      return
-                    }
-                    const duplicate = profileFromThemeFile({ ...themeFileFor(profile), name: `${profile.name} copy` })
-                    saveThemeProfile(duplicate, false)
-                    toast("success", "Theme duplicated")
-                  }}>Duplicate</button>
-                <button type="button" className="btn btn-sm btn-secondary" onClick={() => downloadThemeFile(profile)}>Export</button>
-                <button type="button" className="btn btn-sm btn-danger" onClick={() => confirmAction({
-                    title: `Delete ${profile.name}?`,
-                    body: activeId === profile.id ? "The built-in palette and accent will be restored." : "This saved theme will be removed from this computer.",
-                    confirm: "Delete theme",
-                    danger: true,
-                    onConfirm: () => removeThemeProfile(profile.id),
-                  })}>Delete</button>
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       )}
+
       {pendingImport !== undefined && (
         <div className="theme-profile-editor" data-setting="theme-import-preview">
           <div className="theme-profile-editor-head">
@@ -284,52 +358,27 @@ export function ThemeProfiles({ profiles, activeId }: { readonly profiles: reado
           </div>
         </div>
       )}
-      <div className="theme-gallery">
-        <div>
-          <div className="setting-label">Curated gallery</div>
-          <div className="setting-hint">A few Runrail themes shipped with the app. Install one to edit or export it locally.</div>
-        </div>
-        <div className="theme-gallery-list">
-          {CURATED_THEME_FILES.map((theme) => (
-            <div key={theme.name} className="theme-gallery-card">
-              <ThemePreview seedColor={theme.seedColor} />
-              <div className="theme-profile-copy">
-                <strong>{theme.name}</strong>
-                <span>{PALETTE_INFO[theme.basePalette].label} · {theme.seedColor}</span>
-              </div>
-              <button type="button" className="btn btn-sm btn-secondary" onClick={() => {
-                  if (get().themeProfiles.length >= 50) {
-                    setError("You can save up to 50 themes.")
-                    return
-                  }
-                  const nameTaken = get().themeProfiles.some((profile) => profile.name.toLowerCase() === theme.name.toLowerCase())
-                  const installed = profileFromThemeFile({ ...theme, name: nameTaken ? theme.name + " (copy)" : theme.name })
-                  saveThemeProfile(installed, false)
-                  toast("success", "Theme installed")
-                }}>Install</button>
-            </div>
-          ))}
-        </div>
-      </div>
+
       {error !== undefined && !editing && <p className="setting-hint is-error" role="alert">{error}</p>}
+
       {editing && draft !== undefined && (
         <div className="theme-profile-editor">
           <div className="theme-profile-editor-head">
-            <strong>{draft.id === undefined ? "New theme" : "Edit theme"}</strong>
-            <ThemePreview seedColor={normalizeSeedColor(draft.seedColor) ?? DEFAULT_THEME_SEED} />
+            <strong>{draft.id === undefined ? "Create theme" : "Edit theme"}</strong>
+            <OrbPair seedColor={normalizeSeedColor(draft.seedColor) ?? DEFAULT_THEME_SEED} />
           </div>
           <label className="theme-profile-field">
             <span>Name</span>
             <input className="input" value={draft.name} maxLength={64} autoFocus onChange={(event) => update({ name: event.target.value })} />
           </label>
           <label className="theme-profile-field">
-            <span>Base palette</span>
+            <span>Office scene</span>
             <Select className="grow" value={draft.palette} onChange={(next) => update({ palette: next as Palette })}>
               {PALETTES.map((palette) => <option key={palette} value={palette}>{PALETTE_INFO[palette].label}</option>)}
             </Select>
           </label>
           <label className="theme-profile-field">
-            <span>Seed color</span>
+            <span>Color</span>
             <span className="theme-profile-color-input">
               <input type="color" value={normalizeSeedColor(draft.seedColor) ?? DEFAULT_THEME_SEED} onChange={(event) => update({ seedColor: event.target.value })} aria-label="Theme seed color" />
               <input className="input" value={draft.seedColor} maxLength={7} spellCheck={false} onChange={(event) => update({ seedColor: event.target.value })} aria-describedby={error === undefined ? undefined : "theme-profile-error"} />

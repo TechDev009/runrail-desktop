@@ -12,6 +12,28 @@ export interface ThemeTokens {
   readonly effortFill: string
   readonly effortStopOn: string
   readonly effortInk: string
+  readonly bg: string
+  readonly inset: string
+  readonly surface: string
+  readonly surface2: string
+  readonly surface3: string
+  readonly track: string
+  readonly raised: string
+  readonly border: string
+  readonly borderStrong: string
+  readonly borderSubtle: string
+  readonly windowSidebarInk: string
+  readonly windowMainInk: string
+  readonly windowLine: string
+}
+
+export interface ThemeOrbColors {
+  readonly lightHighlight: string
+  readonly lightMid: string
+  readonly lightEdge: string
+  readonly darkHighlight: string
+  readonly darkMid: string
+  readonly darkEdge: string
 }
 
 export interface ThemeFile {
@@ -24,10 +46,48 @@ export interface ThemeFile {
 export const DEFAULT_THEME_SEED = "#6aa6ff"
 
 export const CURATED_THEME_FILES: readonly ThemeFile[] = [
-  { schemaVersion: 1, name: "Night sky", basePalette: "default", seedColor: "#6aa6ff" },
-  { schemaVersion: 1, name: "Matcha dusk", basePalette: "matcha", seedColor: "#73c991" },
-  { schemaVersion: 1, name: "Plum neon", basePalette: "ume", seedColor: "#e07aff" },
-  { schemaVersion: 1, name: "Fuji morning", basePalette: "fuji", seedColor: "#7767e8" },
+  { schemaVersion: 1, name: "Midnight Plum", basePalette: "fuji", seedColor: "#9d7aff" },
+  { schemaVersion: 1, name: "Royal Amethyst", basePalette: "ume", seedColor: "#d977ff" },
+  { schemaVersion: 1, name: "Sakura Glass", basePalette: "sakura", seedColor: "#f48fb1" },
+  { schemaVersion: 1, name: "Velvet Crimson", basePalette: "tsubaki", seedColor: "#ff5c7c" },
+  { schemaVersion: 1, name: "Sunset Coral", basePalette: "default", seedColor: "#ff7e5f" },
+  { schemaVersion: 1, name: "Warm Amber", basePalette: "default", seedColor: "#f5a642" },
+  { schemaVersion: 1, name: "Champagne Gold", basePalette: "default", seedColor: "#d8b86a" },
+  { schemaVersion: 1, name: "Matcha Jade", basePalette: "matcha", seedColor: "#4fd68d" },
+  { schemaVersion: 1, name: "Nordic Forest", basePalette: "matcha", seedColor: "#2ec49c" },
+  { schemaVersion: 1, name: "Arctic Teal", basePalette: "default", seedColor: "#38d2d9" },
+  { schemaVersion: 1, name: "Cerulean Sky", basePalette: "ajisai", seedColor: "#38b6ff" },
+  { schemaVersion: 1, name: "Obsidian Blue", basePalette: "ajisai", seedColor: "#5e9bff" },
+  { schemaVersion: 1, name: "Cosmic Indigo", basePalette: "fuji", seedColor: "#7b84ff" },
+  { schemaVersion: 1, name: "Monochrome", basePalette: "default", seedColor: "#808080" },
+  { schemaVersion: 1, name: "Mulberry Mist", basePalette: "fuji", seedColor: "#8d6fe8" },
+  { schemaVersion: 1, name: "Wisteria Dusk", basePalette: "fuji", seedColor: "#a482e0" },
+  { schemaVersion: 1, name: "Orchid Pulse", basePalette: "ume", seedColor: "#c86ee6" },
+  { schemaVersion: 1, name: "Hibiscus Glow", basePalette: "tsubaki", seedColor: "#e85d88" },
+  { schemaVersion: 1, name: "Petal Quartz", basePalette: "sakura", seedColor: "#ea8fa8" },
+  { schemaVersion: 1, name: "Garnet Velvet", basePalette: "tsubaki", seedColor: "#d94c5f" },
+  { schemaVersion: 1, name: "Plum Wine", basePalette: "ume", seedColor: "#9e5a8f" },
+  { schemaVersion: 1, name: "Terracotta", basePalette: "default", seedColor: "#d96d4a" },
+  { schemaVersion: 1, name: "Burnt Apricot", basePalette: "default", seedColor: "#e8844c" },
+  { schemaVersion: 1, name: "Copper Clay", basePalette: "default", seedColor: "#c87a52" },
+  { schemaVersion: 1, name: "Saffron Spark", basePalette: "default", seedColor: "#e6a235" },
+  { schemaVersion: 1, name: "Honey Brass", basePalette: "default", seedColor: "#d2a648" },
+  { schemaVersion: 1, name: "Raw Linen", basePalette: "default", seedColor: "#bfa882" },
+  { schemaVersion: 1, name: "Sandstone", basePalette: "default", seedColor: "#b89c78" },
+  { schemaVersion: 1, name: "Moss Canopy", basePalette: "matcha", seedColor: "#62b876" },
+  { schemaVersion: 1, name: "Eucalyptus", basePalette: "matcha", seedColor: "#4ea88a" },
+  { schemaVersion: 1, name: "Seafoam", basePalette: "matcha", seedColor: "#3fb8a6" },
+  { schemaVersion: 1, name: "Lagoon Glass", basePalette: "default", seedColor: "#2eb0b8" },
+  { schemaVersion: 1, name: "Petrol Teal", basePalette: "ajisai", seedColor: "#3492a3" },
+  { schemaVersion: 1, name: "Olive Grove", basePalette: "matcha", seedColor: "#8ba856" },
+  { schemaVersion: 1, name: "Pine Needle", basePalette: "matcha", seedColor: "#3e8f6b" },
+  { schemaVersion: 1, name: "Glacier Air", basePalette: "ajisai", seedColor: "#4db2f0" },
+  { schemaVersion: 1, name: "Harbor Blue", basePalette: "ajisai", seedColor: "#3e8ce0" },
+  { schemaVersion: 1, name: "Cobalt Night", basePalette: "ajisai", seedColor: "#5176f0" },
+  { schemaVersion: 1, name: "Periwinkle", basePalette: "fuji", seedColor: "#7c86f5" },
+  { schemaVersion: 1, name: "Steel Mist", basePalette: "default", seedColor: "#6b849e" },
+  { schemaVersion: 1, name: "Graphite", basePalette: "default", seedColor: "#7d8491" },
+  { schemaVersion: 1, name: "Ink Mono", basePalette: "default", seedColor: "#868686" },
 ]
 
 interface Rgb {
@@ -106,7 +166,7 @@ function contrast(a: Rgb, b: Rgb): number {
 function safeAccent(seed: Rgb, dark: boolean): Rgb {
   const hsl = hslFromRgb(seed)
   const background: Rgb = dark ? { r: 24, g: 24, b: 24 } : { r: 250, g: 250, b: 250 }
-  const preferred = dark ? Math.max(hsl.l, 0.52) : Math.min(hsl.l, 0.48)
+  const preferred = dark ? Math.max(hsl.l, 0.56) : Math.min(hsl.l, 0.46)
   const candidates = Array.from({ length: 41 }, (_, index) => {
     const distance = index * 0.0125
     const lightness = dark ? Math.min(0.9, preferred + distance) : Math.max(0.12, preferred - distance)
@@ -120,27 +180,111 @@ function rgba(rgb: Rgb, alpha: number): string {
   return "rgba(" + String(Math.round(rgb.r)) + ", " + String(Math.round(rgb.g)) + ", " + String(Math.round(rgb.b)) + ", " + String(alpha) + ")"
 }
 
+function hexHsl(h: number, s: number, l: number): string {
+  return hexFromRgb(rgbFromHsl({ h, s, l }))
+}
+
 export function deriveThemeTokens(seedColor: string, dark: boolean): ThemeTokens {
   const normalized = normalizeSeedColor(seedColor) ?? DEFAULT_THEME_SEED
-  const accent = safeAccent(rgbFromHex(normalized), dark)
+  const seedRgb = rgbFromHex(normalized)
+  const seedHsl = hslFromRgb(seedRgb)
+  const accent = safeAccent(seedRgb, dark)
   const accentHsl = hslFromRgb(accent)
   const hover = rgbFromHsl({ ...accentHsl, l: dark ? Math.min(0.94, accentHsl.l + 0.06) : Math.max(0.08, accentHsl.l - 0.06) })
   const white: Rgb = { r: 255, g: 255, b: 255 }
   const black: Rgb = { r: 0, g: 0, b: 0 }
   const textOnAccent = contrast(accent, white) >= contrast(accent, black) ? "#ffffff" : "#000000"
   const accentHex = hexFromRgb(accent)
+  const tinted = seedHsl.s >= 0.08
+  const h = seedHsl.h
+
+  if (dark) {
+    const bgS = tinted ? Math.min(0.38, Math.max(0.22, seedHsl.s * 0.4)) : 0
+    const sidebarS = tinted ? Math.min(0.52, bgS * 1.35) : 0
+    const lineRgb = rgbFromHsl({ h, s: tinted ? 0.56 : 0, l: 0.84 })
+    return {
+      accent: accentHex,
+      accentHover: hexFromRgb(hover),
+      accentSoft: rgba(accent, 0.18),
+      accentLine: rgba(accent, 0.5),
+      textOnAccent,
+      link: accentHex,
+      linkLine: rgba(accent, 0.5),
+      focus: rgba(accent, 0.9),
+      effortFill: accentHex,
+      effortStopOn: textOnAccent,
+      effortInk: accentHex,
+      bg: hexHsl(h, bgS, 0.075),
+      inset: hexHsl(h, bgS, 0.09),
+      surface: hexHsl(h, bgS * 0.92, 0.115),
+      surface2: hexHsl(h, bgS * 0.95, 0.15),
+      surface3: hexHsl(h, bgS, 0.195),
+      track: hexHsl(h, bgS, 0.135),
+      raised: hexHsl(h, bgS, 0.24),
+      border: rgba(lineRgb, 0.13),
+      borderStrong: rgba(lineRgb, 0.23),
+      borderSubtle: rgba(lineRgb, 0.075),
+      windowSidebarInk: hexHsl(h, sidebarS, 0.25),
+      windowMainInk: hexHsl(h, bgS * 0.92, 0.105),
+      windowLine: rgba(lineRgb, 0.28),
+    }
+  }
+
+  const bgS = tinted ? Math.min(0.36, Math.max(0.18, seedHsl.s * 0.34)) : 0
+  const sidebarS = tinted ? Math.min(0.42, bgS * 1.15) : 0
+  const lineRgb = rgbFromHsl({ h, s: tinted ? 0.45 : 0, l: 0.22 })
   return {
     accent: accentHex,
     accentHover: hexFromRgb(hover),
-    accentSoft: rgba(accent, dark ? 0.16 : 0.1),
-    accentLine: rgba(accent, dark ? 0.48 : 0.38),
+    accentSoft: rgba(accent, 0.11),
+    accentLine: rgba(accent, 0.4),
     textOnAccent,
     link: accentHex,
-    linkLine: rgba(accent, dark ? 0.48 : 0.38),
-    focus: rgba(accent, dark ? 0.9 : 0.95),
+    linkLine: rgba(accent, 0.4),
+    focus: rgba(accent, 0.95),
     effortFill: accentHex,
     effortStopOn: textOnAccent,
     effortInk: accentHex,
+    bg: hexHsl(h, bgS, 0.925),
+    inset: hexHsl(h, bgS, 0.955),
+    surface: hexHsl(h, bgS * 0.85, 0.985),
+    surface2: hexHsl(h, bgS * 0.9, 0.955),
+    surface3: hexHsl(h, bgS, 0.92),
+    track: hexHsl(h, bgS, 0.9),
+    raised: "#ffffff",
+    border: rgba(lineRgb, 0.12),
+    borderStrong: rgba(lineRgb, 0.22),
+    borderSubtle: rgba(lineRgb, 0.07),
+    windowSidebarInk: hexHsl(h, sidebarS, 0.915),
+    windowMainInk: hexHsl(h, bgS * 0.85, 0.985),
+    windowLine: rgba(lineRgb, 0.16),
+  }
+}
+
+/** Glossy dual-orb gradient stops (light orb + dark orb) for theme gallery cards. */
+export function deriveOrbColors(seedColor: string): ThemeOrbColors {
+  const normalized = normalizeSeedColor(seedColor) ?? DEFAULT_THEME_SEED
+  const hsl = hslFromRgb(rgbFromHex(normalized))
+  const tinted = hsl.s >= 0.08
+  const h = hsl.h
+  if (!tinted) {
+    return {
+      lightHighlight: "#ffffff",
+      lightMid: "#e4e6ec",
+      lightEdge: "#c4c9d6",
+      darkHighlight: "#3c414d",
+      darkMid: "#191c22",
+      darkEdge: "#090a0d",
+    }
+  }
+  const s = Math.min(0.85, Math.max(0.45, hsl.s))
+  return {
+    lightHighlight: hexHsl(h, Math.min(0.55, s * 0.65), 0.95),
+    lightMid: hexHsl(h, Math.min(0.75, s * 0.88), 0.72),
+    lightEdge: hexHsl(h, Math.min(0.85, s), 0.5),
+    darkHighlight: hexHsl(h, Math.min(0.75, s * 0.85), 0.42),
+    darkMid: hexHsl(h, Math.min(0.65, s * 0.72), 0.2),
+    darkEdge: hexHsl(h, Math.min(0.55, s * 0.6), 0.08),
   }
 }
 

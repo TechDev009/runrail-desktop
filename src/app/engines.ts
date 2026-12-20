@@ -86,6 +86,12 @@ const GOAL_ITERATIONS = 6
 const GOAL_DONE = /^\s*GOAL COMPLETE\s*$/m
 
 const owners = new Map<string, string>()
+/** Tracks the latest main-thread fingerprint injected into each side chat so updates only send once. */
+const sideChatParentCursor = new Map<string, string>()
+
+function isSideChat(thread: ThreadMeta | undefined): thread is ThreadMeta & { readonly parentThreadId: string } {
+  return thread !== undefined && thread.parentThreadId !== undefined && thread.title.startsWith("Side chat")
+}
 const starting = new Map<string, Promise<string>>()
 const services = new Map<string, Promise<string>>()
 const serviceContracts = new Map<string, Contract>()
@@ -1055,6 +1061,26 @@ function dispatch(threadId: string, prompt: QueuedPrompt, display?: string, veri
         const recap = threadBlock("This conversation before switching Codex accounts", history)
         if (recap !== undefined) text += `\n\n${recap}`
       }
+      if (isSideChat(thread)) {
+        const parent = threadById(thread.parentThreadId)
+        if (parent !== undefined) {
+          const parentItems = runtimeOf(parent.id).timeline.items.filter(
+            (item) =>
+              (item.kind === "user" && item.state === "sent") ||
+              (item.kind === "assistant" && item.parentCallId === undefined && !item.streaming && item.text.trim().length > 0),
+          )
+          const lastUser = [...parentItems].reverse().find((item) => item.kind === "user")
+          const lastAssistant = [...parentItems].reverse().find((item) => item.kind === "assistant")
+          const sig = `${String(parentItems.length)}:${lastUser?.key ?? ""}:${lastAssistant?.key ?? ""}:${lastAssistant?.kind === "assistant" ? String(lastAssistant.text.length) : "0"}`
+          if (parentItems.length > 0 && sideChatParentCursor.get(threadId) !== sig) {
+            const liveBlock = threadBlock(`Live updates from main thread "${parent.title}"`, parentItems)
+            if (liveBlock !== undefined) {
+              text += `\n\n${liveBlock}`
+              sideChatParentCursor.set(threadId, sig)
+            }
+          }
+        }
+      }
       const current = threadById(threadId)
       const codex = current?.backend === "codex" && threadCapability(threadId, "turn.codex")
         ? { model: current.model ?? null, thinking: current.thinking }
@@ -1451,6 +1477,7 @@ export async function deleteThread(threadId: string): Promise<void> {
   if (worktree !== undefined && !shared) await import("./worktreeScripts").then((scripts) => scripts.runArchiveScript(thread.projectId, worktree.id)).catch(() => undefined)
   if (worktree !== undefined && !shared) await projectRpc(thread.projectId, "worktree.remove", { id: worktree.id, force: true, deleteBranch: true }).catch(() => undefined)
   owners.delete(engineIdFor(threadId))
+  sideChatParentCursor.delete(threadId)
   forgetThread(threadId)
   forgetContext(threadId)
   set((state) => {

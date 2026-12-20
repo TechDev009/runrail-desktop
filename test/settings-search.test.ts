@@ -4,7 +4,7 @@ import { resolve } from "node:path"
 import { searchSettings, SECTION_LABELS, SETTINGS_INDEX } from "../src/ui/shell/settingsIndex"
 
 // Sections drawn in their own files count as the page too.
-const source = ["Settings.tsx", "McpSettings.tsx", "SubagentSettings.tsx", "ImportSettings.tsx", "ProjectGit.tsx", "ComputerSettings.tsx", "RemoteMachines.tsx", "PhoneAccess.tsx", "QuickChat.tsx", "appearance.tsx", "../connections/ImageModelSection.tsx"].map((file) => readFileSync(resolve(import.meta.dir, "../src/ui/shell", file), "utf8")).join("\n")
+const source = ["Settings.tsx", "McpSettings.tsx", "SubagentSettings.tsx", "ImportSettings.tsx", "ProjectGit.tsx", "ComputerSettings.tsx", "PhoneAccess.tsx", "QuickChat.tsx", "appearance.tsx", "../connections/ImageModelSection.tsx"].map((file) => readFileSync(resolve(import.meta.dir, "../src/ui/shell", file), "utf8")).join("\n")
 
 describe("settings search", () => {
   test("every indexed setting is a row the page draws, so a result always has somewhere to land", () => {
@@ -27,8 +27,6 @@ describe("settings search", () => {
     for (const word of ["gitlab", "bitbucket", "remote origin", "git host", "gh cli"]) expect(searchSettings(word)[0]?.id).toBe("project-git")
     expect(searchSettings("github")[0]?.id).toBe("github-event-relay")
     expect(searchSettings("github cli")[0]?.id).toBe("project-git")
-    // A remote on its own is also a machine a project lives on.
-    expect(searchSettings("remote machine")[0]?.id).toBe("remote-machines")
     expect(Object.keys(SECTION_LABELS)).not.toContain("githosts")
   })
 

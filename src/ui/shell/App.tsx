@@ -32,9 +32,11 @@ import { Sidebar, SIDEBAR_SEARCH_ID } from "./Sidebar"
 import { Toasts } from "./Toasts"
 import { Onboarding } from "../onboarding/Onboarding"
 import { closeIdeTab, openIdeBottomTab, setIdeQuickOpen, setIdeSidebarTab, setIdeTerminalOpen, toggleWorkspaceMode, useIde } from "../../app/ide"
+import { setIdeSwarmBoardOpen, useIdeSwarm } from "../../app/ideSwarm"
 
 // Secondary surfaces load on first use to keep the first paint small.
 const IdeWorkspace = lazy(() => import("../ide/IdeWorkspace").then((module) => ({ default: module.IdeWorkspace })))
+const IdeSwarmBoard = lazy(() => import("../ide/IdeSwarmBoard").then((module) => ({ default: module.IdeSwarmBoard })))
 const ReviewsView = lazy(() => import("../views/Reviews").then((module) => ({ default: module.ReviewsView })))
 const IssuesView = lazy(() => import("../views/Issues").then((module) => ({ default: module.IssuesView })))
 const AgentsView = lazy(() => import("../views/Agents").then((module) => ({ default: module.AgentsView })))
@@ -77,6 +79,8 @@ export function App() {
   const list = useApp((state) => state.layout.sidebarOpen)
   const inspectorOpen = useApp((state) => state.layout.inspectorOpen)
   const activeThreadId = useApp((state) => (state.threads.some((thread) => thread.id === state.layout.activeThreadId) ? state.layout.activeThreadId : undefined))
+  const activeProjectId = useApp((state) => state.threads.find((thread) => thread.id === state.layout.activeThreadId)?.projectId ?? state.layout.activeProjectId ?? state.projects[0]?.id)
+  const swarmBoardOpen = useIdeSwarm((state) => state.boardOpen)
   const palette = useApp((state) => state.palette)
   const settings = useApp((state) => state.settings)
   const narrow = useMedia(NARROW)
@@ -112,10 +116,12 @@ export function App() {
       </>
     )
 
-  const showInspector = workspaceMode !== "ide" && inspectorOpen && activeThreadId !== undefined && threadShown
+  const showInspector = workspaceMode !== "ide" && !swarmBoardOpen && inspectorOpen && activeThreadId !== undefined && threadShown
   const main =
     workspaceMode === "ide" ? (
       <IdeWorkspace />
+    ) : swarmBoardOpen ? (
+      <IdeSwarmBoard projectId={activeProjectId} activeThreadId={activeThreadId} />
     ) : view.kind === "reviews" ? (
       <ReviewsView />
     ) : view.kind === "issues" ? (
@@ -349,6 +355,16 @@ function run(id: ShortcutId): void {
       showThreadSurface()
       openPanel(threadId, id, { toggle: true })
       return
+    case "simulator":
+      if (threadId === undefined || (state.platform !== "macos" && state.platform !== "browser")) return
+      showThreadSurface()
+      openPanel(threadId, "simulator", { toggle: true })
+      return
+    case "android":
+      if (threadId === undefined || (state.platform !== "macos" && state.platform !== "linux" && state.platform !== "browser")) return
+      showThreadSurface()
+      openPanel(threadId, "android", { toggle: true })
+      return
     case "new-tab":
       if (threadId === undefined) return
       showThreadSurface()
@@ -447,6 +463,7 @@ function run(id: ShortcutId): void {
 
 /** Keys that act on the open thread show it: in the thread view, or in the office's open drawer. */
 function showThreadSurface(): void {
+  if (useIdeSwarm.getState().boardOpen) setIdeSwarmBoardOpen(false)
   const state = get()
   if (state.view.kind === "thread" || (state.view.kind === "office" && state.officeDrawer)) return
   set({ view: { kind: "thread" } })

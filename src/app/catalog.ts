@@ -266,14 +266,30 @@ export function loadFiles(threadId: string | undefined, projectId: string, force
   const params = { maxDepth: 8, maxEntries: 2_048, ...(folder === undefined ? {} : { folder }) }
   const promise = (threadId === undefined ? projectRpc(projectId, "workspace.list", params) : threadRpc(threadId, "workspace.list", params)).then((value) => {
     const parsed = parseOr(WorkspaceListSchema, value)
-    const entries = (parsed?.entries ?? []).filter((entry) => shownFile(entry.path))
-    return { entries, truncated: parsed?.truncated === true || entries.length >= 2_048, at: Date.now() }
+    const rawEntries = parsed?.entries ?? []
+    const entries = rawEntries.filter((entry) => shownFile(entry.path))
+    return { entries, truncated: parsed?.truncated === true || rawEntries.length >= 2_048, at: Date.now() }
   })
   indexes.set(key, promise)
   promise
     .then(() => setTimeout(() => indexes.get(key) === promise && indexes.delete(key), FILE_TTL))
     .catch(() => indexes.delete(key))
   return promise
+}
+
+/** Lists one directory on demand when expanding a folder that was not filled in the initial index. */
+export async function loadDirectory(
+  threadId: string | undefined,
+  projectId: string,
+  path: string,
+  folder?: string,
+): Promise<{ readonly entries: readonly WorkspaceEntry[]; readonly truncated: boolean }> {
+  const params = { path, maxDepth: 2, maxEntries: 2_048, ...(folder === undefined ? {} : { folder }) }
+  const value = await (threadId === undefined ? projectRpc(projectId, "workspace.list", params) : threadRpc(threadId, "workspace.list", params))
+  const parsed = parseOr(WorkspaceListSchema, value)
+  const rawEntries = parsed?.entries ?? []
+  const entries = rawEntries.filter((entry) => shownFile(entry.path))
+  return { entries, truncated: parsed?.truncated === true || rawEntries.length >= 2_048 }
 }
 
 export function useFiles(threadId: string | undefined, projectId: string | undefined, enabled = true, folder?: string): { readonly entries: readonly WorkspaceEntry[]; readonly truncated: boolean; readonly loading: boolean; readonly error?: string; readonly reload: () => void; readonly silentReload: () => void } {

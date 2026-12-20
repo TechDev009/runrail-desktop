@@ -65,6 +65,7 @@ scripts/perf/framebench
 !/docs/RELEASE.md
 
 # Personal coding-agent settings (code-review-graph hooks, editor rules)
+.agents/
 .claude/
 .cursor/
 .kiro/

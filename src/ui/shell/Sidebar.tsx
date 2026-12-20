@@ -8,7 +8,6 @@ import {
   Columns3,
   Ellipsis,
   FlaskConical,
-  Folder,
   FolderOpen,
   FolderPlus,
   GitBranch,
@@ -46,7 +45,7 @@ import { getHost } from "../../host"
 import { asksQuestion } from "../../thread/reducer"
 import { plural, relativeTime, shortcut, tildify } from "../../lib/format"
 import { nativeItems, openContextMenu } from "../../lib/contextMenu"
-import { cx, IconButton, Menu, Resizer, StatusIcon, statusLabel, useTicker, type MenuEntry } from "../common"
+import { cx, IconButton, Menu, ProjectBadge, Resizer, StatusIcon, statusLabel, useTicker, type MenuEntry } from "../common"
 import { useStatuses } from "../hooks"
 import { shareOffered } from "../../app/workflows"
 import { openProjectSettings } from "./revealSetting"
@@ -106,6 +105,9 @@ export function Sidebar() {
             <ViewMenu view={sidebarView} projects={projects} collapsed={collapsed} />
             <IconButton label="Add project" size="sm" onClick={() => void pickProject()}>
               <FolderPlus size={14} />
+            </IconButton>
+            <IconButton label={projects.length === 0 ? "Open a project first" : "New thread"} kbd="mod+n" size="sm" disabled={projects.length === 0} onClick={() => startNewThread()}>
+              <SquarePen size={14} />
             </IconButton>
           </div>
           <div className="sidebar-scroll" role="tree" aria-label={sidebarView.organize === "chronological" ? "Threads" : "Projects"}>
@@ -381,7 +383,9 @@ const ProjectSection = memo(function ProjectSection({
       <div className={cx("project-row", highlighted && "is-active")} onContextMenu={(event) => openContextMenu(event, [{ id: "new", label: `New thread in ${project.name}`, onSelect: () => startNewThread(project.id) }, { separator: true, id: "sep-new" }, ...nativeItems(menu)])}>
         {renaming ? (
           <div className="project-main">
-            <span className="project-icon">{open ? <FolderOpen size={14} /> : <Folder size={14} />}</span>
+            <span className="project-icon">
+              <ProjectBadge id={project.id} name={project.name} size="sm" />
+            </span>
             <input
               className="thread-rename"
               defaultValue={project.name}
@@ -401,7 +405,13 @@ const ProjectSection = memo(function ProjectSection({
           </div>
         ) : (
           <button type="button" className="project-main" onClick={toggle} title={`${project.remote === undefined ? tildify(project.path) : `${project.remote.host}:${project.path}`}\n${words.option}-click to open or close all`}>
-            <span className="project-icon">{project.remote !== undefined ? <Server size={14} aria-label={`On ${project.remote.host}`} /> : open ? <FolderOpen size={14} /> : <Folder size={14} />}</span>
+            <span className="project-icon">
+              {project.remote !== undefined ? (
+                <Server size={14} aria-label={`On ${project.remote.host}`} />
+              ) : (
+                <ProjectBadge id={project.id} name={project.name} size="sm" />
+              )}
+            </span>
             <span className="project-name">{project.name}</span>
             <ServiceMark project={project} />
             {!open && running > 0 && <StatusIcon status="running" size={14} />}
@@ -605,13 +615,24 @@ const ThreadRow = memo(function ThreadRow({ thread, status, active, nested, proj
   )
 })
 
-/** GitHub, GitLab or Bitbucket after a project's name; nothing without a service to name. */
+/** Remote repository host icon after a project's name; nothing without a connected remote. */
 function ServiceMark({ project }: { readonly project: Project }) {
   const line = project.git ? serviceLine(project.connectedTo) : undefined
   if (line?.short === undefined) return null
+  const service = project.connectedTo?.service
   return (
-    <span className={cx("project-service", line.short.endsWith("?") && "is-guess")} title={line.title}>
-      {line.short}
+    <span className={cx("project-service", line.short.endsWith("?") && "is-guess")} title={line.title} aria-label={line.title}>
+      {service === "github" ? (
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+        </svg>
+      ) : service === "gitlab" ? (
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M15.97 9.058 15.08 6.32l-1.766-5.43a.453.453 0 0 0-.862 0L10.686 6.32H5.314L3.548.89a.453.453 0 0 0-.862 0L.92 6.32.03 9.058a.91.91 0 0 0 .33 1.016L8 15.62l7.64-5.546a.91.91 0 0 0 .33-1.016Z" />
+        </svg>
+      ) : (
+        <GitBranch size={12} aria-hidden="true" />
+      )}
     </span>
   )
 }

@@ -105,6 +105,35 @@ export function StatusIcon({ status, size = 14 }: { readonly status: ThreadStatu
   }
 }
 
+const PROJECT_TONES = 5
+
+/** Deterministic 0–4 palette tone for a project id so badges match across views. */
+export function projectTone(id: string): number {
+  let sum = 0
+  for (const char of id) sum = (sum * 31 + char.charCodeAt(0)) % 997
+  return sum % PROJECT_TONES
+}
+
+/** Tinted monogram tile identifying a project across the sidebar, palette, settings, and Today view. */
+export function ProjectBadge({
+  id,
+  name,
+  size = "sm",
+  className,
+}: {
+  readonly id: string
+  readonly name: string
+  readonly size?: "sm" | "md" | "lg"
+  readonly className?: string
+}) {
+  const initial = name.trim().slice(0, 1).toUpperCase() || "?"
+  return (
+    <span className={cx("project-badge", `is-${size}`, `tone-${String(projectTone(id))}`, className)} aria-hidden="true">
+      {initial}
+    </span>
+  )
+}
+
 /** `art` is drawn in place of the icon, without its box. */
 export function EmptyState({ icon, art, title, children, actions }: { readonly icon?: ReactNode; readonly art?: ReactNode; readonly title: string; readonly children?: ReactNode; readonly actions?: ReactNode }) {
   return (

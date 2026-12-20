@@ -15,6 +15,8 @@ export type ShortcutId =
   | "terminal"
   | "tasks"
   | "browser"
+  | "simulator"
+  | "android"
   | "new-tab"
   | "close-tab"
   | "next-tab"
@@ -75,6 +77,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "terminal", keys: "mod+j", label: "Terminal", group: "Layout" },
   { id: "tasks", keys: "mod+shift+a", label: "Tasks", group: "Layout" },
   { id: "browser", keys: "mod+shift+b", label: "Browser preview", group: "Layout" },
+  { id: "simulator", keys: "mod+shift+s", label: "iOS Simulator", group: "Layout" },
+  { id: "android", keys: "mod+shift+u", label: "Android Emulator", group: "Layout" },
   { id: "new-tab", keys: "mod+t", label: "New side panel tab", group: "Layout" },
   { id: "close-tab", keys: "mod+w", label: "Close side panel tab", group: "Layout" },
   { id: "next-tab", keys: "ctrl+tab", label: "Next side panel tab", group: "Layout" },

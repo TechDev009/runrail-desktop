@@ -5,9 +5,8 @@ import { startNewThread } from "../../app/actions"
 import { openThread, set, useApp } from "../../app/store"
 import { dayKey, shiftDay, todayModel, type GroupBy, type TodayGroup, type TodayItem, type TodayStats } from "../../app/today"
 import { duration } from "../../lib/format"
-import { Button, cx, EmptyState, IconButton, Segmented, StatusIcon, statusLabel, useTicker } from "../common"
+import { Button, cx, EmptyState, IconButton, ProjectBadge, Segmented, StatusIcon, statusLabel, useTicker } from "../common"
 
-const TONES = 5
 const GROUPS: readonly { readonly value: GroupBy; readonly label: string }[] = [
   { value: "status", label: "Status" },
   { value: "project", label: "Project" },
@@ -20,12 +19,6 @@ function clock(at: number): string {
 
 function hourName(hour: number): string {
   return `${String(hour % 12 === 0 ? 12 : hour % 12)} ${hour < 12 ? "AM" : "PM"}`
-}
-
-function toneOf(id: string): number {
-  let sum = 0
-  for (const char of id) sum = (sum * 31 + char.charCodeAt(0)) % 997
-  return sum % TONES
 }
 
 function dayHeading(day: string, now: number): { readonly eyebrow: string; readonly title: string } {
@@ -95,7 +88,6 @@ export function TodayView({ day }: { readonly day?: string }) {
                   Chats <span className="today-count">{model.stats.chats}</span>
                 </h2>
                 <div className="today-group">
-                  <span className="today-group-label">Group</span>
                   <Segmented<GroupBy> label="Group chats by" size="sm" value={groupBy} options={GROUPS} onChange={setGroupBy} />
                 </div>
               </div>
@@ -176,9 +168,7 @@ function Row({ item, now }: { readonly item: TodayItem; readonly now: number }) 
   return (
     <li>
       <button type="button" className={cx("today-row", unread && "is-unread")} onClick={() => openThread(thread.id)}>
-        <span className={cx("today-tile", `tone-${String(toneOf(project.id))}`)} aria-hidden>
-          {project.name.slice(0, 1).toUpperCase()}
-        </span>
+        <ProjectBadge id={project.id} name={project.name} size="lg" />
         <span className="today-row-main">
           <span className="today-row-title">{thread.titled ? thread.title : "New thread"}</span>
           <span className="today-row-meta">

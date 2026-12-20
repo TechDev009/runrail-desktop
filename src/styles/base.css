@@ -323,7 +323,7 @@ select:focus-visible {
 
 /* ---------- Buttons ---------- */
 
-/* Native macOS button hierarchy: neutral push buttons for secondary actions, solid accent for primary, red for danger. */
+/* Crisp, flat, theme-aware buttons with sharp corners and subtle accent hover states. */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -331,48 +331,52 @@ select:focus-visible {
   gap: var(--sp-6);
   height: var(--btn-h);
   padding: 0 var(--sp-14);
-  border: 1px solid transparent;
-  border-radius: var(--radius-btn);
-  background: var(--btn-fill);
+  border: 1px solid color-mix(in srgb, var(--btn-fill) 78%, var(--text));
+  border-radius: var(--radius-xs);
+  background-color: var(--btn-fill);
+  background-image: none;
   box-shadow: none;
   color: var(--btn-text);
   font-size: var(--fs-ui);
   font-weight: 500;
+  letter-spacing: 0;
   white-space: nowrap;
   transition:
-    background var(--t-fast) var(--ease),
+    background-color var(--t-fast) var(--ease),
     border-color var(--t-fast) var(--ease),
-    filter var(--t-fast) var(--ease);
+    color var(--t-fast) var(--ease),
+    transform var(--t-fast) var(--ease);
 }
 
 .btn:hover:not(:disabled) {
-  background: var(--btn-fill-hover);
+  background-color: var(--btn-fill-hover);
+  border-color: color-mix(in srgb, var(--btn-fill-hover) 68%, var(--text));
 }
 
 .btn:active:not(:disabled) {
-  filter: brightness(0.93);
+  transform: translateY(0.5px);
 }
 
 .btn-secondary {
-  background: var(--btn-bg);
-  border-color: var(--btn-border);
+  background-color: color-mix(in srgb, var(--surface-2) 86%, transparent);
+  border-color: var(--border-strong);
   box-shadow: none;
   color: var(--text);
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background: var(--btn-bg-hover);
-  border-color: var(--btn-border-hover);
+  background-color: color-mix(in srgb, var(--accent) 10%, var(--surface-3));
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--border-strong));
+  color: var(--text);
 }
 
 .btn-secondary:active:not(:disabled) {
-  background: var(--surface-active);
-  filter: none;
+  background-color: color-mix(in srgb, var(--accent) 16%, var(--surface-3));
 }
 
 .btn-sm {
   height: var(--btn-h-sm);
-  padding: 0 var(--sp-12);
+  padding: 0 var(--sp-10);
   font-size: var(--fs-sm);
 }
 
@@ -385,22 +389,34 @@ select:focus-visible {
   margin-left: var(--sp-2);
 }
 
-.btn:not(.btn-secondary) .kbd {
+.btn:not(.btn-secondary):not(.btn-danger) .kbd {
   background: color-mix(in srgb, var(--btn-text) 18%, transparent);
   border-color: transparent;
   color: inherit;
 }
 
 .btn-danger {
-  background: var(--btn-danger);
+  background-color: var(--red-soft);
+  border-color: color-mix(in srgb, var(--red) 45%, transparent);
+  box-shadow: none;
+  color: var(--red);
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: var(--btn-danger-hover);
+  background-color: var(--btn-danger);
+  border-color: var(--btn-danger);
+  color: var(--btn-text);
+}
+
+.btn-danger:active:not(:disabled) {
+  background-color: var(--btn-danger-hover);
+  border-color: var(--btn-danger-hover);
+  color: var(--btn-text);
 }
 
 .btn:disabled {
   opacity: 0.45;
+  box-shadow: none;
 }
 
 .btn[aria-busy="true"] {
@@ -840,15 +856,16 @@ select:focus-visible {
 
 /* ---------- Segmented ---------- */
 
-/* A soft pill track with a raised pill on the choice, which slides between options. */
+/* Sharp, themed segmented control with a crisp accent-tinted sliding selection. */
 .segmented {
   position: relative;
   display: inline-flex;
   align-items: center;
   padding: var(--sp-2);
   gap: var(--sp-2);
-  border-radius: var(--radius-full);
-  background: var(--segment-track);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--surface) 75%, var(--segment-track));
   flex: none;
 }
 
@@ -857,9 +874,10 @@ select:focus-visible {
   top: 2px;
   bottom: 2px;
   left: 0;
-  border-radius: var(--radius-full);
-  background: var(--segment-thumb);
-  box-shadow: var(--segment-shadow);
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border-strong));
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-3));
+  box-shadow: none;
   transition:
     transform var(--t) var(--ease),
     width var(--t) var(--ease);
@@ -874,7 +892,7 @@ select:focus-visible {
   gap: var(--sp-6);
   height: calc(var(--control-h) - 4px);
   padding: 0 var(--sp-12);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-xs);
   color: var(--text-2);
   font-size: var(--fs-sm);
   font-weight: 500;
@@ -901,12 +919,14 @@ select:focus-visible {
 
 .segment.is-active {
   color: var(--text);
+  font-weight: 600;
 }
 
-/* Before the pill is measured (first paint), the choice still shows. */
+/* Before the thumb is measured (first paint), the choice still shows. */
 .segmented:not(.has-thumb) .segment.is-active {
-  background: var(--segment-thumb);
-  box-shadow: var(--segment-shadow);
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border-strong));
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-3));
+  box-shadow: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1480,4 +1500,62 @@ select:focus-visible {
   position: absolute;
   left: 0;
   width: 100%;
+}
+
+/* ---------- Project badge ---------- */
+
+.project-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  font-weight: 650;
+  line-height: 1;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.project-badge.is-sm {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-xs);
+  font-size: var(--fs-xs);
+}
+
+.project-badge.is-md {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+}
+
+.project-badge.is-lg {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
+  font-size: var(--fs-ui);
+}
+
+.project-badge.tone-0 {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
+.project-badge.tone-1 {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.project-badge.tone-2 {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.project-badge.tone-3 {
+  background: var(--purple-soft);
+  color: var(--purple);
+}
+
+.project-badge.tone-4 {
+  background: var(--red-soft);
+  color: var(--red);
 }

@@ -27,10 +27,9 @@
           "y": 26
         },
         "transparent": true,
-        "backgroundColor": "#181818",
         "backgroundThrottling": "disabled",
         "windowEffects": {
-          "effects": ["sidebar"],
+          "effects": ["hudWindow"],
           "state": "followsWindowActiveState"
         }
       }

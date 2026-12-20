@@ -1,5 +1,5 @@
-import { ArrowLeft, AudioLines, Bot, Cable, Check, CircleAlert, Cpu, Download, FileText, FolderOpen, GitPullRequest, History, Keyboard, Mic, Minus, Plus, RotateCcw, Search, Settings2, ShieldCheck, Sparkles, SquareTerminal, Trash, Wrench, X } from "lucide-react"
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react"
+import { ArrowLeft, AudioLines, Bot, Cable, Check, ChevronDown, ChevronRight, CircleAlert, Cpu, Download, FileText, FolderOpen, GitBranch, GitPullRequest, History, Keyboard, Mic, Minus, Plus, RotateCcw, Search, Settings2, ShieldCheck, Sparkles, SquareTerminal, Trash, Wrench, X } from "lucide-react"
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { confirmAction, EDITOR_LABELS, openDialog, openUrl, pickProject, reveal, useEditors } from "../../app/actions"
 import { useCatalog } from "../../app/catalog"
@@ -12,7 +12,7 @@ import { setPlanLimits } from "../../app/planUsage"
 import { setUsageEnabled } from "../../app/usageHistory"
 import { reportProblem } from "../../app/report"
 import { MAX_CHAIN, SENDS_PER_TURN } from "../../app/threadAgent"
-import { BACKEND_LABELS, glassAvailable, paletteChange, MAX_INSTRUCTIONS, MAX_VOICE_WORD, MAX_VOICE_WORDS, PASTE_THRESHOLDS, QUIET_MINUTES, VOICE_RATES, type NotifyOn, type VoicePrefs, type PasteThreshold, type Prefs, type QuietMinutes } from "../../app/persist"
+import { BACKEND_LABELS, glassAvailable, MAX_INSTRUCTIONS, MAX_VOICE_WORD, MAX_VOICE_WORDS, PASTE_THRESHOLDS, QUIET_MINUTES, VOICE_RATES, type NotifyOn, type VoicePrefs, type PasteThreshold, type Prefs, type QuietMinutes } from "../../app/persist"
 import { ACCESS_LABELS, ACCESS_ORDER, accessOf, type Access } from "../../app/access"
 import { selectionProblem, TOOL_BACKENDS, toolState, type ToolState } from "../../app/picker"
 import { setStartDefault } from "../../app/connectionSettings"
@@ -24,7 +24,7 @@ import { checkForUpdates, installUpdate, useUpdates } from "../../app/updates"
 import { BACKENDS, getHost, toHostError, type BackendId, type EditorId, type EngineInfo, type FoundInstructions, type GithubRelayStatus, type LoginItemStatus, type ModelProgress, type ProjectInstructions, type Thinking, type VoiceDevice, type VoiceModel, type WakeServiceStatus } from "../../host"
 import { compactPath, plural, relativeTime } from "../../lib/format"
 import type { CapabilityState, Contract } from "../../protocol/schemas"
-import { Button, cx, CopyButton, IconButton, Kbd, Menu, Segmented, Select, Spinner, Toggle } from "../common"
+import { Button, cx, CopyButton, IconButton, Kbd, Menu, ProjectBadge, Segmented, Select, Spinner, Toggle } from "../common"
 import { playTone, type Tone } from "../../lib/tones"
 import { readNotifyStatus, requestNotifications, useNotifyStatus } from "../../app/notifications"
 import { resetLessons } from "../../app/learning"
@@ -38,14 +38,14 @@ import { ComputerSettings } from "./ComputerSettings"
 import { DIFF_LAYOUTS } from "../diff/DiffView"
 import { ModelPicker } from "../thread/ModelPicker"
 import { ProjectSkills } from "../views/Extensions"
-import { AccentDots, PaletteCards, ThemeCards, ThemeProfiles } from "./appearance"
+import { ThemeCards, ThemeProfiles } from "./appearance"
 import { ImportProviders } from "./ImportSettings"
 import { ProjectFolders } from "./ProjectFolders"
 import { PhoneAccess } from "./PhoneAccess"
+import { projectGitRow } from "../../app/gitHosts"
 import { QuickChat } from "./QuickChat"
-import { RemoteMachines } from "./RemoteMachines"
 import { ProjectSignIns } from "./ProjectSignIns"
-import { ProjectGitLine, useCodeHostRecords } from "./ProjectGit"
+import { GithubCliSettings, ProjectGitLine, useCodeHostRecords } from "./ProjectGit"
 import { revealSetting } from "./revealSetting"
 import { McpSection } from "./McpSettings"
 import { searchSettings, SECTION_LABELS, type PageSection, type SettingEntry } from "./settingsIndex"
@@ -306,17 +306,9 @@ function General() {
     <div className="settings-page">
       <Head title="General" />
       <div className="setting-block" data-setting="theme">
-        <div className="setting-label">Theme</div>
+        <div className="setting-label">Appearance</div>
         <ThemeCards value={prefs.theme} onChange={(theme) => setPrefs({ theme })} />
       </div>
-      <div className="setting-block" data-setting="palette">
-        <div className="setting-label">Palette</div>
-        <div className="setting-hint">Japanese flowers, each with a light and a dark side. Status keeps its own colors.</div>
-        <PaletteCards value={prefs.palette} onChange={(palette) => setPrefs(paletteChange(prefs, palette))} />
-      </div>
-      <Row id="accent" label="Accent" hint="Buttons, focus, and selection. Status keeps its own colors either way.">
-        <AccentDots value={prefs.accent} palette={prefs.palette} onChange={(accent) => setPrefs({ accent })} />
-      </Row>
       <ThemeProfiles profiles={themeProfiles} activeId={activeThemeProfileId} />
       <Row id="text-size" label="Text size" hint="For the whole window: messages, code, and controls.">
         <Segmented
@@ -334,11 +326,31 @@ function General() {
         id="glass"
         label="Translucent window"
         hint={glassAvailable(platform)
-          ? "Frost panels and menus. The desktop shows through the window when the default palette matches your system appearance."
+          ? "Tinted frosted sidebar and translucent canvas. The desktop shows through when the window matches your system appearance."
           : "Use translucent panels and frosted menus and dialogs. System accessibility settings take priority."}
       >
         <Toggle label="Translucent window" checked={prefs.sidebarGlass} onChange={(sidebarGlass) => setPrefs({ sidebarGlass })} />
       </Row>
+      {prefs.sidebarGlass && (
+        <Row
+          id="glass-transparency"
+          label="Transparency"
+          hint="Adjusts how see-through the center and right panels appear."
+        >
+          <span className="setting-value">{prefs.glassTransparency}%</span>
+          <input
+            type="range"
+            className="volume-range"
+            style={{ "--range-fill": `${String((prefs.glassTransparency / 80) * 100)}%` } as CSSProperties}
+            min={0}
+            max={80}
+            step={5}
+            value={prefs.glassTransparency}
+            aria-label="Transparency"
+            onChange={(event) => setPrefs({ glassTransparency: Number(event.target.value) })}
+          />
+        </Row>
+      )}
       <Row id="density" label="Density" hint="Compact fits more of the timeline and sidebar on screen.">
         <Segmented
           label="Density"
@@ -447,7 +459,7 @@ function General() {
               </Button>
             ))}
           </div>
-          <input type="range" className="volume-range" min={0} max={1} step={0.05} value={prefs.volume} aria-label="Volume" onChange={(event) => setPrefs({ volume: Number(event.target.value) })} />
+          <input type="range" className="volume-range" style={{ "--range-fill": `${String(prefs.volume * 100)}%` } as CSSProperties} min={0} max={1} step={0.05} value={prefs.volume} aria-label="Volume" onChange={(event) => setPrefs({ volume: Number(event.target.value) })} />
         </Row>
       )}
       <Row id="quiet-minutes" label="Flag quiet threads after" hint="A running thread that sends nothing for this long shows in Waiting on you, with what it was running. Long builds and test runs can be quiet too, so nothing is stopped.">
@@ -757,6 +769,8 @@ function AgentSection() {
       <Row id="git-hooks" label="Run git hooks" hint="Commits and pushes from the Review pane run the repository's own hooks (lint, format, tests), as git does in a terminal.">
         <Toggle label="Run git hooks" checked={prefs.gitHooks} onChange={(gitHooks) => setPrefs({ gitHooks })} />
       </Row>
+      <GithubCliSettings />
+      <GithubEventRelaySettings />
     </div>
   )
 }
@@ -1158,7 +1172,7 @@ function useSettingsProject(): { readonly id: string; readonly name: string; rea
 const unsavedEditors = new Set<string>()
 
 /** A text box with Save and Discard that only saves on request, and other tools' text to start from. */
-function TextEditor({ id, label, hint, value, max, placeholder, saving = false, onSave, extra, sources = [] }: { readonly id: string; readonly label: string; readonly hint: ReactNode; readonly value: string; readonly max: number; readonly placeholder: string; readonly saving?: boolean; readonly onSave: (text: string) => void; readonly extra?: ReactNode; readonly sources?: readonly FoundInstructions[] }) {
+function TextEditor({ id, label, badge, meta, hint, value, max, placeholder, saving = false, onSave, extra, sources = [] }: { readonly id: string; readonly label: string; readonly badge: ReactNode; readonly meta?: ReactNode; readonly hint: ReactNode; readonly value: string; readonly max: number; readonly placeholder: string; readonly saving?: boolean; readonly onSave: (text: string) => void; readonly extra?: ReactNode; readonly sources?: readonly FoundInstructions[] }) {
   const [draft, setDraft] = useState(value)
   useEffect(() => setDraft(value), [value])
   const changed = draft !== value
@@ -1168,16 +1182,41 @@ function TextEditor({ id, label, hint, value, max, placeholder, saving = false, 
     return () => void unsavedEditors.delete(id)
   }, [changed, id])
   return (
-    <div className="setting-block" data-setting={id}>
-      <div className="setting-text">
-        <div className="setting-label">{label}</div>
-        <div className="setting-hint">{hint}</div>
+    <div className="instructions-card" data-setting={id}>
+      <div className="instructions-bar">
+        <div className="instructions-bar-meta">
+          {badge}
+          {meta}
+        </div>
+        <div className="instructions-bar-actions">
+          {sources.length > 0 && (
+            <Menu
+              align="end"
+              width={320}
+              items={[
+                { heading: "Add the text from", id: "heading" },
+                ...sources.map((source) => ({
+                  id: source.place,
+                  label: OTHER_TOOL_LABELS[source.tool],
+                  hint: source.place,
+                  onSelect: () => setDraft((current) => withImported(current, source.text).slice(0, max)),
+                })),
+              ]}
+              trigger={({ toggle, ref, open }) => (
+                <Button ref={ref} size="sm" icon={<Download size={12} />} className={cx(open && "is-active")} onClick={toggle}>
+                  Import from…
+                </Button>
+              )}
+            />
+          )}
+          {extra}
+        </div>
       </div>
       <textarea
         className="textarea instructions-editor"
         value={draft}
         maxLength={max}
-        rows={12}
+        rows={14}
         spellCheck={false}
         placeholder={placeholder}
         aria-label={label}
@@ -1190,29 +1229,10 @@ function TextEditor({ id, label, hint, value, max, placeholder, saving = false, 
         }}
       />
       <div className="instructions-foot">
-        <span className="instructions-count">{draft.length.toLocaleString()} / {max.toLocaleString()}</span>
-        {sources.length > 0 && (
-          <Menu
-            align="start"
-            side="top"
-            width={320}
-            items={[
-              { heading: "Add the text from", id: "heading" },
-              ...sources.map((source) => ({
-                id: source.place,
-                label: OTHER_TOOL_LABELS[source.tool],
-                hint: source.place,
-                onSelect: () => setDraft((current) => withImported(current, source.text).slice(0, max)),
-              })),
-            ]}
-            trigger={({ toggle, ref, open }) => (
-              <Button ref={ref} size="sm" icon={<Download size={12} />} className={cx(open && "is-active")} onClick={toggle}>
-                Import from…
-              </Button>
-            )}
-          />
-        )}
-        {extra}
+        <span className="instructions-count">
+          {draft.length.toLocaleString()} / {max.toLocaleString()}
+        </span>
+        {changed && <span className="instructions-unsaved">Unsaved changes</span>}
         <span className="instructions-spacer" />
         <Button size="sm" disabled={!changed || saving} onClick={() => setDraft(value)}>
           Discard
@@ -1221,6 +1241,11 @@ function TextEditor({ id, label, hint, value, max, placeholder, saving = false, 
           Save
         </Button>
       </div>
+      {hint !== undefined && (
+        <div className="instructions-foot">
+          <span className="setting-hint">{hint}</span>
+        </div>
+      )}
     </div>
   )
 }
@@ -1247,29 +1272,31 @@ function InstructionsSection() {
   const shown = project === undefined ? "all" : scope
   return (
     <div className="settings-page">
-      <Head title="Instructions" lead="What the agent should always know: conventions, commands to use, things to leave alone. Plain text or Markdown." />
-      <Row
-        id="instructions-scope"
-        label="Applies to"
-        hint={shown === "all" ? "Every thread in every project starts with these, on Runrail's own loop and on Claude Code and Codex." : `Only threads in ${project?.name ?? "this project"}. They come after the instructions for all projects.`}
-      >
-        <Segmented
-          label="Applies to"
-          value={shown}
-          disabled={project === undefined}
-          onChange={setScope}
-          options={[
-            { value: "all", label: "All projects" },
-            { value: "project", label: project === undefined ? "This project" : `Only ${project.name}`, title: project === undefined ? "Open a project first" : `Saved as AGENTS.md in ${project.name}` },
-          ]}
-        />
-      </Row>
+      <div className="settings-head-row" data-setting="instructions-scope">
+        <h2>Instructions</h2>
+        <div className="settings-head-actions">
+          <Segmented
+            label="Applies to"
+            value={shown}
+            disabled={project === undefined}
+            onChange={setScope}
+            options={[
+              { value: "all", label: "All projects" },
+              { value: "project", label: project === undefined ? "This project" : project.name, title: project === undefined ? "Open a project first" : `Saved as AGENTS.md in ${project.name}` },
+            ]}
+          />
+        </div>
+      </div>
+      <p className="settings-lead">
+        {shown === "all" ? "Applied to every thread across all projects (Runrail, Claude Code, and Codex)." : `Applied to threads in ${project?.name ?? "this project"} after global instructions.`}
+      </p>
       {shown === "all" || project === undefined ? (
         <TextEditor
           key="all"
           id="global-instructions"
           label="Instructions for all projects"
-          hint="Kept in Runrail. Running agents pick up a change once their turn ends."
+          badge={<span className="settings-pill">Global · Runrail</span>}
+          hint="Plain text or Markdown. Running agents pick up changes after their current turn."
           value={saved}
           max={MAX_INSTRUCTIONS}
           placeholder={"Prefer small, reviewable changes.\nRun the tests before saying a change works."}
@@ -1313,10 +1340,16 @@ function ProjectInstructionsEditor({ project, sources }: { readonly project: { r
     <TextEditor
       id="project-instructions"
       label={`Instructions for ${project.name}`}
+      badge={<span className="settings-pill is-mono">AGENTS.md</span>}
+      meta={
+        <>
+          {!file.exists && <span className="settings-pill">Not created yet</span>}
+          {file.claudeFile && <span className="settings-pill is-mono">+ CLAUDE.md</span>}
+        </>
+      }
       hint={
         <>
-          Saved as <code>AGENTS.md</code> in the project folder, where Codex and other agents read it too.{file.exists ? "" : " The file does not exist yet; saving creates it."}
-          {file.claudeFile && <> The project also has <code>CLAUDE.md</code>; the agent reads both.</>}
+          Saved in {project.name}, read by Runrail, Codex, and other agents.{file.claudeFile ? " Both AGENTS.md and CLAUDE.md are loaded." : ""}
           {error !== undefined && <span className="is-error"> {error}</span>}
         </>
       }
@@ -1354,6 +1387,7 @@ function SkillsSection() {
   const revision = useImportRevision((state) => state.skills)
   const [importing, setImporting] = useState(false)
   const [imported, setImported] = useState(0)
+  const [skillCount, setSkillCount] = useState<number | undefined>()
   const importFolder = (): void => {
     if (project === undefined) return
     setImporting(true)
@@ -1370,21 +1404,25 @@ function SkillsSection() {
   return (
     <div className="settings-page" data-setting="skills">
       <div className="settings-head-row">
-        <div>
-          <Head title="Skills" lead={project === undefined ? "Open a project to see its skills." : `For ${project.name}, and the ones every project shares. Switch one off to keep it out of this project.`} />
+        <div className="settings-title-wrap">
+          <h2>Skills</h2>
+          {skillCount !== undefined && <span className="settings-pill is-accent is-count">{skillCount}</span>}
         </div>
         {project !== undefined && (
           <div className="settings-head-actions">
-            <Button icon={<Download size={14} />} onClick={() => openDialog({ kind: "other-tools", section: "skills", projectId: project.id })} data-setting="skill-from-tools" title="Skills set up in Claude Code, Codex, opencode, and Pi">
+            <Button size="sm" icon={<Download size={14} />} onClick={() => openDialog({ kind: "other-tools", section: "skills", projectId: project.id })} data-setting="skill-from-tools" title="Skills set up in Claude Code, Codex, opencode, and Pi">
               From other tools…
             </Button>
-            <Button icon={<FolderOpen size={14} />} loading={importing} onClick={importFolder} data-setting="skill-import" title="Copy a folder with a SKILL.md into this project's .agents/skills">
-              Import a folder…
+            <Button size="sm" icon={<FolderOpen size={14} />} loading={importing} onClick={importFolder} data-setting="skill-import" title="Copy a folder with a SKILL.md into this project's .agents/skills">
+              Import folder…
             </Button>
           </div>
         )}
       </div>
-      {project !== undefined && <ProjectSkills projectId={project.id} reloadSignal={imported + revision} />}
+      <p className="settings-lead">
+        {project === undefined ? "Open a project to manage its skills." : `Reusable playbooks for ${project.name} and your global library. Toggle off to exclude from this project.`}
+      </p>
+      {project !== undefined && <ProjectSkills projectId={project.id} reloadSignal={imported + revision} onCountChange={setSkillCount} />}
     </div>
   )
 }
@@ -1392,24 +1430,55 @@ function SkillsSection() {
 function Subagents() {
   const project = useSettingsProject()
   const catalog = useCatalog(project?.id)
+  const [creating, setCreating] = useState(false)
+  const [agentCount, setAgentCount] = useState<number | undefined>()
+  const totalCount = agentCount === undefined ? undefined : agentCount + catalog.agents.length
   return (
     <div className="settings-page" data-setting="subagents">
-      <Head title="Subagents" lead="Specialists the main agent can hand part of a task to. Each runs with its own context and reports back. Claude Code threads use these; Runrail's own loop does not hand work to subagents yet." />
-      {project === undefined ? <p className="setting-hint">Open a project to see its subagents.</p> : <SubagentEditor project={project} />}
-      {project !== undefined && catalog.agents.length > 0 && <h3>Offered by the engine</h3>}
+      <div className="settings-head-row">
+        <div className="settings-title-wrap">
+          <h2>Subagents</h2>
+          {totalCount !== undefined && <span className="settings-pill is-accent is-count">{totalCount}</span>}
+        </div>
+        {project !== undefined && (
+          <div className="settings-head-actions">
+            <Button size="sm" icon={<Download size={14} />} disabled={creating} title="Subagents set up in Claude Code and opencode" onClick={() => openDialog({ kind: "other-tools", section: "agents", projectId: project.id })} data-setting="subagent-import">
+              From other tools…
+            </Button>
+            <Button size="sm" variant="primary" icon={<Plus size={14} />} disabled={creating} onClick={() => setCreating(true)}>
+              Add subagent
+            </Button>
+          </div>
+        )}
+      </div>
+      <p className="settings-lead">Specialists the main agent can delegate tasks to with their own context. Used by Claude Code threads.</p>
+      {project === undefined ? (
+        <p className="setting-hint">Open a project to manage its subagents.</p>
+      ) : (
+        <SubagentEditor project={project} creating={creating} onCreatingChange={setCreating} onCountChange={setAgentCount} />
+      )}
       {project !== undefined && catalog.agents.length > 0 && (
-        <ul className="settings-list">
-          {catalog.agents.map((agent) => (
-            <li key={agent.id} className="settings-list-row">
-              <Bot size={14} className="muted" />
-              <span className="settings-list-text">
-                <span className="settings-list-title">{agent.role ?? agent.id}</span>
-                {agent.description !== undefined && <span className="settings-list-hint">{agent.description}</span>}
-              </span>
-              {agent.capabilities !== undefined && agent.capabilities.length > 0 && <span className="settings-list-meta">{agent.capabilities.length === 1 ? "1 capability" : `${String(agent.capabilities.length)} capabilities`}</span>}
-            </li>
-          ))}
-        </ul>
+        <>
+          <h3>Offered by the engine</h3>
+          <ul className="entry-list">
+            {catalog.agents.map((agent) => (
+              <li key={agent.id} className="entry-row">
+                <span className="entry-mark" aria-hidden="true">
+                  <Bot size={14} />
+                </span>
+                <span className="entry-text">
+                  <span className="entry-head">
+                    <span className="entry-name">{agent.role ?? agent.id}</span>
+                    {agent.capabilities !== undefined && agent.capabilities.length > 0 && (
+                      <span className="settings-pill is-info">{agent.capabilities.length === 1 ? "1 capability" : `${String(agent.capabilities.length)} capabilities`}</span>
+                    )}
+                  </span>
+                  {agent.description !== undefined && <span className="entry-scope">{agent.description}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </div>
   )
@@ -1458,20 +1527,32 @@ function GithubEventRelaySettings() {
       ? "Off by default. Connect the GitHub App only if you want CI event notices while Runrail is closed; local polling remains the fallback."
       : status?.message ?? "Checking GitHub event relay configuration…"
   return (
-    <section className="github-relay-settings" data-setting="github-event-relay" aria-label="GitHub CI event relay">
-      <div className="github-relay-copy">
-        <h3><GitPullRequest size={14} /> GitHub CI event relay</h3>
-        <p className="setting-hint">{detail}</p>
-        {error !== undefined && <p className="setting-hint is-error" role="alert">{error}</p>}
+    <div className="settings-card" data-setting="github-event-relay" aria-label="GitHub CI event relay">
+      <div className="settings-card-row">
+        <div className="settings-card-row-main">
+          <span className="entry-mark" aria-hidden="true">
+            <GitPullRequest size={14} />
+          </span>
+          <div className="settings-card-row-copy">
+            <div className="settings-card-row-title">
+              <span>GitHub CI event relay</span>
+              {status?.state === "paired" && <span className="settings-pill is-ok">Connected</span>}
+            </div>
+            <span className="settings-card-row-hint">{detail}</span>
+            {error !== undefined && <span className="setting-hint is-error" role="alert">{error}</span>}
+          </div>
+        </div>
+        {status?.state === "paired" ? (
+          <Button size="sm" disabled={busy} loading={busy} onClick={() => void unpair()}>
+            Disconnect
+          </Button>
+        ) : (
+          <Button size="sm" variant="secondary" disabled={busy || status?.state === "not-configured"} loading={busy} onClick={() => void pair()}>
+            Connect GitHub App
+          </Button>
+        )}
       </div>
-      {status?.state === "paired" ? (
-        <Button size="sm" disabled={busy} loading={busy} onClick={() => void unpair()}>Disconnect</Button>
-      ) : (
-        <Button size="sm" variant="secondary" disabled={busy || status?.state === "not-configured"} loading={busy} onClick={() => void pair()}>
-          Connect GitHub App
-        </Button>
-      )}
-    </section>
+    </div>
   )
 }
 
@@ -1480,6 +1561,7 @@ function Projects() {
   const projects = useApp((state) => state.projects)
   const threads = useApp((state) => state.threads)
   const hosts = useCodeHostRecords()
+  const [expanded, setExpanded] = useState<string | undefined>()
   // Opening the page reads each folder's remotes again, so a remote added on disk shows up.
   useEffect(() => {
     void readAllProjectGit(30_000)
@@ -1487,98 +1569,150 @@ function Projects() {
   return (
     <div className="settings-page" data-setting="projects">
       <div className="settings-head-row">
-        <div>
-          <Head title="Projects" lead="Folders Runrail works in, and the git host each is on. Removing one takes it and its threads out of the sidebar; nothing on disk is deleted." />
+        <div className="settings-title-wrap">
+          <h2>Projects</h2>
+          {projects.length > 0 && <span className="settings-pill is-accent is-count">{projects.length}</span>}
         </div>
-        <Button size="sm" icon={<Plus size={14} />} onClick={() => void pickProject()}>
+        <Button size="sm" variant="primary" icon={<Plus size={14} />} onClick={() => void pickProject()}>
           Add project
         </Button>
       </div>
-      <GithubEventRelaySettings />
-      <p className="setting-hint" data-setting="project-git">
-        Each project shows the git host its folder is on. Confirm a host Runrail only guessed, and choose whether pull requests on GitHub use your own GitHub CLI sign-in.
-      </p>
-      <p className="setting-hint" data-setting="browser-sign-ins">
-        Browser previews keep no cookies. A project can keep its sign-ins instead: they are saved sealed, with the key in your {words.keychain}, and the next preview of that project starts signed in. Agents using that project's browser tabs act signed in too.
+      <p className="settings-lead" data-setting="browser-sign-ins">
+        Folders Runrail works in. Expand a project to add related folders, keep browser preview sign-ins, or confirm a git host. Removing one only takes it out of the sidebar.
       </p>
       {projects.length === 0 ? (
-        <p className="setting-hint">No projects yet.</p>
+        <div className="entry-empty">
+          <FolderOpen size={18} />
+          <span>No projects yet. Add a folder to start working in it.</span>
+        </div>
       ) : (
-        <ul className="settings-list project-cards">
+        <ul className="entry-list project-compact-list">
           {projects.map((project) => {
             const count = threads.filter((thread) => thread.projectId === project.id && thread.archived !== true).length
+            const gitRow = projectGitRow(project, hosts.records)
+            const folderCount = project.folders?.length ?? 0
+            const isOpen = expanded === project.id
+            const pathLabel = project.remote === undefined ? compactPath(project.path) : `${project.remote.host}:${project.path}`
             return (
-              <li key={project.id} className="project-card" data-setting={`project-${project.id}`}>
-                <div className="project-card-head">
-                  <FolderOpen size={14} className="muted" />
-                  <span className="settings-list-text">
-                    <span className="settings-list-title">{project.name}</span>
-                    <span className="settings-list-hint" title={project.remote === undefined ? project.path : `${project.remote.host}:${project.path}`}>
-                      {project.remote === undefined ? compactPath(project.path) : `${project.remote.host}:${project.path}`} · {count === 0 ? "no threads yet" : plural(count, "thread")}
-                    </span>
-                  </span>
-                  {project.remote === undefined && (
-                    <IconButton label={words.reveal} size="sm" onClick={() => void reveal(project.path)}>
-                      <FolderOpen size={14} />
-                    </IconButton>
-                  )}
-                  <IconButton
-                    label={`Remove ${project.name}`}
-                    size="sm"
-                    onClick={() =>
-                      confirmAction({
-                        title: `Remove ${project.name}?`,
-                        body: "The project and its threads leave the sidebar. Files on disk and engine history are not deleted.",
-                        confirm: "Remove",
-                        danger: true,
-                        onConfirm: () => void closeProject(project.id),
-                      })
-                    }
+              <li key={project.id} className={cx("project-compact-item", isOpen && "is-open")} data-setting={`project-${project.id}`}>
+                <div className="project-compact-row">
+                  <button
+                    type="button"
+                    className="project-compact-toggle"
+                    aria-expanded={isOpen}
+                    aria-label={`${isOpen ? "Collapse" : "Configure"} ${project.name}`}
+                    onClick={() => setExpanded(isOpen ? undefined : project.id)}
                   >
-                    <Trash size={14} />
-                  </IconButton>
+                    <ProjectBadge id={project.id} name={project.name} size="md" />
+                    <span className="entry-text">
+                      <span className="entry-head">
+                        <span className="entry-name">{project.name}</span>
+                        {gitRow.host !== undefined && (
+                          <span className={cx("settings-pill", gitRow.answer === "ask" && "is-warn")}>
+                            <GitBranch size={11} />
+                            {gitRow.answer === "ask" ? "Confirm host" : gitRow.text}
+                          </span>
+                        )}
+                        {folderCount > 0 && <span className="settings-pill is-info">+{plural(folderCount, "folder")}</span>}
+                        {project.browserSignIns === true && <span className="settings-pill is-ok">Saved sign-ins</span>}
+                      </span>
+                      <span className="entry-scope" title={project.remote === undefined ? project.path : `${project.remote.host}:${project.path}`}>
+                        {pathLabel} · {count === 0 ? "no threads" : plural(count, "thread")}
+                      </span>
+                    </span>
+                    <span className="project-compact-chevron" aria-hidden="true">
+                      {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                    </span>
+                  </button>
+                  <span className="entry-actions">
+                    {project.remote === undefined && (
+                      <IconButton label={words.reveal} size="sm" onClick={() => void reveal(project.path)}>
+                        <FolderOpen size={14} />
+                      </IconButton>
+                    )}
+                    <IconButton
+                      label={`Remove ${project.name}`}
+                      size="sm"
+                      onClick={() =>
+                        confirmAction({
+                          title: `Remove ${project.name}?`,
+                          body: "The project and its threads leave the sidebar. Files on disk and engine history are not deleted.",
+                          confirm: "Remove",
+                          danger: true,
+                          onConfirm: () => void closeProject(project.id),
+                        })
+                      }
+                    >
+                      <Trash size={14} />
+                    </IconButton>
+                  </span>
                 </div>
-                <div className="project-card-details">
-                  <ProjectGitLine project={project} records={hosts.records} onChanged={hosts.reload} />
-                  {/* Related folders and browser sign-ins are this Mac's; a remote project has neither. */}
-                  {project.remote === undefined && <ProjectFolders project={project} />}
-                  {project.remote === undefined && <ProjectSignIns project={project} />}
-                </div>
+                {isOpen && (
+                  <div className="project-compact-drawer">
+                    <ProjectGitLine project={project} records={hosts.records} onChanged={hosts.reload} />
+                    {project.remote === undefined && <ProjectFolders project={project} />}
+                    {project.remote === undefined && <ProjectSignIns project={project} />}
+                  </div>
+                )}
               </li>
             )
           })}
         </ul>
       )}
       {hosts.problem !== undefined && <p className="setting-hint is-error">{hosts.problem}</p>}
-      <RemoteMachines />
     </div>
   )
 }
 
 function ImportSection() {
   const project = useSettingsProject()
+  const tiles = [
+    { id: "skills" as const, title: "Skills", hint: "Claude Code, Codex, opencode, Pi", icon: <Sparkles size={14} />, action: () => project !== undefined && openDialog({ kind: "other-tools", section: "skills", projectId: project.id }), needsProject: true },
+    { id: "servers" as const, title: "MCP servers", hint: "Claude Code, Codex, Cursor, Gemini CLI", icon: <Cable size={14} />, action: () => project !== undefined && openDialog({ kind: "other-tools", section: "servers", projectId: project.id }), needsProject: true },
+    { id: "agents" as const, title: "Subagents", hint: "Claude Code, opencode", icon: <Bot size={14} />, action: () => project !== undefined && openDialog({ kind: "other-tools", section: "agents", projectId: project.id }), needsProject: true },
+    { id: "instructions" as const, title: "Instructions", hint: "Import global or project rules", icon: <FileText size={14} />, action: () => set({ settings: "instructions" }), needsProject: false },
+  ]
   return (
     <div className="settings-page">
-      <Head title="Import" lead="Continue work you started in another tool. Runrail copies the transcript into a new thread and leaves the original untouched." />
-      <Row id="import-sessions" label="Import sessions" hint={project === undefined ? "Open a project first; sessions are listed per folder." : `Sessions other coding tools recorded for ${project.name}.`}>
-        <Button size="sm" disabled={project === undefined} onClick={() => project !== undefined && openDialog({ kind: "import", projectId: project.id })}>
-          Choose sessions…
-        </Button>
-      </Row>
-      <h3 data-setting="import-from-tools">Skills, MCP servers, and subagents from other tools</h3>
-      <p className="setting-hint">Claude Code, Codex, Cursor, Gemini CLI, opencode, and Pi keep their own. Pick what to bring over; tokens and other secret values are never copied.</p>
-      <div className="settings-head-actions is-wrapping">
-        {(["skills", "servers", "agents"] as const).map((section) => (
-          <Button key={section} size="sm" icon={<Download size={14} />} disabled={project === undefined} title={project === undefined ? "Open a project first" : undefined} onClick={() => project !== undefined && openDialog({ kind: "other-tools", section, projectId: project.id })}>
-            {section === "skills" ? "Skills…" : section === "servers" ? "MCP servers…" : "Subagents…"}
+      <Head title="Import" lead="Bring over sessions, tools, and providers from other coding apps. Originals are never modified and secrets are never copied." />
+      <h3>Past coding sessions</h3>
+      <div className="settings-card" data-setting="import-sessions">
+        <div className="settings-card-row">
+          <div className="settings-card-row-main">
+            <span className="entry-mark" aria-hidden="true">
+              <History size={14} />
+            </span>
+            <div className="settings-card-row-copy">
+              <div className="settings-card-row-title">Import sessions</div>
+              <span className="settings-card-row-hint">
+                {project === undefined ? "Open a project first; sessions are listed per folder." : `Copy transcripts recorded by other tools for ${project.name} into new threads.`}
+              </span>
+            </div>
+          </div>
+          <Button size="sm" variant="primary" disabled={project === undefined} onClick={() => project !== undefined && openDialog({ kind: "import", projectId: project.id })}>
+            Choose sessions…
           </Button>
+        </div>
+      </div>
+      <h3 data-setting="import-from-tools">Bring over from other tools</h3>
+      <div className="import-grid">
+        {tiles.map((tile) => (
+          <div key={tile.id} className="import-tile">
+            <span className="entry-mark" aria-hidden="true">
+              {tile.icon}
+            </span>
+            <div className="import-tile-copy">
+              <span className="import-tile-title">{tile.title}</span>
+              <span className="import-tile-hint">{tile.hint}</span>
+            </div>
+            <Button size="sm" disabled={tile.needsProject && project === undefined} title={tile.needsProject && project === undefined ? "Open a project first" : undefined} onClick={tile.action}>
+              {tile.id === "instructions" ? "Open" : "Import…"}
+            </Button>
+          </div>
         ))}
-        <Button size="sm" icon={<FileText size={14} />} onClick={() => set({ settings: "instructions" })}>
-          Instructions
-        </Button>
       </div>
       <h3 data-setting="import-providers">Providers from other tools</h3>
-      <p className="setting-hint">Providers Codex, Pi, and opencode are set up with. Runrail reads their addresses and variable names only; a key written in their files is never copied.</p>
+      <p className="setting-hint">Addresses and environment variable names found in Codex, Pi, and opencode.</p>
       <ImportProviders />
     </div>
   )
@@ -1933,47 +2067,64 @@ function Permissions() {
 
 function Shortcuts() {
   const sendKey = useApp((state) => state.prefs.sendKey)
+  const [query, setQuery] = useState("")
   const composer = [
-    { keys: sendKey === "enter" ? "enter" : "mod+enter", label: "Send, or queue while the agent works" },
-    { keys: "shift+enter", label: "New line" },
-    { keys: sendKey === "enter" ? "mod+enter" : "mod+alt+enter", label: "Steer the running turn" },
-    { keys: "escape", label: "Stop the agent" },
-    { keys: "@", label: "Mention a file" },
-    { keys: "/", label: "Slash commands" },
-    { keys: "shift+tab", label: "Switch between Ask, Auto-edit, and Plan" },
+    { id: "composer-send", keys: sendKey === "enter" ? "enter" : "mod+enter", label: "Send, or queue while the agent works" },
+    { id: "composer-newline", keys: "shift+enter", label: "New line" },
+    { id: "composer-steer", keys: sendKey === "enter" ? "mod+enter" : "mod+alt+enter", label: "Steer the running turn" },
+    { id: "composer-stop", keys: "escape", label: "Stop the agent" },
+    { id: "composer-mention", keys: "@", label: "Mention a file" },
+    { id: "composer-slash", keys: "/", label: "Slash commands" },
+    { id: "composer-mode", keys: "shift+tab", label: "Switch between Ask, Auto-edit, and Plan" },
   ]
-  const groups = ["General", "Go to", "Layout", "Threads"] as const
+  const q = query.trim().toLowerCase()
+  const matches = (item: { readonly label: string; readonly keys: string }): boolean => q.length === 0 || item.label.toLowerCase().includes(q) || item.keys.toLowerCase().includes(q)
+  const sections = [
+    ...(["General", "Go to", "Layout", "Threads"] as const).map((group) => ({
+      title: group,
+      items: SHORTCUTS.filter((item) => item.group === group && matches(item)),
+    })),
+    { title: "Composer", items: composer.filter(matches) },
+  ].filter((section) => section.items.length > 0)
   return (
     <div className="settings-page" data-setting="shortcuts">
-      <Head title="Shortcuts" />
-      {groups.map((group) => (
-        <section key={group}>
-          <h3>{group}</h3>
-          <dl className="shortcut-list">
-            {SHORTCUTS.filter((item) => item.group === group).map((item) => (
-              <div key={item.id} className="shortcut-row">
-                <dt>{item.label}</dt>
-                <dd>
-                  <Kbd keys={item.keys} />
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      ))}
-      <section>
-        <h3>Composer</h3>
-        <dl className="shortcut-list">
-          {composer.map((item) => (
-            <div key={item.label} className="shortcut-row">
-              <dt>{item.label}</dt>
-              <dd>
-                <Kbd keys={item.keys} />
-              </dd>
+      <Head title="Shortcuts" lead="Keyboard shortcuts across navigation, inspector panels, threads, and the composer." />
+      <label className="skills-search">
+        <Search size={14} aria-hidden="true" />
+        <input value={query} placeholder="Filter shortcuts…" aria-label="Filter shortcuts" onChange={(event) => setQuery(event.target.value)} />
+        {query.length > 0 && (
+          <button type="button" className="search-clear" aria-label="Clear filter" onClick={() => setQuery("")}>
+            <X size={12} />
+          </button>
+        )}
+      </label>
+      {sections.length === 0 ? (
+        <div className="entry-empty">
+          <Keyboard size={16} />
+          <span>No shortcuts match “{query.trim()}”.</span>
+        </div>
+      ) : (
+        sections.map((section) => (
+          <section key={section.title}>
+            <h3>
+              <span>{section.title}</span>
+              <span className="settings-pill is-count">{section.items.length}</span>
+            </h3>
+            <div className="settings-card">
+              <dl className="shortcut-list">
+                {section.items.map((item) => (
+                  <div key={item.id} className="shortcut-row">
+                    <dt>{item.label}</dt>
+                    <dd>
+                      <Kbd keys={item.keys} />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
             </div>
-          ))}
-        </dl>
-      </section>
+          </section>
+        ))
+      )}
     </div>
   )
 }

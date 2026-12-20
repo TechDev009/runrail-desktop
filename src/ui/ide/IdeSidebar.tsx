@@ -2,7 +2,7 @@ import { useVirtualizer } from "@tanstack/react-virtual"
 import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, FolderPlus, GitBranch, ListTree, Lock, RefreshCw, Search, ShieldCheck, SquarePen, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { pickProject, startNewThread } from "../../app/actions"
-import { useFiles } from "../../app/catalog"
+import { loadDirectory, useFiles } from "../../app/catalog"
 import { fcgFetchOutline, sanitizeFcgQuery } from "../../app/fcg"
 import { openIdeFile, resolveIdeThreadId, setIdeSidebarTab, useIde, type IdeSidebarTab } from "../../app/ide"
 import { buildAgentPresenceMap, ownerThreadsForPath, presenceSignature, runIdeAdversarialReview, useIdeSwarm, type AgentPresence } from "../../app/ideSwarm"
@@ -12,7 +12,7 @@ import type { FcgFindHit, FcgLspSymbol, FcgOutlineEntry } from "../../host/types
 import { basename } from "../../lib/format"
 import { rank } from "../../lib/fuzzy"
 import type { GitEntry, WorkspaceEntry } from "../../protocol/schemas"
-import { Button, cx, IconButton, Menu, Spinner, StatusIcon, statusLabel, type MenuEntry } from "../common"
+import { Button, cx, IconButton, Menu, ProjectBadge, Spinner, StatusIcon, statusLabel, type MenuEntry } from "../common"
 import { useDebounced, useGit, useProject, useThread } from "../hooks"
 
 /**
@@ -58,12 +58,29 @@ function buildTree(entries: readonly WorkspaceEntry[]): TreeNode[] {
   return root.children
 }
 
-function flattenTree(tree: readonly TreeNode[], open: ReadonlySet<string>): readonly { readonly node: TreeNode; readonly depth: number }[] {
-  const rows: { readonly node: TreeNode; readonly depth: number }[] = []
+type FlatRow =
+  | { readonly kind: "node"; readonly node: TreeNode; readonly depth: number; readonly key: string }
+  | { readonly kind: "status"; readonly parentPath: string; readonly depth: number; readonly status: "loading" | "empty"; readonly key: string }
+
+function flattenTree(
+  tree: readonly TreeNode[],
+  open: ReadonlySet<string>,
+  loadingDirs: ReadonlySet<string>,
+  loadedDirs: ReadonlySet<string>,
+): readonly FlatRow[] {
+  const rows: FlatRow[] = []
   const walk = (nodes: readonly TreeNode[], depth: number): void => {
     for (const node of nodes) {
-      rows.push({ node, depth })
-      if (node.type === "directory" && open.has(node.path)) walk(node.children, depth + 1)
+      rows.push({ kind: "node", node, depth, key: node.path })
+      if (node.type === "directory" && open.has(node.path)) {
+        if (node.children.length > 0) {
+          walk(node.children, depth + 1)
+        } else if (loadingDirs.has(node.path)) {
+          rows.push({ kind: "status", parentPath: node.path, depth: depth + 1, status: "loading", key: `loading:${node.path}` })
+        } else if (loadedDirs.has(node.path)) {
+          rows.push({ kind: "status", parentPath: node.path, depth: depth + 1, status: "empty", key: `empty:${node.path}` })
+        }
+      }
     }
   }
   walk(tree, 0)
@@ -160,7 +177,7 @@ export function IdeSidebar() {
           items={pickerItems}
           trigger={({ toggle, ref, open }) => (
             <button ref={ref} type="button" className={cx("ide-ws-btn", open && "is-open")} onClick={toggle} title={workspaceRoot ?? project?.path}>
-              <Folder size={14} className="ide-ws-icon" />
+              {project !== undefined ? <ProjectBadge id={project.id} name={project.name} size="sm" className="ide-ws-icon" /> : <Folder size={14} className="ide-ws-icon" />}
               <span className="ide-ws-text">
                 <span className="ide-ws-name">{project?.name ?? "Select project"}</span>
                 <span className="ide-ws-branch">
@@ -264,7 +281,18 @@ function IdeFilesTab({
   const [query, setQuery] = useState("")
   const debounced = useDebounced(query, 80)
   const [openDirs, setOpenDirs] = useState<ReadonlySet<string>>(() => new Set(["src"]))
+  const [extraEntries, setExtraEntries] = useState<ReadonlyMap<string, WorkspaceEntry>>(() => new Map())
+  const [loadingDirs, setLoadingDirs] = useState<ReadonlySet<string>>(() => new Set())
+  const [loadedDirs, setLoadedDirs] = useState<ReadonlySet<string>>(() => new Set())
+  const genRef = useRef(0)
   const scrollRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    genRef.current += 1
+    setExtraEntries(new Map())
+    setLoadingDirs(new Set())
+    setLoadedDirs(new Set())
+  }, [threadId, projectId])
 
   useEffect(() => {
     const refresh = (): void => {
@@ -296,28 +324,82 @@ function IdeFilesTab({
     return dirs
   }, [statusMap])
 
-  const tree = useMemo(() => buildTree(files.entries), [files.entries])
+  const allEntries = useMemo(() => {
+    if (extraEntries.size === 0) return files.entries
+    const byPath = new Map<string, WorkspaceEntry>()
+    for (const entry of files.entries) byPath.set(entry.path, entry)
+    for (const entry of extraEntries.values()) byPath.set(entry.path, entry)
+    return [...byPath.values()]
+  }, [files.entries, extraEntries])
+
+  const tree = useMemo(() => buildTree(allEntries), [allEntries])
   const matches = useMemo(
-    () => (debounced.trim().length === 0 ? undefined : rank(debounced.trim(), files.entries.filter((e) => e.type === "file"), (e) => e.path, 150)),
-    [debounced, files.entries],
+    () => (debounced.trim().length === 0 ? undefined : rank(debounced.trim(), allEntries.filter((e) => e.type === "file"), (e) => e.path, 150)),
+    [debounced, allEntries],
   )
-  const rows = useMemo(() => (matches === undefined ? flattenTree(tree, openDirs) : []), [matches, tree, openDirs])
+  const rows = useMemo(
+    () => (matches === undefined ? flattenTree(tree, openDirs, loadingDirs, loadedDirs) : []),
+    [matches, tree, openDirs, loadingDirs, loadedDirs],
+  )
 
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => ROW_HEIGHT,
-    getItemKey: (index) => rows[index]?.node.path ?? index,
+    getItemKey: (index) => rows[index]?.key ?? index,
     overscan: 14,
   })
 
-  const toggleDir = (path: string): void => {
+  const fetchDir = (path: string): void => {
+    if (projectId === undefined || loadingDirs.has(path) || loadedDirs.has(path)) return
+    const gen = genRef.current
+    setLoadingDirs((prev) => new Set(prev).add(path))
+    void loadDirectory(threadId, projectId, path)
+      .then((res) => {
+        if (genRef.current !== gen) return
+        if (res.entries.length > 0) {
+          setExtraEntries((prev) => {
+            const next = new Map(prev)
+            for (const entry of res.entries) next.set(entry.path, entry)
+            return next
+          })
+        }
+        setLoadedDirs((prev) => new Set(prev).add(path))
+      })
+      .catch(() => {
+        if (genRef.current !== gen) return
+        setLoadedDirs((prev) => new Set(prev).add(path))
+      })
+      .finally(() => {
+        if (genRef.current !== gen) return
+        setLoadingDirs((prev) => {
+          if (!prev.has(path)) return prev
+          const next = new Set(prev)
+          next.delete(path)
+          return next
+        })
+      })
+  }
+
+  const toggleDir = (node: TreeNode): void => {
+    const opening = !openDirs.has(node.path)
     setOpenDirs((prev) => {
       const next = new Set(prev)
-      if (next.has(path)) next.delete(path)
-      else next.add(path)
+      if (opening) next.add(node.path)
+      else next.delete(node.path)
       return next
     })
+    if (opening && node.children.length === 0 && !loadedDirs.has(node.path)) {
+      fetchDir(node.path)
+    }
+  }
+
+  const handleRefresh = (): void => {
+    genRef.current += 1
+    setExtraEntries(new Map())
+    setLoadingDirs(new Set())
+    setLoadedDirs(new Set())
+    files.reload()
   }
 
   return (
@@ -348,15 +430,15 @@ function IdeFilesTab({
             </button>
           )}
         </label>
-        <IconButton label="Refresh files" size="sm" onClick={files.reload} disabled={files.loading}>
+        <IconButton label="Refresh files" size="sm" onClick={handleRefresh} disabled={files.loading}>
           {files.loading ? <Spinner size={12} /> : <RefreshCw size={12} />}
         </IconButton>
       </div>
 
       <div ref={scrollRef} className="sidebar-scroll ide-file-tree" role="tree" aria-label="Workspace files">
-        {files.error !== undefined && files.entries.length === 0 ? (
+        {files.error !== undefined && allEntries.length === 0 ? (
           <div className="sidebar-note">{files.error}</div>
-        ) : files.loading && files.entries.length === 0 ? (
+        ) : files.loading && allEntries.length === 0 ? (
           <div className="pane-loading">
             <Spinner size={12} /> Indexing files…
           </div>
@@ -395,64 +477,95 @@ function IdeFilesTab({
         ) : rows.length === 0 ? (
           <div className="sidebar-note">No files in this workspace.</div>
         ) : (
-          <div className="virtual-list" style={{ height: virtualizer.getTotalSize() }}>
-            {virtualizer.getVirtualItems().map((item) => {
-              const row = rows[item.index]
-              if (row === undefined) return null
-              const { node, depth } = row
-              const isOpen = openDirs.has(node.path)
-              const letter = node.type === "file" ? gitLetter(statusMap.get(node.path)) : undefined
-              const dirty = node.type === "directory" && dirtyDirs.has(node.path)
-              const active = node.type === "file" && activeTabKey !== undefined && activePath === node.path
-              const fileAgents = node.type === "file" ? presenceMap.get(node.path) : undefined
-              const dirAgent = node.type === "directory" ? presenceDirs.get(node.path) : undefined
-              const siblingOwners = hasAnyScopes
-                ? ownerThreadsForPath(projectId, node.path, allThreads, scopesByThread).filter((o) => o.threadId !== threadId)
-                : []
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  role="treeitem"
-                  aria-level={depth + 1}
-                  aria-expanded={node.type === "directory" ? isOpen : undefined}
-                  className={cx("ide-tree-row", "virtual-row", active && "is-active")}
-                  style={{ top: item.start, paddingLeft: 8 + depth * 13 }}
-                  title={node.path}
-                  onClick={() => (node.type === "directory" ? toggleDir(node.path) : openIdeFile(threadId, node.path))}
-                >
-                  {node.type === "directory" ? (
-                    <>
-                      {isOpen ? <ChevronDown size={12} className="ide-tree-caret" /> : <ChevronRight size={12} className="ide-tree-caret" />}
-                      {isOpen ? <FolderOpen size={13} className="ide-tree-icon is-dir" /> : <Folder size={13} className="ide-tree-icon is-dir" />}
-                    </>
-                  ) : (
-                    <>
+          <>
+            {files.truncated && (
+              <div className="sidebar-note">Large workspace: folders load on demand. Use the filter to find files.</div>
+            )}
+            <div className="virtual-list" style={{ height: virtualizer.getTotalSize() }}>
+              {virtualizer.getVirtualItems().map((item) => {
+                const row = rows[item.index]
+                if (row === undefined) return null
+                if (row.kind === "status") {
+                  return (
+                    <div
+                      key={item.key}
+                      className="ide-tree-row virtual-row muted"
+                      style={{ top: item.start, paddingLeft: 8 + row.depth * 13 }}
+                    >
                       <span className="ide-tree-caret" />
-                      <FileText size={13} className="ide-tree-icon" />
-                    </>
-                  )}
-                  <span className={cx("ide-tree-name", dirty && "is-dirty", letter !== undefined && `change-${letter.letter}`)}>{node.name}</span>
-                  {siblingOwners.length > 0 && (
-                    <span className="ide-tree-lock" title={`Soft-locked by ${siblingOwners.map((o) => `${o.title} (${o.pattern})`).join(", ")}`}>
-                      <Lock size={10} />
-                    </span>
-                  )}
-                  {fileAgents !== undefined && fileAgents.length > 0 ? (
-                    <span className="ide-tree-presence" title={fileAgents.map((a) => `${a.title} (${a.toolName})`).join(", ")}>
-                      {fileAgents.map((a) => (
-                        <span key={a.threadId} className={cx("ide-presence-dot", `is-c${String(a.colorIndex)}`)} />
-                      ))}
-                    </span>
-                  ) : dirAgent !== undefined ? (
-                    <span className="ide-tree-presence" title={`Active agent in folder: ${dirAgent.title}`}>
-                      <span className={cx("ide-presence-dot", `is-c${String(dirAgent.colorIndex)}`)} />
-                    </span>
-                  ) : null}
-                </button>
-              )
-            })}
-          </div>
+                      {row.status === "loading" ? (
+                        <>
+                          <Spinner size={11} />
+                          <span className="ide-tree-name">Loading…</span>
+                        </>
+                      ) : (
+                        <span className="ide-tree-name">(empty)</span>
+                      )}
+                    </div>
+                  )
+                }
+                const { node, depth } = row
+                const isOpen = openDirs.has(node.path)
+                const isLoadingDir = node.type === "directory" && loadingDirs.has(node.path)
+                const letter = node.type === "file" ? gitLetter(statusMap.get(node.path)) : undefined
+                const dirty = node.type === "directory" && dirtyDirs.has(node.path)
+                const active = node.type === "file" && activeTabKey !== undefined && activePath === node.path
+                const fileAgents = node.type === "file" ? presenceMap.get(node.path) : undefined
+                const dirAgent = node.type === "directory" ? presenceDirs.get(node.path) : undefined
+                const siblingOwners = hasAnyScopes
+                  ? ownerThreadsForPath(projectId, node.path, allThreads, scopesByThread).filter((o) => o.threadId !== threadId)
+                  : []
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    role="treeitem"
+                    aria-level={depth + 1}
+                    aria-expanded={node.type === "directory" ? isOpen : undefined}
+                    className={cx("ide-tree-row", "virtual-row", active && "is-active")}
+                    style={{ top: item.start, paddingLeft: 8 + depth * 13 }}
+                    title={node.path}
+                    onClick={() => (node.type === "directory" ? toggleDir(node) : openIdeFile(threadId, node.path))}
+                  >
+                    {node.type === "directory" ? (
+                      <>
+                        {isOpen ? <ChevronDown size={12} className="ide-tree-caret" /> : <ChevronRight size={12} className="ide-tree-caret" />}
+                        {isLoadingDir ? (
+                          <Spinner size={12} />
+                        ) : isOpen ? (
+                          <FolderOpen size={13} className="ide-tree-icon is-dir" />
+                        ) : (
+                          <Folder size={13} className="ide-tree-icon is-dir" />
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <span className="ide-tree-caret" />
+                        <FileText size={13} className="ide-tree-icon" />
+                      </>
+                    )}
+                    <span className={cx("ide-tree-name", dirty && "is-dirty", letter !== undefined && `change-${letter.letter}`)}>{node.name}</span>
+                    {siblingOwners.length > 0 && (
+                      <span className="ide-tree-lock" title={`Soft-locked by ${siblingOwners.map((o) => `${o.title} (${o.pattern})`).join(", ")}`}>
+                        <Lock size={10} />
+                      </span>
+                    )}
+                    {fileAgents !== undefined && fileAgents.length > 0 ? (
+                      <span className="ide-tree-presence" title={fileAgents.map((a) => `${a.title} (${a.toolName})`).join(", ")}>
+                        {fileAgents.map((a) => (
+                          <span key={a.threadId} className={cx("ide-presence-dot", `is-c${String(a.colorIndex)}`)} />
+                        ))}
+                      </span>
+                    ) : dirAgent !== undefined ? (
+                      <span className="ide-tree-presence" title={`Active agent in folder: ${dirAgent.title}`}>
+                        <span className={cx("ide-presence-dot", `is-c${String(dirAgent.colorIndex)}`)} />
+                      </span>
+                    ) : null}
+                  </button>
+                )
+              })}
+            </div>
+          </>
         )}
       </div>
     </div>
