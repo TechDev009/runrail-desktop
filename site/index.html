@@ -3,71 +3,468 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101410">
-  <meta name="description" content="Runrail Desktop brings coding agents into one workspace. Run parallel threads, review every change, and stay in control.">
-  <meta property="og:title" content="Runrail Desktop — a clearer desk for agent work">
-  <meta property="og:description" content="Run coding agents side by side. Keep the work visible and the final say yours.">
+  <meta name="theme-color" content="#0a0b0d">
+  <meta name="description" content="Runrail Desktop puts every coding agent, a native IDE with FCG code intelligence, swarm orchestration, and diff review into one local-first desktop app.">
+  <meta property="og:title" content="Runrail Desktop — the cockpit for coding agents">
+  <meta property="og:description" content="Run Claude Code, Codex, Copilot, Pi, OpenCode, Gemini CLI, Goose, Grok Build, or Runrail's own agent side by side—with a native IDE, swarm control, and human-approved edits.">
   <meta property="og:image" content="https://raw.githubusercontent.com/TechDev009/runrail-desktop/main/.github/assets/screenshot.png">
   <meta property="og:type" content="website">
-  <title>Runrail Desktop — a clearer desk for agent work</title>
+  <title>Runrail Desktop — the cockpit for coding agents</title>
   <link rel="icon" type="image/png" href="assets/runrail-mark.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="#top" aria-label="Runrail home"><img class="brand-mark" src="assets/runrail-mark.png" alt=""><span>Runrail</span></a>
-    <nav aria-label="Main navigation"><a href="#workspace">Workspace</a><a href="#capabilities">Capabilities</a><a href="#engine">The engine</a><a href="https://github.com/TechDev009/runrail-desktop">GitHub <span aria-hidden="true">→</span></a></nav>
-    <a class="button button-small" href="https://github.com/TechDev009/runrail-desktop/releases/latest">Download <span aria-hidden="true">↓</span></a>
-  </header>
+  <div class="nav-shell">
+    <header class="pill-nav">
+      <a class="brand" href="#top" aria-label="Runrail home">
+        <img class="brand-mark" src="assets/runrail-mark.png" alt="" width="24" height="24">
+        <span>Runrail</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#runtimes">Runtimes</a>
+        <a href="#engine">Engine</a>
+        <a href="#install">Install</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-sm btn-ghost" href="https://github.com/TechDev009/runrail-desktop">GitHub</a>
+        <a class="btn btn-sm btn-primary" href="https://github.com/TechDev009/runrail-desktop/releases/latest">Download</a>
+      </div>
+    </header>
+  </div>
 
   <main id="top">
-    <section class="hero">
-      <div class="hero-copy">
-        <p class="eyebrow"><span class="signal"></span> RUNRAIL DESKTOP</p>
-        <h1>A clearer desk<br>for <span>agent work.</span></h1>
-        <p class="hero-lede">Run coding agents side by side. Keep every thread, change, and approval in view—and the final say yours.</p>
-        <div class="hero-actions"><a class="button button-primary" href="https://github.com/TechDev009/runrail-desktop/releases/latest">Download Runrail <span aria-hidden="true">↓</span></a><a class="text-link" href="https://github.com/TechDev009/runrail-desktop">Explore the project <span aria-hidden="true">→</span></a></div>
-        <p class="platform-note">macOS · Linux · Windows (experimental) <span>·</span> Free and open source</p>
-        <p class="platform-note-detail">macOS and Windows may show a first-launch security prompt. <a href="https://github.com/TechDev009/runrail-desktop#install">See install notes.</a></p>
-      </div>
-      <figure class="hero-shot"><img src="assets/screenshot.png" alt="Runrail Desktop showing an agent thread, planned work, and a request for approval" fetchpriority="high"><figcaption><span>THREAD VIEW</span><span>Plan · work · review</span></figcaption></figure>
-    </section>
-
-    <section class="loop-bar" aria-label="Runrail workflow"><span>Start a thread</span><i></i><span>Let agents work</span><i></i><span>Review the changes</span><i></i><span>Choose what ships</span></section>
-
-    <section class="workspace section-wrap" id="workspace">
-      <div class="section-heading"><h2>See the whole operation.<br><span>Across your projects.</span></h2></div>
-      <p class="section-intro">The Office gathers active projects, agent threads, and the moments that need your attention—so you can zoom out without losing context.</p>
-      <figure class="office-shot"><img src="assets/office-sakura.png" alt="Runrail Office showing multiple projects, their active threads, and agent activity" loading="lazy"><figcaption><span>THE OFFICE</span><span>Projects and active threads, at a glance</span></figcaption></figure>
-    </section>
-
-    <section class="capabilities" id="capabilities">
-      <div class="section-wrap">
-        <div class="cap-heading"><h2>Parallel work.<br><span>Clear control.</span></h2><p>Separate workspaces keep experiments safe. Clear approval controls keep you in charge.</p></div>
-        <div class="cap-grid">
-          <article class="cap-card cap-card-attention"><div class="cap-copy"><h3>Know what needs you.</h3><p>Approvals, questions, and check failures come together in one focused view.</p></div><figure><img src="assets/office-attention.png" alt="Runrail Office highlighting approvals waiting across projects" loading="lazy"></figure></article>
-          <article class="cap-card cap-card-agents"><div class="cap-copy"><h3>Choose your tools.</h3><p>Bring Claude Code, Codex, Copilot, Pi, OpenCode, Gemini CLI, or Goose into one workflow—or run Runrail’s agent with a model you connect.</p><div class="tool-list"><span>Claude Code</span><span>Codex</span><span>Copilot</span><span>Pi</span></div></div><figure><img src="assets/runrail-backends.png" alt="Runrail engine graphic listing supported coding agents and backends" loading="lazy"><figcaption>RUNRAIL ENGINE · SUPPORTED BACKENDS</figcaption></figure></article>
+    <section class="hero container">
+      <div class="hero-head">
+        <a class="version-pill" href="https://github.com/TechDev009/runrail-desktop/releases/latest">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>v0.6.0 · IDE mode, Swarm &amp; Bots</span>
+        </a>
+        <h1>One cockpit for every coding agent.</h1>
+        <p class="hero-lede">
+          Run Claude Code, Codex, Copilot, Pi, OpenCode, Gemini CLI, Goose, Grok Build, or Runrail's own agent in parallel worktrees—with a native IDE, live diffs, and every action behind your approval.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-lg btn-primary" href="https://github.com/TechDev009/runrail-desktop/releases/latest">Download Runrail</a>
+          <a class="btn btn-lg btn-secondary" href="https://github.com/TechDev009/runrail-desktop">View on GitHub</a>
         </div>
-        <div class="worktree-note"><p><strong>Give every thread its own worktree.</strong> Compare approaches side by side, inspect the diffs, and keep the version you choose.</p><a class="text-link" href="https://github.com/TechDev009/runrail-desktop#readme">See all features <span aria-hidden="true">→</span></a></div>
+        <p class="hero-meta">
+          macOS · Linux · Windows (experimental) · <span class="nowrap">AGPL-3.0</span> · <a href="#install">Unsigned first-launch notes</a>
+        </p>
+      </div>
+
+      <div class="showcase" aria-label="Redesigned Runrail Desktop views">
+        <div class="showcase-tabs" role="tablist" aria-label="Workspace views">
+          <button class="showcase-tab" role="tab" id="tab-review" aria-controls="panel-review" aria-selected="true" tabindex="0">
+            <span class="showcase-tab-dot" aria-hidden="true"></span>Thread &amp; Review
+          </button>
+          <button class="showcase-tab" role="tab" id="tab-ide" aria-controls="panel-ide" aria-selected="false" tabindex="-1">
+            <span class="showcase-tab-dot" aria-hidden="true"></span>IDE &amp; FCG
+          </button>
+          <button class="showcase-tab" role="tab" id="tab-swarm" aria-controls="panel-swarm" aria-selected="false" tabindex="-1">
+            <span class="showcase-tab-dot" aria-hidden="true"></span>Swarm Control
+          </button>
+          <button class="showcase-tab" role="tab" id="tab-office" aria-controls="panel-office" aria-selected="false" tabindex="-1">
+            <span class="showcase-tab-dot" aria-hidden="true"></span>Office Floor
+          </button>
+        </div>
+
+        <div class="showcase-stage">
+          <figure class="showcase-panel" role="tabpanel" id="panel-review" aria-labelledby="tab-review" data-panel="review">
+            <picture>
+              <source srcset="assets/screenshot.webp" type="image/webp">
+              <img src="assets/screenshot.png" alt="Redesigned Runrail Desktop showing a unified sidebar, an active thread with a medium-risk shell approval card, plan progress, and the side-by-side Review diff pane" width="1920" height="1200" fetchpriority="high">
+            </picture>
+            <figcaption class="showcase-caption">
+              <span class="showcase-caption-label">Agent Mode · Thread &amp; Review</span>
+              <span>Unified sidebar, risk-rated approval cards, plan tracking, context buffers, and inline diff review.</span>
+            </figcaption>
+          </figure>
+
+          <figure class="showcase-panel" role="tabpanel" id="panel-ide" aria-labelledby="tab-ide" data-panel="ide" hidden>
+            <img src="assets/ide-mode.webp" alt="Runrail Desktop IDE mode showing a TypeScript file with breadcrumbs, FCG Graph status bar, integrated terminal with Send to Agent, and the live Agent thread panel" width="1920" height="1200" fetchpriority="low" loading="lazy">
+            <figcaption class="showcase-caption">
+              <span class="showcase-caption-label">IDE Mode · FCG Intelligence</span>
+              <span>Multi-tab editors, split panes, live diagnostics, terminals, and the active Agent thread side by side.</span>
+            </figcaption>
+          </figure>
+
+          <figure class="showcase-panel" role="tabpanel" id="panel-swarm" aria-labelledby="tab-swarm" data-panel="swarm" hidden>
+            <img src="assets/swarm-control.webp" alt="Runrail Swarm Control listing parallel threads with working and approval states, broadcast instruction bar, Split into Swarm, and Guardrails controls" width="1920" height="1200" fetchpriority="low" loading="lazy">
+            <figcaption class="showcase-caption">
+              <span class="showcase-caption-label">Swarm Control</span>
+              <span>Coordinate parallel threads, apply guardrails, broadcast instructions, and verify work per branch.</span>
+            </figcaption>
+          </figure>
+
+          <figure class="showcase-panel" role="tabpanel" id="panel-office" aria-labelledby="tab-office" data-panel="office" hidden>
+            <img src="assets/office-dark.webp" alt="Runrail Office floor showing four projects as rooms with pixel-art agents working, waiting for approval, failing, and done" width="1920" height="1320" fetchpriority="low" loading="lazy">
+            <figcaption class="showcase-caption">
+              <span class="showcase-caption-label">Office Floor</span>
+              <span>Every project, active agent, subagent, approval, and failure across your machine at a glance.</span>
+            </figcaption>
+          </figure>
+        </div>
       </div>
     </section>
 
-    <section class="engine-section section-wrap" id="engine">
-      <div class="engine-copy"><p class="eyebrow">THE ENGINE UNDER THE DESKTOP</p><h2>One engine.<br><span>Many agents.</span></h2><p>Runrail’s local-first engine keeps agent work inspectable. This short film shows the Runrail engine and CLI—not the Desktop interface.</p><a class="text-link" href="https://github.com/TechDev009/runrail">Explore the Runrail engine <span aria-hidden="true">→</span></a></div>
-      <figure class="engine-video"><video controls preload="none" playsinline poster="assets/runrail-demo-poster.jpg" aria-label="Runrail engine and CLI demo"><source src="assets/runrail-demo.mp4" type="video/mp4">Your browser does not support embedded video.</video><figcaption><span>RUNRAIL ENGINE</span><span>30-SECOND DEMO</span></figcaption></figure>
+    <section class="pillars" aria-label="Core principles">
+      <div class="container pillars-grid">
+        <div class="pillar">
+          <span class="pillar-kicker">01 · Control</span>
+          <strong>You approve what runs</strong>
+          <p>Plan, Ask, Auto-edit, or Full access per thread, with scope and risk before execution.</p>
+        </div>
+        <div class="pillar">
+          <span class="pillar-kicker">02 · Isolation</span>
+          <strong>Worktree per thread</strong>
+          <p>Run Best of N across models and tools in separate git checkouts and keep the winner.</p>
+        </div>
+        <div class="pillar">
+          <span class="pillar-kicker">03 · Workspace</span>
+          <strong>Agent + IDE in one window</strong>
+          <p>Switch with <kbd>⌘E</kbd> between threads, CodeMirror editors, terminals, and live diffs.</p>
+        </div>
+        <div class="pillar">
+          <span class="pillar-kicker">04 · Privacy</span>
+          <strong>Local-first, zero telemetry</strong>
+          <p>No Runrail account. Provider keys live in your OS keychain and never enter the UI.</p>
+        </div>
+      </div>
     </section>
 
-    <section class="rail-banner">
-      <img src="assets/rail-cover.jpg" alt="Illuminated rails stretching into the distance" loading="lazy">
-      <div class="rail-banner-copy"><h2>Agents move fast.<br><span>Your work stays yours.</span></h2><p>No account. No telemetry. Your tools, your approvals, your call.</p><a class="text-link" href="https://github.com/TechDev009/runrail-desktop/blob/main/SECURITY.md">Privacy and security <span aria-hidden="true">→</span></a></div>
+    <section class="feature-stack-section container" id="features">
+      <div class="feature-stack">
+        <aside class="stack-sticky">
+          <p class="eyebrow">Feature Stack</p>
+          <h2>Built for real multi-agent work.</h2>
+          <p class="stack-intro">
+            Stop juggling terminal tabs, half-baked diff viewers, and background processes. Everything stays inspectable in one local app.
+          </p>
+          <ul class="stack-index" aria-label="Feature sections">
+            <li><a class="is-active" href="#feat-threads"><span class="num">01</span> Threads &amp; Approvals</a></li>
+            <li><a href="#feat-ide"><span class="num">02</span> Native IDE &amp; FCG</a></li>
+            <li><a href="#feat-swarm"><span class="num">03</span> Swarm &amp; Worktrees</a></li>
+            <li><a href="#feat-office"><span class="num">04</span> Office, Bots &amp; Workflows</a></li>
+          </ul>
+          <div class="stack-cta">
+            <a class="inline-link" href="https://github.com/TechDev009/runrail-desktop/blob/main/docs/FEATURES.md">Read the full feature guide →</a>
+          </div>
+        </aside>
+
+        <div class="stack-items">
+          <article class="stack-card" id="feat-threads">
+            <div class="stack-card-head">
+              <span class="stack-tag">01 · Threads &amp; Approvals</span>
+              <h3>Clear plans, folded tool runs, explicit consent.</h3>
+              <p>
+                Consecutive tool calls collapse into crisp summaries while edits, commands, pushes, and failures stay visible. Approval cards show the exact command, scope, and risk level before anything executes.
+              </p>
+            </div>
+            <figure class="stack-figure">
+              <img src="assets/thread-view.webp" alt="Focused Runrail Desktop thread view with unified sidebar, folded tool summary, medium-risk approval card, plan progress, and context buffer indicator" width="1920" height="1200" loading="lazy">
+              <figcaption>
+                <span>THREAD VIEW</span>
+                <span>Ask · Allow for session · Deny with feedback</span>
+              </figcaption>
+            </figure>
+            <div class="stack-details">
+              <div class="stack-detail">
+                <strong>Context Buffers</strong>
+                <p>Pin files and diffs or let Runrail attach compact FCG skeletons automatically while tracking your token budget.</p>
+              </div>
+              <div class="stack-detail">
+                <strong>PR Review &amp; CI Watch</strong>
+                <p>Inspect open pull requests via your own <code>gh</code> login, review checks, comment inline, and merge after confirmation.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="stack-card" id="feat-ide">
+            <div class="stack-card-head">
+              <span class="stack-tag">02 · Native IDE &amp; FCG</span>
+              <h3>Edit right beside the agent that wrote it.</h3>
+              <p>
+                Toggle straight into IDE mode with <kbd>⌘E</kbd>. Navigate files and symbols with Quick Open, inspect live diagnostics through FCG, run multiple terminals, and send terminal output straight back to your thread.
+              </p>
+            </div>
+            <figure class="stack-figure">
+              <img src="assets/ide-mode.webp" alt="Runrail IDE workspace with file explorer, syntax-highlighted TypeScript editor, integrated terminal, and docked agent thread panel" width="1920" height="1200" loading="lazy">
+              <figcaption>
+                <span>IDE WORKSPACE</span>
+                <span>CodeMirror · FCG LSP · Multi-terminal</span>
+              </figcaption>
+            </figure>
+            <div class="stack-details">
+              <div class="stack-detail">
+                <strong>Verify &amp; Rewind</strong>
+                <p>Run auto-verification gates on your changes and restore turn checkpoints directly from the status bar.</p>
+              </div>
+              <div class="stack-detail">
+                <strong>Language Intelligence</strong>
+                <p>Live diagnostics, semantic autocomplete, parameter hints, formatting, and guarded rename previews powered by FCG.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="stack-card" id="feat-swarm">
+            <div class="stack-card-head">
+              <span class="stack-tag">03 · Swarm &amp; Worktrees</span>
+              <h3>Parallel execution without branch collisions.</h3>
+              <p>
+                Spin up isolated git worktrees per thread, launch Best of N across competing models, and steer active threads from Swarm Mission Control with guardrails and one-shot broadcast instructions.
+              </p>
+            </div>
+            <figure class="stack-figure">
+              <img src="assets/swarm-control.webp" alt="Swarm Control showing coordinated agent threads, active and waiting badges, broadcast bar, and verify actions" width="1920" height="1200" loading="lazy">
+              <figcaption>
+                <span>SWARM CONTROL</span>
+                <span>Split into Swarm · Guardrails · Broadcast</span>
+              </figcaption>
+            </figure>
+            <div class="stack-details">
+              <div class="stack-detail">
+                <strong>Worktree Lifecycle Hooks</strong>
+                <p>Approve exact <code>setup</code>, <code>run</code>, and <code>archive</code> commands in <code>.runrail/worktree.json</code>—any edit asks again.</p>
+              </div>
+              <div class="stack-detail">
+                <strong>Best of N Comparisons</strong>
+                <p>Run the same task on several agents or models side by side, compare diffs and test results, and apply the winner.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="stack-card" id="feat-office">
+            <div class="stack-card-head">
+              <span class="stack-tag">04 · Office, Bots &amp; Workflows</span>
+              <h3>Zoom out across every project on your machine.</h3>
+              <p>
+                The Office gathers every project, active agent, subagent, and waiting approval on one floor. Pair it with persistent project Bots, GitHub Issues, Today view, Machines, and scheduled workflows.
+              </p>
+            </div>
+            <figure class="stack-figure">
+              <img src="assets/office-dark.webp" alt="Runrail Office floor displaying four project rooms with live pixel-art agent statuses and floating subagent indicators" width="1920" height="1320" loading="lazy">
+              <figcaption>
+                <span>OFFICE FLOOR</span>
+                <span>Live states · Needs attention · List view</span>
+              </figcaption>
+            </figure>
+            <div class="stack-details">
+              <div class="stack-detail">
+                <strong>Bots &amp; Managed Daemon</strong>
+                <p>Persistent project-scoped agents with their own <code>SOUL.md</code> instructions and isolated memory, managed locally.</p>
+              </div>
+              <div class="stack-detail">
+                <strong>Automations &amp; Menu Bar</strong>
+                <p>Run scheduled or PR-triggered workflows and keep work moving from the macOS menu bar after closing the window.</p>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
     </section>
 
-    <section class="closing section-wrap"><div><h2>Put your agents<br>in one place.</h2></div><div class="closing-actions"><a class="button button-primary" href="https://github.com/TechDev009/runrail-desktop/releases/latest">Download Runrail <span aria-hidden="true">↓</span></a><p>macOS · Linux · Windows</p></div></section>
+    <section class="runtimes-section" id="runtimes">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <p class="eyebrow">Runtimes &amp; Backends</p>
+            <h2>Use the tools you already pay for.</h2>
+          </div>
+          <p>
+            Every coding tool runs through its own existing login—or use Runrail's native agent loop with any provider key or OAuth connection you configure.
+          </p>
+        </div>
+
+        <div class="runtimes-grid">
+          <div class="runtime-cell">
+            <div class="runtime-top">
+              <span class="runtime-name">Runrail Native</span>
+              <span class="runtime-badge runtime-badge-accent">Built-in</span>
+            </div>
+            <p>Local supervised agent loop connecting directly to your configured providers, models, and MCP servers.</p>
+          </div>
+          <div class="runtime-cell">
+            <div class="runtime-top">
+              <span class="runtime-name">Claude Code</span>
+              <span class="runtime-badge">Own login</span>
+            </div>
+            <p>Uses your installed <code>claude</code> CLI and login with full approval controls via the Claude Agent SDK.</p>
+          </div>
+          <div class="runtime-cell">
+            <div class="runtime-top">
+              <span class="runtime-name">Codex</span>
+              <span class="runtime-badge">Own login</span>
+            </div>
+            <p>Runs alongside Claude Code with reasoning effort controls and optional plan-usage monitoring.</p>
+          </div>
+          <div class="runtime-cell">
+            <div class="runtime-top">
+              <span class="runtime-name">GitHub Copilot</span>
+              <span class="runtime-badge">ACP</span>
+            </div>
+            <p>Pick Copilot models right inside the composer and run them through your existing Copilot sign-in.</p>
+          </div>
+          <div class="runtime-cell">
+            <div class="runtime-top">
+              <span class="runtime-name">Pi</span>
+              <span class="runtime-badge">Native</span>
+            </div>
+            <p>Full Pi experience with session import, Nifra project instructions, and Best of N support.</p>
+          </div>
+          <div class="runtime-cell">
+            <div class="runtime-top">
+              <span class="runtime-name">OpenCode</span>
+              <span class="runtime-badge">ACP</span>
+            </div>
+            <p>Available in thread runs, Best of N comparisons, and skill/MCP imports when installed locally.</p>
+          </div>
+          <div class="runtime-cell">
+            <div class="runtime-top">
+              <span class="runtime-name">Gemini CLI</span>
+              <span class="runtime-badge">ACP</span>
+            </div>
+            <p>Connect your local Gemini CLI login and import existing skills, instructions, and MCP configs.</p>
+          </div>
+          <div class="runtime-cell">
+            <div class="runtime-top">
+              <span class="runtime-name">Goose</span>
+              <span class="runtime-badge">ACP</span>
+            </div>
+            <p>Participates in supervised threads and side-by-side Best of N worktree evaluations.</p>
+          </div>
+          <div class="runtime-cell">
+            <div class="runtime-top">
+              <span class="runtime-name">Grok Build</span>
+              <span class="runtime-badge runtime-badge-warn">Full access</span>
+            </div>
+            <p>Supported in Add provider and onboarding. Requires full access since it does not prompt before edits.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="engine-section container" id="engine">
+      <div class="engine-grid">
+        <div class="engine-copy">
+          <p class="eyebrow">Under the Hood</p>
+          <h2>Powered by the Runrail engine.</h2>
+          <p>
+            Every desktop thread runs on a local, supervised Runrail engine process—keeping transcripts, tool calls, worktrees, and replay logs inspectable outside the window. This 30-second clip shows the Runrail engine and CLI (not the Desktop UI).
+          </p>
+          <a class="inline-link" href="https://github.com/TechDev009/runrail">Explore the engine repository →</a>
+        </div>
+        <figure class="engine-video">
+          <video controls loading="lazy" preload="none" playsinline width="1280" height="720" data-poster="assets/runrail-demo-poster.jpg" poster="assets/runrail-demo-poster.jpg" aria-label="Runrail engine and CLI 30-second demo">
+            <source src="assets/runrail-demo.mp4" type="video/mp4">
+            Your browser does not support embedded video.
+          </video>
+          <figcaption>
+            <span>RUNRAIL ENGINE &amp; CLI</span>
+            <span>30-second overview (recorded on engine 0.2.0)</span>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="privacy-band">
+      <img class="privacy-bg" src="assets/rail-cover.jpg" alt="" width="1600" height="900" loading="lazy">
+      <div class="privacy-scrim" aria-hidden="true"></div>
+      <div class="container">
+        <div class="privacy-content">
+          <p class="eyebrow">Local &amp; Private</p>
+          <h2>Agents move fast. Your code stays yours.</h2>
+          <p>
+            Runrail Desktop has no user accounts and no network telemetry. Prompts and tool output go only to the provider or CLI handling that thread. Provider keys live in the system keychain, never in the database or renderer.
+          </p>
+          <ul class="privacy-points">
+            <li>No account required</li>
+            <li>Zero telemetry</li>
+            <li>OS keychain vault</li>
+            <li>AGPL-3.0 open source</li>
+          </ul>
+          <a class="inline-link" href="https://github.com/TechDev009/runrail-desktop/blob/main/SECURITY.md">Read SECURITY.md →</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="install-section container" id="install">
+      <div class="section-header">
+        <div>
+          <p class="eyebrow">Install</p>
+          <h2>Run it on your machine.</h2>
+        </div>
+        <p>
+          Grab the latest release with SHA-256 checksums, or install via Homebrew on macOS. Updates download only after you approve and verify against the built-in signing key.
+        </p>
+      </div>
+
+      <div class="install-grid">
+        <div class="install-card">
+          <span class="install-os">macOS 13+ · Apple Silicon &amp; Intel</span>
+          <h3>Homebrew or DMG</h3>
+          <p>Install the signed-updater DMG directly from GitHub releases or via the Homebrew cask.</p>
+          <div class="copy-cmd">
+            <code>brew install --cask TechDev009/runrail/runrail</code>
+            <button class="copy-btn" type="button" data-copy="brew install --cask TechDev009/runrail/runrail">Copy</button>
+          </div>
+          <a class="inline-link" href="https://github.com/TechDev009/runrail-desktop/releases/latest">Download .dmg →</a>
+        </div>
+
+        <div class="install-card">
+          <span class="install-os">Linux · x64 &amp; arm64</span>
+          <h3>Packages &amp; AppImage</h3>
+          <p>Unsigned <code>.deb</code>, <code>.rpm</code>, and <code>.AppImage</code> builds with no first-launch OS warning. Wayland and keyring remain experimental.</p>
+          <a class="inline-link" href="https://github.com/TechDev009/runrail-desktop/blob/main/docs/LINUX.md">Linux install guide →</a>
+        </div>
+
+        <div class="install-card">
+          <span class="install-os">Windows 10+ · x64 (Experimental)</span>
+          <h3>NSIS or MSI Installer</h3>
+          <p>Built by CI for every release. Choose <code>x64-setup.exe</code> or <code>.msi</code> and review the experimental notes before relying on it.</p>
+          <a class="inline-link" href="https://github.com/TechDev009/runrail-desktop/releases/latest">Download installer →</a>
+        </div>
+      </div>
+
+      <div class="install-note">
+        <strong>Unsigned build notice:</strong> Release builds are not yet signed with a registered developer certificate. On macOS, open <em>System Settings → Privacy &amp; Security → Open Anyway</em>, or run <code>xattr -dr com.apple.quarantine /Applications/Runrail.app</code>. On Windows, click <em>More info → Run anyway</em> in SmartScreen. See <a href="https://github.com/TechDev009/runrail-desktop#install">full install notes</a>.
+      </div>
+    </section>
+
+    <section class="closing container">
+      <h2>Put your coding agents in one place.</h2>
+      <p>Free, local-first, and AGPL-3.0 open source. Bring the tools and models you already use.</p>
+      <div class="closing-actions">
+        <a class="btn btn-lg btn-primary" href="https://github.com/TechDev009/runrail-desktop/releases/latest">Download Runrail 0.6.0</a>
+        <a class="btn btn-lg btn-secondary" href="https://github.com/TechDev009/runrail-desktop/blob/main/CONTRIBUTING.md">Contribute</a>
+      </div>
+    </section>
   </main>
 
-  <footer><a class="brand" href="#top"><img class="brand-mark" src="assets/runrail-mark.png" alt=""><span>Runrail</span></a><span class="footer-line">A clearer desk for agent work.</span><div class="footer-links"><a href="https://github.com/TechDev009/runrail-desktop">GitHub</a><a href="https://github.com/TechDev009/runrail-desktop/blob/main/SECURITY.md">Security</a><a href="https://github.com/TechDev009/runrail-desktop/blob/main/LICENSE">AGPL-3.0</a></div><small>© Runrail</small></footer>
+  <footer class="site-footer">
+    <div class="container footer-row">
+      <div class="footer-left">
+        <a class="brand" href="#top">
+          <img class="brand-mark" src="assets/runrail-mark.png" alt="" width="20" height="20" loading="lazy">
+          <span>Runrail</span>
+        </a>
+        <span class="footer-tagline">Local-first cockpit for coding agents.</span>
+      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="https://github.com/TechDev009/runrail-desktop">GitHub</a>
+        <a href="https://github.com/TechDev009/runrail-desktop/releases">Releases</a>
+        <a href="https://github.com/TechDev009/runrail-desktop/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/TechDev009/runrail-desktop/blob/main/SECURITY.md">Security</a>
+        <a href="https://github.com/TechDev009/runrail-desktop/blob/main/LICENSE">AGPL-3.0</a>
+      </nav>
+      <span class="footer-credit">© Runrail</span>
+    </div>
+  </footer>
+
+  <span id="copy-status" class="sr-only" aria-live="polite"></span>
+  <script src="app.js" defer></script>
 </body>
 </html>

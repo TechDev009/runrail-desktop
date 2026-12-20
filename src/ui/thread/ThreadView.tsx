@@ -139,7 +139,7 @@ function OpenThread({ threadId, projectId, drawer, pane }: { readonly threadId: 
           </Button>
         </div>
       ) : null}
-      <Timeline threadId={threadId} runtime={runtime} {...(workspace === undefined ? {} : { workspace })} />
+      <Timeline key={threadId} threadId={threadId} runtime={runtime} {...(workspace === undefined ? {} : { workspace })} />
       {!archived && (
         <div className="composer-dock">
           {livePlan !== undefined && <LivePlan steps={livePlan.steps} {...(livePlan.explanation === undefined ? {} : { explanation: livePlan.explanation })} />}

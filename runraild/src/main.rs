@@ -1,0 +1,168 @@
+//! Entrypoint for `runraild`, the headless supervisor daemon for Runrail.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
+#[cfg(unix)]
+mod config;
+#[cfg(unix)]
+mod error;
+#[cfg(unix)]
+mod http;
+#[cfg(unix)]
+mod protocol;
+#[cfg(unix)]
+mod server;
+#[cfg(unix)]
+mod stream;
+#[cfg(unix)]
+mod supervisor;
+
+#[cfg(unix)]
+use std::path::PathBuf;
+#[cfg(unix)]
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(unix)]
+use std::sync::Arc;
+#[cfg(unix)]
+use std::thread;
+#[cfg(unix)]
+use std::time::Duration;
+
+#[cfg(unix)]
+use server::{bind_listener, serve, DaemonConfig, DaemonState};
+#[cfg(unix)]
+use supervisor::EngineSupervisor;
+
+#[cfg(unix)]
+static SIGNAL_STOP: AtomicBool = AtomicBool::new(false);
+
+#[cfg(unix)]
+extern "C" fn handle_signal(_sig: libc::c_int) {
+    SIGNAL_STOP.store(true, Ordering::Release);
+}
+
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn install_signal_handlers() {
+    // SAFETY: `handle_signal` is an `extern "C"` function that performs only an async-signal-safe
+    // atomic store to `SIGNAL_STOP`.
+    unsafe {
+        libc::signal(
+            libc::SIGINT,
+            handle_signal as *const () as libc::sighandler_t,
+        );
+        libc::signal(
+            libc::SIGTERM,
+            handle_signal as *const () as libc::sighandler_t,
+        );
+    }
+}
+
+#[cfg(unix)]
+fn parse_args() -> Result<Option<DaemonConfig>, String> {
+    let mut config = DaemonConfig::default_paths()?;
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--version" | "-V" => {
+                println!("runraild {}", env!("CARGO_PKG_VERSION"));
+                return Ok(None);
+            }
+            "--help" | "-h" => {
+                println!(
+                    "runraild {}\n\nUsage: runraild [--data-dir PATH] [--socket PATH] [--pid-file PATH] [--mcp-store PATH]",
+                    env!("CARGO_PKG_VERSION")
+                );
+                return Ok(None);
+            }
+            "--data-dir" => {
+                let value = args
+                    .next()
+                    .ok_or_else(|| "--data-dir requires a path".to_string())?;
+                config.data_dir = PathBuf::from(value);
+            }
+            "--socket" => {
+                let value = args
+                    .next()
+                    .ok_or_else(|| "--socket requires a path".to_string())?;
+                config.socket_path = PathBuf::from(value);
+            }
+            "--pid-file" => {
+                let value = args
+                    .next()
+                    .ok_or_else(|| "--pid-file requires a path".to_string())?;
+                config.pid_path = PathBuf::from(value);
+            }
+            "--mcp-store" => {
+                let value = args
+                    .next()
+                    .ok_or_else(|| "--mcp-store requires a path".to_string())?;
+                let path = PathBuf::from(value);
+                if !path.is_absolute() {
+                    return Err("--mcp-store path must be absolute".to_string());
+                }
+                config.mcp_store_path = path;
+            }
+            other => return Err(format!("unknown argument: {other}")),
+        }
+    }
+    Ok(Some(config))
+}
+
+#[cfg(unix)]
+fn main() {
+    let config = match parse_args() {
+        Ok(Some(config)) => config,
+        Ok(None) => return,
+        Err(err) => {
+            eprintln!("runraild: {err}");
+            std::process::exit(2);
+        }
+    };
+
+    #[cfg(unix)]
+    install_signal_handlers();
+
+    let listener = match bind_listener(&config) {
+        Ok(listener) => listener,
+        Err(err) => {
+            eprintln!("runraild: {err}");
+            std::process::exit(1);
+        }
+    };
+
+    let supervisor =
+        EngineSupervisor::with_mcp_store(config.data_dir.clone(), config.mcp_store_path.clone());
+    let state = DaemonState::new(config, supervisor);
+    let signal_state = Arc::clone(&state);
+    let _ = thread::Builder::new()
+        .name("runraild-signal".into())
+        .spawn(move || loop {
+            if SIGNAL_STOP.load(Ordering::Acquire) || signal_state.is_shutting_down() {
+                signal_state.request_shutdown();
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        });
+
+    eprintln!(
+        "runraild {} listening on {}",
+        env!("CARGO_PKG_VERSION"),
+        state.config.socket_path.display()
+    );
+    serve(listener, state);
+}
+
+#[cfg(not(unix))]
+fn main() {
+    match std::env::args().nth(1).as_deref() {
+        Some("--version" | "-V") => println!("runraild {}", env!("CARGO_PKG_VERSION")),
+        Some("--help" | "-h") => println!(
+            "runraild {}\n\nUsage: runraild [--data-dir PATH] [--socket PATH] [--pid-file PATH] [--mcp-store PATH]",
+            env!("CARGO_PKG_VERSION")
+        ),
+        _ => {
+            eprintln!("runraild: runraild requires Unix");
+            std::process::exit(1);
+        }
+    }
+}

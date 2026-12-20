@@ -1,4 +1,4 @@
-import { Cable, CircleAlert, CircleCheck, Download, KeyRound, MoreHorizontal, Plus } from "lucide-react"
+import { Cable, CircleAlert, CircleCheck, Download, KeyRound, MoreHorizontal, Plus, Sparkles } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { confirmAction, openDialog } from "../../app/actions"
@@ -253,21 +253,21 @@ function whereItRuns(server: McpServer): string {
 function StatusLine({ server, status, checking }: { readonly server: McpServer; readonly status: McpStatus | undefined; readonly checking: boolean }) {
   if (checking)
     return (
-      <span className="entry-status">
-        <Spinner size={12} /> Starting it to check…
+      <span className="settings-pill">
+        <Spinner size={10} /> Checking…
       </span>
     )
-  if (!server.enabled) return <span className="entry-status is-off">Off</span>
-  if (status === undefined) return <span className="entry-status">Not checked yet</span>
+  if (!server.enabled) return <span className="settings-pill is-off">Off</span>
+  if (status === undefined) return null
   if (status.state === "ready")
     return (
-      <span className="entry-status is-ok">
-        <CircleCheck size={12} /> Started, {plural(status.tools, "tool")}
+      <span className="settings-pill is-ok">
+        <CircleCheck size={11} /> {plural(status.tools, "tool")}
       </span>
     )
   return (
-    <span className="entry-status is-failed" title={status.code}>
-      <CircleAlert size={12} /> {mcpFailureText(status.code)}
+    <span className="settings-pill is-failed" title={status.code}>
+      <CircleAlert size={11} /> {mcpFailureText(status.code)}
     </span>
   )
 }
@@ -455,23 +455,67 @@ export function McpSection() {
       .catch((caught: unknown) => toast("error", toHostError(caught).message))
   }
 
+  const availableHosted = HOSTED_SERVERS.filter((hosted) => !servers.some((server) => server.name === hosted.name || server.url === hosted.url))
   return (
     <div className="settings-page" data-setting="mcp-servers">
-      <h2>MCP servers</h2>
-      <p className="settings-lead">Tools from Model Context Protocol servers, for threads on Runrail's own loop. Claude Code and Codex keep their own MCP settings.</p>
-      <p className="setting-hint" data-setting="mcp-nifra">
-        {nifra
-          ? "In a Nifra project, Runrail also starts the nifra MCP server on your PATH for these threads; the thread header then shows Nifra. Nifra is made by the authors of Runrail. "
-          : "Nifra's MCP server is off. "}
-        <Button size="sm"
-          onClick={() => {
-            setApp({ settings: "general" })
-            revealSetting("nifra")
-          }}
-        >
-          {nifra ? "Turn it off" : "Turn it on"}
-        </Button>
-      </p>
+      <div className="settings-head-row">
+        <div className="settings-title-wrap">
+          <h2>MCP servers</h2>
+          {!loading && <span className="settings-pill is-accent is-count">{servers.length}</span>}
+        </div>
+        <div className="settings-head-actions">
+          <Button
+            size="sm"
+            icon={<Download size={14} />}
+            disabled={project === undefined || servers.length >= 16 || editing !== undefined}
+            title={project === undefined ? "Open a project first" : "Servers set up in Claude Code, Codex, Cursor, and other tools"}
+            onClick={() => project !== undefined && openDialog({ kind: "other-tools", section: "servers", projectId: project.id })}
+            data-setting="mcp-import"
+          >
+            From other tools…
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            icon={<Plus size={14} />}
+            disabled={servers.length >= 16 || editing !== undefined}
+            onClick={() => {
+              setSeed(EMPTY)
+              setEditing("new")
+            }}
+          >
+            Add server
+          </Button>
+        </div>
+      </div>
+      <p className="settings-lead">Tools from Model Context Protocol servers for threads on Runrail's own loop. Claude Code and Codex keep their own MCP settings.</p>
+      <div className="settings-card" data-setting="mcp-nifra">
+        <div className="settings-card-row">
+          <div className="settings-card-row-main">
+            <span className="entry-mark" aria-hidden="true">
+              <Sparkles size={14} />
+            </span>
+            <div className="settings-card-row-copy">
+              <div className="settings-card-row-title">
+                <span>Nifra MCP server</span>
+                <span className={cx("settings-pill", nifra ? "is-ok" : "is-off")}>{nifra ? "On" : "Off"}</span>
+              </div>
+              <span className="settings-card-row-hint">
+                {nifra ? "Starts automatically on your PATH inside Nifra projects." : "Disabled for Nifra projects. Turn it on in General settings."}
+              </span>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            onClick={() => {
+              setApp({ settings: "general" })
+              revealSetting("nifra")
+            }}
+          >
+            {nifra ? "Turn off" : "Turn on"}
+          </Button>
+        </div>
+      </div>
       {loading ? (
         <div className="pane-loading">
           <Spinner size={12} /> Loading servers…
@@ -523,130 +567,130 @@ export function McpSection() {
                       <Cable size={14} />
                     </span>
                     <span className="entry-text">
-                      <span className="entry-name">{server.name}</span>
+                      <span className="entry-head">
+                        <span className="entry-name">{server.name}</span>
+                        {signing?.name !== server.name && <StatusLine server={server} status={statuses[server.name]} checking={checking === server.name} />}
+                        {server.project !== undefined && <span className="settings-pill">Only in {server.project === project?.path ? project.name : basename(server.project)}</span>}
+                        {signsIn(server) && entryOf(server) !== undefined && (
+                          <span className={cx("settings-pill", entryOf(server)?.signedIn === true && "is-ok")}>
+                            {entryOf(server)?.signedIn === true ? (entryOf(server)?.client === undefined ? "Signed in" : "Signed in · your app") : "Your app"}
+                          </span>
+                        )}
+                      </span>
                       <code className="entry-command" title={whereItRuns(server)}>
                         {whereItRuns(server)}
                       </code>
-                      {server.project !== undefined && <span className="entry-scope">Only in {server.project === project?.path ? project.name : basename(server.project)}</span>}
-                      {signsIn(server) && entryOf(server) !== undefined && <span className="entry-scope">{entryOf(server)?.signedIn === true ? (entryOf(server)?.client === undefined ? "Signed in" : "Signed in with your app") : "Signs in with your app"}</span>}
-                      {signing?.name === server.name ? (
+                      {signing?.name === server.name && (
                         <SigningIn view={signing.view} onOpen={() => void run.current?.open().catch((caught: unknown) => toast("error", `The page could not be opened. (${toHostError(caught).code})`))} onCancel={() => void run.current?.cancel()} />
-                      ) : (
-                        <StatusLine server={server} status={statuses[server.name]} checking={checking === server.name} />
                       )}
                     </span>
-                    {server.url !== undefined && signsIn(server) && known !== undefined && entryOf(server)?.signedIn !== true && signing?.name !== server.name && (
-                      <Button size="sm" icon={<KeyRound size={14} />} disabled={signing !== undefined} title="Sign in to this server in your browser" onClick={() => signIn({ ...server, url: server.url! })}>
-                        Sign in
-                      </Button>
-                    )}
-                    <Button size="sm" disabled={project === undefined || checking !== undefined || (server.project !== undefined && server.project !== project.path)} title={project === undefined ? "Open a project to check a server" : server.project !== undefined && server.project !== project.path ? "Open its project to check it" : server.url === undefined ? "Start it once and list its tools" : "Connect once and list its tools"} onClick={() => check(server.name)}>
-                      Check
-                    </Button>
-                    <Toggle
-                      label={`Use ${server.name}`}
-                      checked={server.enabled}
-                      onChange={(enabled) => {
-                        setMcpEnabled(server.name, enabled)
-                          .then(set)
-                          .catch((caught: unknown) => toast("error", toHostError(caught).message))
-                      }}
-                    />
-                    <Menu
-                      align="end"
-                      width={180}
-                      items={[
-                        { id: "edit", label: "Edit", onSelect: () => setEditing(server.name) },
-                        ...(server.url !== undefined && signsIn(server) && known !== undefined ? [{ id: "app", label: entryOf(server)?.client === undefined ? "Sign in with your own app…" : "Change your app…", onSelect: () => setAppFor(server.name) }] : []),
-                        ...(server.url !== undefined && entryOf(server)?.client !== undefined ? [{ id: "forget-app", label: "Forget your app", onSelect: () => forgetApp({ ...server, url: server.url! }) }] : []),
-                        ...(server.url !== undefined && entryOf(server)?.signedIn === true ? [{ id: "signout", label: "Sign out", onSelect: () => signOut({ ...server, url: server.url! }) }] : []),
-                        {
-                          id: "remove",
-                          label: "Remove",
-                          danger: true,
-                          onSelect: () =>
-                            confirmAction({
-                              title: `Remove ${server.name}?`,
-                              body: entryOf(server) !== undefined ? "Threads stop getting its tools when their agent next starts, and its sign-in and app are forgotten." : "Threads stop getting its tools when their agent next starts.",
-                              confirm: "Remove",
-                              danger: true,
-                              onConfirm: () => {
-                                const kept = entryOf(server)
-                                const url = server.url
-                                removeMcpServer(server.name)
-                                  .then(async (list) => {
-                                    set(list)
-                                    if (kept !== undefined && url !== undefined) {
-                                      if (kept.signedIn) await signOutMcpServer(url)
-                                      if (kept.client !== undefined) await clearMcpApp(url)
-                                      refreshSignIns()
-                                    }
-                                  })
-                                  .catch((caught: unknown) => toast("error", toHostError(caught).message))
-                              },
-                            }),
-                        },
-                      ]}
-                      trigger={({ toggle, ref, open }) => (
-                        <button ref={ref} type="button" className={cx("icon-btn", "icon-btn-sm", open && "is-active")} onClick={toggle} aria-haspopup="menu" aria-label={`More for ${server.name}`}>
-                          <MoreHorizontal size={14} />
-                        </button>
+                    <span className="entry-actions">
+                      {server.url !== undefined && signsIn(server) && known !== undefined && entryOf(server)?.signedIn !== true && signing?.name !== server.name && (
+                        <Button size="sm" icon={<KeyRound size={12} />} disabled={signing !== undefined} title="Sign in to this server in your browser" onClick={() => signIn({ ...server, url: server.url! })}>
+                          Sign in
+                        </Button>
                       )}
-                    />
+                      <Button size="sm" disabled={project === undefined || checking !== undefined || (server.project !== undefined && server.project !== project.path)} title={project === undefined ? "Open a project to check a server" : server.project !== undefined && server.project !== project.path ? "Open its project to check it" : server.url === undefined ? "Start it once and list its tools" : "Connect once and list its tools"} onClick={() => check(server.name)}>
+                        Check
+                      </Button>
+                      <Toggle
+                        label={`Use ${server.name}`}
+                        checked={server.enabled}
+                        onChange={(enabled) => {
+                          setMcpEnabled(server.name, enabled)
+                            .then(set)
+                            .catch((caught: unknown) => toast("error", toHostError(caught).message))
+                        }}
+                      />
+                      <Menu
+                        align="end"
+                        width={180}
+                        items={[
+                          { id: "edit", label: "Edit", onSelect: () => setEditing(server.name) },
+                          ...(server.url !== undefined && signsIn(server) && known !== undefined ? [{ id: "app", label: entryOf(server)?.client === undefined ? "Sign in with your own app…" : "Change your app…", onSelect: () => setAppFor(server.name) }] : []),
+                          ...(server.url !== undefined && entryOf(server)?.client !== undefined ? [{ id: "forget-app", label: "Forget your app", onSelect: () => forgetApp({ ...server, url: server.url! }) }] : []),
+                          ...(server.url !== undefined && entryOf(server)?.signedIn === true ? [{ id: "signout", label: "Sign out", onSelect: () => signOut({ ...server, url: server.url! }) }] : []),
+                          {
+                            id: "remove",
+                            label: "Remove",
+                            danger: true,
+                            onSelect: () =>
+                              confirmAction({
+                                title: `Remove ${server.name}?`,
+                                body: entryOf(server) !== undefined ? "Threads stop getting its tools when their agent next starts, and its sign-in and app are forgotten." : "Threads stop getting its tools when their agent next starts.",
+                                confirm: "Remove",
+                                danger: true,
+                                onConfirm: () => {
+                                  const kept = entryOf(server)
+                                  const url = server.url
+                                  removeMcpServer(server.name)
+                                    .then(async (list) => {
+                                      set(list)
+                                      if (kept !== undefined && url !== undefined) {
+                                        if (kept.signedIn) await signOutMcpServer(url)
+                                        if (kept.client !== undefined) await clearMcpApp(url)
+                                        refreshSignIns()
+                                      }
+                                    })
+                                    .catch((caught: unknown) => toast("error", toHostError(caught).message))
+                                },
+                              }),
+                          },
+                        ]}
+                        trigger={({ toggle, ref, open }) => (
+                          <button ref={ref} type="button" className={cx("icon-btn", "icon-btn-sm", open && "is-active")} onClick={toggle} aria-haspopup="menu" aria-label={`More for ${server.name}`}>
+                            <MoreHorizontal size={14} />
+                          </button>
+                        )}
+                      />
+                    </span>
                   </li>
                 ),
               )}
             </ul>
           )}
-          {editing === "new" ? (
-            <div className="entry-row is-editing">
-              <Form
-                initial={seed}
-                enabled
-                project={project}
-                onCancel={() => setEditing(undefined)}
-                onDone={(list) => {
-                  set(list)
-                  setEditing(undefined)
-                }}
-              />
-            </div>
-          ) : (
-            <div className="entry-add">
-              <Button
-                icon={<Plus size={14} />}
-                disabled={servers.length >= 16 || editing !== undefined}
-                onClick={() => {
-                  setSeed(EMPTY)
-                  setEditing("new")
-                }}
-              >
-                Add server
-              </Button>
-              <Button icon={<Download size={14} />} disabled={project === undefined || servers.length >= 16 || editing !== undefined} title={project === undefined ? "Open a project first" : "Servers set up in Claude Code, Codex, Cursor, and other tools"} onClick={() => project !== undefined && openDialog({ kind: "other-tools", section: "servers", projectId: project.id })} data-setting="mcp-import">
-                From other tools…
-              </Button>
-              {servers.length >= 16 && <span className="setting-hint">At most 16 servers.</span>}
+          {editing === "new" && (
+            <div className="settings-card">
+              <div className="entry-row is-editing">
+                <Form
+                  initial={seed}
+                  enabled
+                  project={project}
+                  onCancel={() => setEditing(undefined)}
+                  onDone={(list) => {
+                    set(list)
+                    setEditing(undefined)
+                  }}
+                />
+              </div>
             </div>
           )}
-          {editing === undefined && servers.length < 16 && HOSTED_SERVERS.some((hosted) => !servers.some((server) => server.name === hosted.name || server.url === hosted.url)) && (
+          {servers.length >= 16 && <p className="setting-hint">At most 16 servers.</p>}
+          {editing === undefined && servers.length < 16 && availableHosted.length > 0 && (
             <div className="entry-hosted" data-setting="mcp-hosted">
               <div className="entry-hosted-copy">
                 <span className="entry-hosted-title">Connect with a browser sign-in</span>
-                <span className="entry-hosted-hint">No key to paste. Runrail asks you to confirm the address, then opens the provider's page.</span>
+                <span className="entry-hosted-hint">No key to paste. Confirm the address, then sign in on the provider's page.</span>
               </div>
-              <div className="entry-hosted-list">
-                {HOSTED_SERVERS.filter((hosted) => !servers.some((server) => server.name === hosted.name || server.url === hosted.url)).map((hosted) => (
-                  <Button
-                    key={hosted.name}
-                    icon={<KeyRound size={14} />}
-                    loading={connecting === hosted.name}
-                    disabled={connecting !== undefined || signing !== undefined}
-                    title={hosted.ownApp === true ? `${hosted.url} (needs an app you register with GitHub)` : hosted.url}
-                    onClick={() => connectHosted(hosted)}
-                  >
-                    {hosted.label}
-                  </Button>
+              <div className="entry-hosted-grid">
+                {availableHosted.map((hosted) => (
+                  <div key={hosted.name} className="entry-hosted-card">
+                    <div className="entry-hosted-card-copy">
+                      <span className="entry-hosted-card-name">{hosted.label}</span>
+                      <span className="entry-hosted-card-url" title={hosted.ownApp === true ? `${hosted.url} (needs an app you register with GitHub)` : hosted.url}>
+                        {hosted.url.replace(/^https?:\/\//, "")}
+                      </span>
+                    </div>
+                    <Button
+                      size="sm"
+                      icon={<KeyRound size={12} />}
+                      loading={connecting === hosted.name}
+                      disabled={connecting !== undefined || signing !== undefined}
+                      onClick={() => connectHosted(hosted)}
+                    >
+                      Connect
+                    </Button>
+                  </div>
                 ))}
               </div>
             </div>

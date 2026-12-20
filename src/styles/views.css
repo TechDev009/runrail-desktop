@@ -9,6 +9,10 @@
   background: var(--surface);
 }
 
+:root[data-glass="on"] .view {
+  background: transparent;
+}
+
 .view-header {
   display: flex;
   align-items: center;
@@ -706,65 +710,101 @@
 .project-card-details {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: var(--sp-10);
-  padding-top: var(--sp-10);
+  align-items: stretch;
+  gap: 0;
+  padding-top: 0;
   border-top: 1px solid var(--border-subtle);
 }
 
 .project-card-details > * {
   margin-top: 0;
+  padding: var(--sp-10) 0;
 }
 
-.project-git {
+.project-card-details > * + * {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.project-card-details > :last-child {
+  padding-bottom: 0;
+}
+
+.project-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-12);
+  min-width: 0;
+}
+
+.project-row-text {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: var(--sp-6);
-  margin-top: var(--sp-4);
+  gap: var(--sp-2);
+  min-width: 0;
+  flex: 1;
 }
 
-.project-git-line {
+.project-row-label {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-6);
   min-width: 0;
-  margin-top: var(--sp-4);
   color: var(--text-2);
   font-size: var(--fs-sm);
 }
 
-.project-git .project-git-line {
-  margin-top: 0;
-}
-
-.project-git-line > svg {
+.project-row-label > svg {
   flex: none;
   color: var(--text-3);
 }
 
-.project-git-cli {
-  display: flex;
-  align-items: flex-start;
+.project-row-actions {
+  display: inline-flex;
+  align-items: center;
   gap: var(--sp-8);
+  flex: none;
+}
+
+.project-git {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-8);
+}
+
+.project-git-line {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.project-git-cli {
+  align-items: center;
 }
 
 .project-git-cli-text {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
+  min-width: 0;
+  flex: 1;
   color: var(--text-2);
   font-size: var(--fs-sm);
 }
 
 /* A project's related folders. */
+.project-folders-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
+}
+
 .project-folders {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-4) var(--sp-6);
-  margin-top: var(--sp-6);
   font-size: var(--fs-sm);
 }
 
@@ -804,16 +844,13 @@
 }
 
 .project-sign-ins {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-6);
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--fs-sm);
 }
 
 .project-sign-ins-off {
   color: var(--text-3);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-xs);
 }
 
 /* ---------- Computer use ---------- */

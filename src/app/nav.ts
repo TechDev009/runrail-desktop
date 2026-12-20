@@ -20,9 +20,11 @@ const sections: Readonly<Record<Exclude<NavPlace, "threads">, readonly Destinati
   inbox: [
     { view: { kind: "today" }, label: "Today", keys: "mod+shift+t" },
     { view: { kind: "reviews" }, label: "Reviews", keys: "mod+2" },
+    { view: { kind: "issues" }, label: "Issues", keys: "mod+shift+i" },
   ],
   automations: [
     { view: { kind: "workflows" }, label: "Workflows", keys: "mod+4" },
+    { view: { kind: "bots" }, label: "Bots", keys: "mod+9" },
     { view: { kind: "evals" }, label: "Evals", keys: "mod+5" },
   ],
   customize: [
@@ -49,8 +51,10 @@ export function placeOf(view: View): NavPlace {
       return "threads"
     case "today":
     case "reviews":
+    case "issues":
       return "inbox"
     case "workflows":
+    case "bots":
     case "evals":
       return "automations"
     case "agents":

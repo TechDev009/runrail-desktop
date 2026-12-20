@@ -44,8 +44,10 @@ const VIEW: readonly Entry[] = [
   { id: "go-today", text: "Today" },
   { id: "go-machines", text: "Machines" },
   { id: "go-reviews", text: "Reviews" },
+  { id: "go-issues", text: "Issues" },
   { id: "go-agents", text: "Agents" },
   { id: "go-workflows", text: "Workflows" },
+  { id: "go-bots", text: "Bots" },
   { id: "go-evals", text: "Evals" },
   { id: "go-integrations", text: "Integrations" },
   { id: "go-memory", text: "Memory" },
@@ -53,6 +55,7 @@ const VIEW: readonly Entry[] = [
   { id: "go-office", text: "Office" },
   "separator",
   { id: "sidebar", text: "Show or Hide Sidebar" },
+  { id: "toggle-ide", text: "Switch Between Agent and IDE" },
   { id: "inspector", text: "Toggle Side Panel" },
   "separator",
   { id: "review", text: "Review Changes" },
@@ -60,6 +63,8 @@ const VIEW: readonly Entry[] = [
   { id: "terminal", text: "Terminal" },
   { id: "tasks", text: "Tasks" },
   { id: "browser", text: "Browser Preview" },
+  { id: "simulator", text: "iOS Simulator" },
+  { id: "android", text: "Android Emulator" },
   "separator",
   { id: "next-tab", text: "Next Panel Tab" },
   { id: "prev-tab", text: "Previous Panel Tab" },
@@ -88,6 +93,15 @@ export async function closeWindow(): Promise<void> {
   if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return
   const { getCurrentWindow } = await import("@tauri-apps/api/window")
   await getCurrentWindow().close()
+}
+
+function runEditCommand(cmd: "undo" | "redo"): void {
+  const active = document.activeElement
+  if (active?.closest(".cm-editor") != null) {
+    window.dispatchEvent(new CustomEvent("runrail:edit", { detail: cmd }))
+    return
+  }
+  document.execCommand(cmd)
 }
 
 export async function installAppMenu(run: (id: ShortcutId) => void, openLink: (url: string) => void): Promise<void> {
@@ -124,7 +138,20 @@ export async function installAppMenu(run: (id: ShortcutId) => void, openLink: (u
         ],
       }),
       await Submenu.new({ text: "File", items: await items(FILE) }),
-      await Submenu.new({ text: "Edit", items: [{ item: "Undo" }, { item: "Redo" }, { item: "Separator" }, { item: "Cut" }, { item: "Copy" }, { item: "Paste" }, { item: "SelectAll" }, { item: "Separator" }, ...(await items(FIND))] }),
+      await Submenu.new({
+        text: "Edit",
+        items: [
+          await action("Undo", () => runEditCommand("undo"), "mod+z"),
+          await action("Redo", () => runEditCommand("redo"), "mod+shift+z"),
+          { item: "Separator" },
+          { item: "Cut" },
+          { item: "Copy" },
+          { item: "Paste" },
+          { item: "SelectAll" },
+          { item: "Separator" },
+          ...(await items(FIND)),
+        ],
+      }),
       await Submenu.new({ text: "View", items: [...view, { item: "Separator" }, { item: "Fullscreen" }] }),
       await Submenu.new({ text: "Thread", items: await items(THREAD) }),
       await Submenu.new({

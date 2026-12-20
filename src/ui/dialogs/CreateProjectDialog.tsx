@@ -138,7 +138,6 @@ export function CreateProjectDialog({ where: start = "local" }: { readonly where
       >
         <Segmented
           label="Where the project comes from"
-          size="sm"
           value={where}
           onChange={(next) => {
             setWhere(next)

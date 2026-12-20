@@ -1,195 +1,182 @@
 <p align="center">
-  <img src="src-tauri/icons/128x128@2x.png" alt="Runrail" width="88">
+  <img src="src-tauri/icons/128x128@2x.png" alt="Runrail" width="84">
 </p>
 
 <h1 align="center">Runrail Desktop</h1>
 
-<p align="center"><b>A desktop cockpit for coding agents.</b><br>
-Run Claude Code, Codex, GitHub Copilot, Pi, OpenCode, Gemini CLI, Goose, or Runrail's own agent on any model you connect -<br>
-each thread in its own worktree, every command and edit behind your approval.</p>
+<p align="center">
+  <strong>One cockpit for every coding agent.</strong><br>
+  Run Claude Code, Codex, GitHub Copilot, Pi, OpenCode, Gemini CLI, Goose, Grok Build, or Runrail's own agent<br>
+  with a native IDE, isolated git worktrees, swarm coordination, and every action behind your approval.
+</p>
 
 <p align="center">
   <a href="https://github.com/TechDev009/runrail-desktop/actions/workflows/build.yml"><img src="https://github.com/TechDev009/runrail-desktop/actions/workflows/build.yml/badge.svg" alt="Build"></a>
   <a href="https://github.com/TechDev009/runrail-desktop/releases/latest"><img src="https://img.shields.io/github/v/release/TechDev009/runrail-desktop?label=release" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-555" alt="macOS, Linux, Windows">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg" alt="AGPL-3.0"></a>
+  <img src="https://img.shields.io/badge/macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-222225" alt="macOS, Linux, Windows">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-2f6feb.svg" alt="AGPL-3.0"></a>
 </p>
 
 <p align="center">
+  <a href="https://techdev009.github.io/runrail-desktop/">Website</a> ·
   <a href="#install">Install</a> ·
-  <a href="docs/FEATURES.md">All features</a> ·
-  <a href="https://github.com/TechDev009/runrail">Runrail engine</a> ·
+  <a href="docs/FEATURES.md">Features</a> ·
+  <a href="https://github.com/TechDev009/runrail">Runrail Engine</a> ·
   <a href="SECURITY.md">Security</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 <p align="center">
-  <img src=".github/assets/screenshot.png" alt="A Runrail thread waiting for approval to run the tests, with its plan, subagents, and edited files" width="900">
+  <img src=".github/assets/screenshot.png" alt="Redesigned Runrail Desktop showing the unified sidebar, an active thread with a medium-risk approval card, plan progress, context buffers, and side-by-side Review diff pane" width="960">
 </p>
 
-<p align="center"><b>One window for the work, and a whole office to keep track of it.</b></p>
-
-<table>
+<table align="center">
   <tr>
-    <td align="center" width="50%"><img src=".github/assets/office-sakura.png" alt="Runrail Office in the Sakura theme, with active project rooms and pixel-art agents" width="100%"><br><sub>Office mode in Sakura: projects, agents, and threads at a glance.</sub></td>
-    <td align="center" width="50%"><img src=".github/assets/office-attention.png" alt="Runrail Office showing three approvals that need attention" width="100%"><br><sub>Needs attention: approvals waiting for you across projects.</sub></td>
+    <td align="center" width="50%">
+      <img src=".github/assets/ide-mode.png" alt="Runrail IDE mode with file explorer, syntax-highlighted TypeScript editor, FCG Graph status bar, integrated terminal, and docked agent thread panel" width="100%">
+      <sub><strong>IDE mode (⌘E)</strong> — CodeMirror editors, FCG diagnostics, integrated terminals, and your active thread side by side.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src=".github/assets/swarm-control.png" alt="Runrail Swarm Control coordinating parallel threads with active and waiting states, broadcast bar, and guardrails" width="100%">
+      <sub><strong>Swarm Control</strong> — Split work across parallel threads, set guardrails, broadcast instructions, and verify per branch.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src=".github/assets/office-dark.png" alt="Runrail Office floor showing four projects as rooms with pixel-art agents working, waiting for approval, failing, and done" width="100%">
+      <sub><strong>Office floor</strong> — Every project, active agent, subagent, approval, and failure across your machine at a glance.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src=".github/assets/office-attention.png" alt="Runrail Office Needs attention view collecting approvals waiting across projects" width="100%">
+      <sub><strong>Needs attention</strong> — Approvals, questions, and check failures gathered into one focused queue.</sub>
+    </td>
   </tr>
 </table>
 
 ---
 
-Runrail Desktop puts your coding agents in one window. Each thread runs on a local, supervised
-[Runrail](https://github.com/TechDev009/runrail) engine: on Runrail's own agent loop with any
-model you connect, or on Claude Code, Codex, GitHub Copilot, Pi, OpenCode, Gemini CLI, or Goose through their own sign-ins.
+## Why Runrail Desktop
 
-- **Every tool, one workflow.** Pick the model for each thread, from your connected providers
-  or the coding tools you already pay for, and see each plan's usage beside the composer.
-- **You approve what runs.** Plan, Ask, Auto-edit, or Full access, per thread. Approval cards
-  show the exact command or file before anything happens.
-- **Parallel by default.** Give a thread its own git worktree, run Best of N across models and
-  tools, compare the diffs and check results side by side, and keep the winner.
-- **Review and ship.** Stage, comment, and commit from the diff view. See every pull request
-  waiting on you, its checks and reviews, and post or merge after you confirm.
-- **Works while you're away.** Workflows on a schedule or a pull request event, notifications
-  when a thread needs you, and a menu bar item that keeps work running after the window closes.
-- **Local and private.** No account or network telemetry. Optional usage history is off by
-  default and stays on this computer; prompts, transcripts, paths, and credentials are never
-  included. Keys stay in the system keychain, and the window never holds a credential.
+Runrail Desktop puts your coding agents, editor, terminals, and diff review in a single local-first window. Every thread runs on a supervised local [Runrail](https://github.com/TechDev009/runrail) engine—using Runrail's own agent loop with any provider you connect, or the coding CLIs you already pay for through their own sign-ins.
 
-- **Start something new.** Create an app from a starter (Nifra, Vite, or Next.js) and open
-  it as a project in one step.
+| | What you get |
+| --- | --- |
+| **Agent + IDE in one window** | Flip between Agent mode and the native IDE workspace with `⌘E`: multi-tab CodeMirror editors, split panes, Quick Open (`⌘P`), breadcrumbs, auto-save, live FCG diagnostics, semantic completion, formatting, guarded rename previews, and multi-terminal tabs with **Send to Agent**. |
+| **Every tool, one workflow** | Run **Runrail native**, **Claude Code**, **Codex**, **GitHub Copilot**, **Pi**, **OpenCode**, **Gemini CLI**, **Goose**, or **Grok Build** (full access only). Pick the model and reasoning effort per thread and see plan usage beside the composer. |
+| **Explicit approvals** | Choose **Plan**, **Ask**, **Auto-edit**, or **Full access** per thread (`Shift-Tab` switches). Approval cards show the exact command, scope, risk badge, and patch preview before anything runs. Set global or project rules, allow for the session, or deny with feedback. |
+| **Parallel worktrees & Swarm** | Give any thread its own git worktree, run **Best of N** across competing models or tools, compare diffs and checks side by side, and coordinate active runs from **Swarm Control** with guardrails and broadcasts. |
+| **Review & ship** | Stage, unstage, comment inline, run checks, and commit from the Review pane. Browse open GitHub pull requests via your own `gh` login, watch CI checks, fix failures with bounded log excerpts, and post or merge after confirming. |
+| **Context Buffers & Verify** | Pin files and diffs or let Runrail auto-attach compact FCG skeletons while tracking your token budget. Run auto-verification gates and rewind to earlier turn checkpoints directly from the status bar. |
+| **Bots, Issues & Daemon** | Manage the local Runrail daemon, run persistent project-scoped **Bots** (`SOUL.md` + isolated `bot:<id>` memory), and browse, create, or comment on **GitHub Issues** from the project that owns them. |
+| **Works while you're away** | Schedule or PR-trigger **Automations**, browse work by day in **Today**, manage remote SSH hosts in **Machines**, and keep pending work alive from the macOS menu bar after closing the window. |
+| **Local & private** | No account and no network telemetry. Optional local usage history is off by default and stays on disk without prompts, transcripts, paths, or credentials. Provider keys live in the OS keychain and never enter the web view. |
 
-The [feature guide](docs/FEATURES.md) covers everything area by area: threads, the composer,
-reviews, worktrees, imports from other tools, voice, the side panel, workflows, the menu bar,
-extensions, and the look.
+See [docs/FEATURES.md](docs/FEATURES.md) for the complete area-by-area breakdown, including Voice/Talk mode, MCP & skill imports, Nifra/Vite/Next.js app starters, Themes (`.rrtheme`), Extensions, and keyboard shortcuts.
+
+---
 
 ## Install
 
-Download the file for your system from the
-[latest release](https://github.com/TechDev009/runrail-desktop/releases/latest).
-`SHA256SUMS.txt` there lists each file's checksum.
+Download the installer for your system from the [latest release](https://github.com/TechDev009/runrail-desktop/releases/latest) (verified against `SHA256SUMS.txt` there):
 
-| System | File |
-|---|---|
-| macOS 13 or later, Apple silicon | `Runrail_<version>_aarch64.dmg` |
-| macOS 13 or later, Intel | `Runrail_<version>_x64.dmg` |
-| Linux x64 or arm64 | `.deb`, `.rpm`, or `.AppImage`; see [docs/LINUX.md](docs/LINUX.md) |
-| Windows 10 or later, x64 (experimental) | `Runrail_<version>_x64-setup.exe` or `.msi` |
+| Platform | Asset | Notes |
+| --- | --- | --- |
+| **macOS 13+** (Apple silicon) | `Runrail_<version>_aarch64.dmg` | Or Homebrew: `brew install --cask TechDev009/runrail/runrail` |
+| **macOS 13+** (Intel) | `Runrail_<version>_x64.dmg` | Or Homebrew: `brew install --cask TechDev009/runrail/runrail` |
+| **Linux** (x64 / arm64) | `.deb`, `.rpm`, `.AppImage` | See [docs/LINUX.md](docs/LINUX.md) |
+| **Windows 10+** (x64, experimental) | `Runrail_<version>_x64-setup.exe` or `.msi` | Built by CI; see [Experimental](#experimental) |
 
-On macOS, Homebrew installs the same DMG: `brew install --cask TechDev009/runrail/runrail`.
+### First-launch notice (unsigned builds)
 
-These builds are not yet signed by a registered developer, so macOS and Windows warn before the
-first launch:
+Release builds are not yet signed by a registered developer certificate:
 
-- **macOS:** drag Runrail to Applications and open it. When macOS says it cannot verify the app,
-  choose Done, then open System Settings, Privacy & Security, and click Open Anyway beside the
-  message about Runrail. Or, in Terminal:
+- **macOS:** Drag Runrail to Applications and open it. When macOS warns that it cannot verify the app, click **Done**, then open **System Settings → Privacy & Security → Open Anyway**—or clear the quarantine attribute in Terminal:
 
   ```bash
   xattr -dr com.apple.quarantine /Applications/Runrail.app
   ```
 
-- **Windows:** when SmartScreen says it protected your PC, choose More info, then Run anyway.
-- **Linux:** no warning; the packages are unsigned.
+- **Windows:** When SmartScreen appears, choose **More info → Run anyway**.
+- **Linux:** Packages are unsigned and launch without an OS warning.
 
-Runrail checks the latest release at launch and every six hours. An update downloads only when
-you click Install and restart, and installs only if its signature matches the key built into
-the app.
+Release builds check for updates at launch and every six hours. Updates download only when you click **Install and restart**, and install only if the signature matches the key built into the app.
 
-To work with Claude Code, Codex, GitHub Copilot, Pi, OpenCode, Gemini CLI, or Goose, install that tool and sign in to it
-once; Runrail uses its login as it is. To use a model directly, connect a provider in
-Settings with a key or a browser sign-in.
+### Connecting tools & models
 
-## Privacy
+- **Existing coding CLIs** (Claude Code, Codex, GitHub Copilot, Pi, OpenCode, Gemini CLI, Goose): install the tool and sign in once; Runrail reuses its existing login.
+- **Direct models:** connect a provider in **Settings** using an API key or browser sign-in.
 
-Runrail has no account or network telemetry. Optional local usage history is off by default and
-stores only bounded counts on this computer. It never includes prompts, transcripts, paths,
-credentials, or account details. Runrail contacts these services only for the features you use:
+---
 
-- the model providers and coding tools you connect, with your own sign-ins. Prompts, selected files, and tool results go to the provider or tool that handles the thread;
-- npm, once, to download the Claude Agent SDK after you allow it (Runrail asks before Claude Code's first message);
-- GitHub, for the update check, and through your own `gh` sign-in for pull requests and CI logs;
-- the optional GitHub CI relay, when you pair it. GitHub sends signed webhook payloads to the configured Worker; after verification, it stores only event type, repository, pull request number, head commit, optional workflow run details, and timestamp for 24 hours. It does not retain raw webhook payloads, check logs, review comments, or credentials;
-- the configured model provider or coding tool, when you click **Fix failing checks** or enable **Watch checks and fix failures**. Runrail fetches logs locally, adds selected excerpts to the thread, and sends them to the tool handling that thread. The excerpts remain in the local thread history. The relay never receives the logs;
-- Hugging Face, only if you download a Whisper model for local dictation;
-- your phone's push service, only if you turn on phone notifications;
-- npm, when you start a new app, to fetch that starter's creator at a fixed version.
+## Privacy & Security
 
-Provider keys and the relay pairing token are kept in the system keychain (on Linux without a
-keyring, in a file only your user can read). GitHub CLI sign-in remains with `gh`. The app's
-database stores which connection a thread uses, never a provider key or relay token. See
-[SECURITY.md](SECURITY.md) for the trust boundaries.
+Runrail Desktop has **no account** and **no network telemetry**. Optional local usage history is off by default and stores only bounded local counts (never prompts, transcripts, paths, credentials, or account details).
+
+Runrail contacts external services only when you use the corresponding feature:
+
+- **Model providers and coding tools** you connect, using your own sign-ins. Prompts, selected files, and tool output go only to the provider or tool handling that thread.
+- **npm**, once, to install the pinned Claude Agent SDK after you allow it (Runrail asks before Claude Code's first message), and when creating a new app from a starter at a fixed version.
+- **GitHub**, for update checks, and through your own `gh` login for pull requests, issues, and CI logs.
+- **Optional GitHub CI relay**, only when paired. After webhook signature verification, the relay stores only event type, repository, PR number, head commit, optional workflow run details, and timestamp for 24 hours—never raw payloads, logs, review comments, or credentials.
+- **Your active model/tool**, when you use **Fix failing checks** or **Watch checks and fix failures**: logs are fetched locally, selected excerpts are added to local thread history, and only those excerpts are sent to that thread's tool.
+- **Hugging Face**, only if you download a local Whisper model for dictation.
+- **Your phone's push service**, only if you enable phone notifications.
+
+Provider keys and relay pairing tokens are stored in the system keychain (on Linux without a Secret Service keyring, in a user-readable-only plaintext file vault). See [SECURITY.md](SECURITY.md) for the full threat model and trust boundaries.
+
+---
 
 ## Nifra in Runrail
 
-[Nifra](https://github.com/nifrajs/nifra) is a TypeScript framework made by the authors of Runrail,
-and the Runrail engine is built on it. The app promotes Nifra in these places and nowhere else,
-each in plain view and each with a way out:
+[Nifra](https://github.com/nifrajs/nifra) is a TypeScript framework created by the authors of Runrail, and the Runrail engine is built on it. Runrail surfaces Nifra only in these places—each visible and easy to turn off:
 
-| Where | What you see | Turn it off |
-|---|---|---|
-| Create project, New app | Nifra is the first starter, chosen by default and marked Recommended, with "By the authors of Runrail" on its card. Vite + React, Next.js, and Empty sit beside it with their makers. | pick another starter |
-| Threads in a Nifra project | Runrail's own agent gets the tools of the `nifra mcp` on your PATH (docs, examples, and types without asking; anything else asks first), and Pi gets Nifra's instructions and tools. The thread header shows a **Nifra** label that says what was added; click it for the switch. | Settings, General, **Nifra in Nifra projects** |
-| Settings, MCP servers | A line saying the Nifra server starts in Nifra projects, with a link to the switch. | the same switch |
+| Where | What you see | How to disable |
+| --- | --- | --- |
+| Create project → New app | Nifra is the first starter (selected by default, labelled Recommended, "By the authors of Runrail"). Vite + React, Next.js, and Empty sit alongside it with their makers. | Pick another starter |
+| Threads in a Nifra project | Runrail's own agent receives tools from `nifra mcp` on your `PATH` (docs, examples, and types read without asking; anything else asks first), and Pi receives Nifra instructions and tools. The header displays a **Nifra** badge linking to the switch. | **Settings → General → Nifra in Nifra projects** |
+| Settings → MCP servers | A note stating that the Nifra server starts in Nifra projects, with a link to the toggle. | Same switch |
 
-A Nifra project is one that depends on Nifra or has a Nifra config file. Other projects get none of
-this. Runrail never installs `nifra` for you and sends nothing about it anywhere. The engine's
-[README](https://github.com/TechDev009/runrail#nifra-in-runrail) lists the same places for the
-command line.
+A Nifra project is one that depends on Nifra or has a Nifra config file. Other projects are untouched. Runrail never installs `nifra` and sends no data about it. See the engine's [README](https://github.com/TechDev009/runrail#nifra-in-runrail) for the CLI equivalents.
+
+---
 
 ## Experimental
 
-These pass their tests against stand-ins (a fake `gh`, mock services, a simulated host) but have
-never run against the real thing. Expect rough edges, and
-[report what breaks](https://github.com/TechDev009/runrail-desktop/issues):
+These features pass tests against stand-ins (fake `gh`, mock services, simulated host) but have not yet been validated end-to-end against real external environments. Please [report issues](https://github.com/TechDev009/runrail-desktop/issues):
 
 - Posting pull request reviews and merging on real GitHub.
-- An integration with a real connector key (Jira, Linear, Slack, and others).
+- Real connector integrations (Jira, Linear, Slack, and others).
 - Phone access and access over a tailnet.
-- Computer use with the real macOS permission prompts (Screen Recording and Accessibility).
+- Computer use with real macOS Screen Recording and Accessibility prompts.
 - "Run schedules after Quit" from an installed build.
 - Compaction in the real app.
-- The Linux desktop: the tray, the keyring, and Wayland. With no keyring (no Secret Service on
-  the session bus), keys and sign-ins are kept in a file vault that only your user can read, but
-  in plain text, not encrypted.
-- The Windows app. CI builds it, but it has never been run.
-- The unofficial xAI, Kimi, and Meta plan sign-ins. Each is labelled Unofficial, presents that
-  vendor's own command-line client id, and has never been run against the vendor.
+- Linux desktop tray, keyring, and Wayland (without a Secret Service keyring, keys fall back to a user-only plaintext file vault).
+- Windows desktop builds (compiled by CI, not yet run interactively).
+- Unofficial xAI, Kimi, and Meta plan sign-ins (labelled Unofficial; untested against live vendors).
+
+---
 
 ## Build from source
 
-You need [Bun](https://bun.sh) 1.3 or newer, Rust, and a
-[Runrail](https://github.com/TechDev009/runrail) checkout beside this one. On macOS, local
-dictation also needs `cmake` (`brew install cmake`) and Xcode's command line tools; Linux needs
-the packages in [docs/LINUX.md](docs/LINUX.md).
+Requires [Bun](https://bun.sh) 1.3+, Rust, and a sibling checkout of [Runrail](https://github.com/TechDev009/runrail) (`RUNRAIL_DIR` overrides the path). On macOS, local dictation also needs `cmake` (`brew install cmake`) and Xcode Command Line Tools; Linux dependencies are listed in [docs/LINUX.md](docs/LINUX.md).
 
 ```bash
 bun install
 bun run dev
 ```
 
-`bun run dev` serves the UI on http://localhost:1420. In a plain browser it runs against a
-scripted preview engine (marked **Preview** in the sidebar), so every screen can be exercised
-without a model or credentials; the screenshots above come from it.
+`bun run dev` serves the UI at `http://localhost:1420` against a scripted preview engine (badged **Preview** in the sidebar), so every screen—including Office via `?preview=office`—works without models or credentials. All screenshots in this README were captured from that redesigned preview engine.
 
-For the native app, build the bundled engine from the sibling checkout (`RUNRAIL_DIR` points
-elsewhere), then start Tauri:
+For the native desktop app:
 
 ```bash
 bun run sidecar
-```
-
-```bash
 bun run tauri dev
 ```
 
-The sidecar is Runrail compiled without the Claude Agent SDK: the engine downloads the SDK version
-`bun.lock` pins from npm once you allow it (Claude Code's first message asks, and Settings, Agent
-has an Install button), and runs the `claude` you installed. Until then Claude Code runs in print
-mode and cannot ask before tools. The window is transparent so macOS can draw the sidebar material behind
-it, which needs Tauri's `macOSPrivateApi` and keeps this build out of the Mac App Store.
+The sidecar compiles Runrail without the Claude Agent SDK; the engine downloads the version pinned in `bun.lock` once you approve it (on Claude Code's first message, or via **Settings → Agent**). Until then Claude Code runs in print mode without interactive tool approvals. Transparency on the macOS sidebar uses Tauri's `macOSPrivateApi`, which keeps this build outside the Mac App Store.
 
-### Test
+### Tests & verification
 
 ```bash
 bun run typecheck
@@ -197,32 +184,22 @@ bun test
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-`bun run e2e:native` drives the real app end to end: a debug build under its own identifier
-(`com.runrail.desktop.e2e`) with a home folder of its own, so it needs no model and touches none
-of your accounts. `--model-runs` adds a Best of 2 on Claude Code's Haiku, and `--setup-run` a
-plan, execute, review setup run in a scratch repo; both use your Claude Code login.
-`scripts/automation.ts` drives a debug build started with `RUNRAIL_AUTOMATION=1` by hand.
+Run end-to-end tests against an isolated debug build (`com.runrail.desktop.e2e`):
 
-### Release
+```bash
+bun run e2e:native
+```
 
-Every push and pull request runs [build.yml](.github/workflows/build.yml): typecheck and tests,
-then the app for macOS (arm64 and x64), Linux (x64 and arm64), and Windows (x64), each with its
-engine built from the [Runrail](https://github.com/TechDev009/runrail) checkout. macOS builds
-go through `scripts/release.ts mac`, which signs the engine and the app with separate
-entitlements so only the engine may JIT. A version tag collects every bundle, the signed update
-feed, and checksums into a draft GitHub release that stays hidden until it is published by
-hand. [docs/RELEASE.md](docs/RELEASE.md) has the steps, the signing secrets, and the updater
-key.
+Optional flags `--model-runs` (Best of 2 on Claude Code Haiku) and `--setup-run` (plan/execute/review in a scratch repo) use your local Claude Code login.
 
-## Contributing
+### Release pipeline
 
-Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Report security
-problems privately, as [SECURITY.md](SECURITY.md) describes.
+Every push and pull request runs [build.yml](.github/workflows/build.yml): typecheck, tests, and native bundles for macOS (`arm64` / `x64`), Linux (`x64` / `arm64`), and Windows (`x64`), each bundled with its engine built from [TechDev009/runrail](https://github.com/TechDev009/runrail). Version tags assemble draft GitHub releases with the signed update manifest and `SHA256SUMS.txt`. See [docs/RELEASE.md](docs/RELEASE.md) for signing secrets and release steps.
 
-## License
+---
 
-Free software under the GNU Affero General Public License, version 3 (AGPL-3.0-only; see
-[LICENSE](LICENSE)), with an additional permission to combine it with Anthropic's Claude Agent
-SDK (see [NOTICE](NOTICE)). You may use, modify, and redistribute it for any purpose, including
-commercial work. If you distribute a modified version, or let others use one over a network, you
-must offer them its source under the same license.
+## Contributing & License
+
+Issues and pull requests are welcome—see [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Please report security issues privately per [SECURITY.md](SECURITY.md).
+
+Free software licensed under the **GNU Affero General Public License v3.0** (`AGPL-3.0-only`, see [LICENSE](LICENSE)), with an additional permission to combine it with Anthropic's Claude Agent SDK (see [NOTICE](NOTICE)). You may use, modify, and redistribute it for any purpose, including commercial work. If you distribute a modified version, or let others use one over a network, you must offer them its source under the same license.

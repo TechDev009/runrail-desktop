@@ -99,7 +99,7 @@ fn random_suffix() -> String {
     use std::hash::{BuildHasher, Hasher};
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    hasher.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_nanos()));
+    hasher.write_u128(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_nanos()));
     hasher.write_u32(std::process::id());
     let seq = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
     hasher.write_u64(seq);

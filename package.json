@@ -1,7 +1,7 @@
 {
   "name": "runrail-desktop-web",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "license": "AGPL-3.0-only",
   "homepage": "https://github.com/TechDev009/runrail-desktop#readme",
   "repository": {
@@ -21,7 +21,9 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "sidecar": "bun scripts/sidecar.ts",
+    "runraild": "bun scripts/runraild.ts",
     "e2e:native": "bun scripts/e2e-native.ts",
+    "e2e:swarm": "node scripts/e2e-swarm-ui.mjs",
     "release:config": "bun scripts/release.ts config",
     "release:mac": "bun scripts/release.ts mac",
     "release:manifest": "bun scripts/release.ts manifest"
@@ -38,6 +40,7 @@
     "@codemirror/lang-rust": "^6.0.2",
     "@codemirror/lang-yaml": "^6.1.4",
     "@codemirror/language": "^6.13.1",
+    "@codemirror/legacy-modes": "^6.5.5",
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",

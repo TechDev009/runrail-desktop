@@ -5,7 +5,6 @@ import {
   Columns3,
   FileDiff,
   FileText,
-  FolderOpen,
   FolderPlus,
   FolderTree,
   Globe,
@@ -50,7 +49,7 @@ import { toHostError } from "../../host"
 import { relativeTime, tildify } from "../../lib/format"
 import { fuzzyScore } from "../../lib/fuzzy"
 import { previewFile } from "../../app/filePreview"
-import { cx, Kbd, StatusIcon } from "../common"
+import { cx, Kbd, ProjectBadge, StatusIcon } from "../common"
 import { saveProblemText, signOutTargets } from "../connections/text"
 import { useActiveIds, useStatuses } from "../hooks"
 
@@ -188,7 +187,7 @@ export function Palette() {
         group: "Projects" as const,
         label: project.name,
         detail: tildify(project.path),
-        icon: <FolderOpen size={14} />,
+        icon: <ProjectBadge id={project.id} name={project.name} size="sm" />,
         run: () => startNewThread(project.id),
       })),
     ]

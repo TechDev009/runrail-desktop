@@ -11,7 +11,7 @@ import { toHostError } from "../../host"
 import type { Thinking } from "../../host/types"
 import { compact, duration, timeAgo } from "../../lib/format"
 import type { SetupInfo, SetupPlanInfo, SetupRole, SetupRun } from "../../protocol/schemas"
-import { Button, cx, EmptyState, IconButton, Select, Spinner, statusLabel, StatusIcon, Toggle, useTicker } from "../common"
+import { Button, cx, EmptyState, IconButton, ProjectBadge, Select, Spinner, statusLabel, StatusIcon, Toggle, useTicker } from "../common"
 import { useStatuses } from "../hooks"
 import { RunsOnSelect } from "../RunsOnSelect"
 import { ProjectPicker } from "./ProjectPicker"
@@ -305,7 +305,7 @@ function SetupEditor({
             <label className="agents-launch-field">
               <span className="agents-launch-label">Project</span>
               <span className={cx("agents-launch-picker", runProjects.length < 2 && "is-fixed")}>
-                <FolderGit2 size={14} aria-hidden />
+                {runProject !== undefined ? <ProjectBadge id={runProject.id} name={runProject.name} size="sm" /> : <FolderGit2 size={14} aria-hidden />}
                 <Select plain className="agents-launch-select" label="Project to run in" value={runProject?.id} disabled={runProjects.length < 2} onChange={setRunProjectId}>
                   {runProjects.map((project) => (
                     <option key={project.id} value={project.id}>

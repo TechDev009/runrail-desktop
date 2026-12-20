@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fcg-conflicts"
+description = "Enables the fcg_conflicts command without any pre-configured scope."
+commands.allow = ["fcg_conflicts"]
+
+[[permission]]
+identifier = "deny-fcg-conflicts"
+description = "Denies the fcg_conflicts command without any pre-configured scope."
+commands.deny = ["fcg_conflicts"]

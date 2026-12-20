@@ -453,11 +453,27 @@ export interface Host {
   readonly kind: "tauri" | "preview"
   info(): Promise<HostInfo>
   fcgStatus?(root: string): Promise<FcgStatus>
-  fcgFind?(input: { root: string; query: string; kind?: "all" | "symbol" | "file" | "text"; pathPrefix?: string; maxTokens?: number }): Promise<FcgFindResult>
+  fcgFind?(input: { root: string; query: string; kind?: "all" | "symbol" | "file" | "text"; pathPrefix?: string; compact?: boolean; exact?: boolean; maxTokens?: number }): Promise<FcgFindResult>
   fcgOutline?(input: { root: string; paths: readonly string[]; depth?: 1 | 2; maxTokens?: number }): Promise<FcgOutlineResult>
-  fcgImpact?(input: { root: string; target: string; direction?: "callers" | "callees" | "both"; hops?: number; includeTests?: boolean; maxTokens?: number }): Promise<FcgImpactResult>
+  fcgImpact?(input: { root: string; target: string; direction?: "callers" | "callees" | "both"; hops?: number; includeTests?: boolean; bundle?: boolean; maxTokens?: number }): Promise<FcgImpactResult>
   fcgSlice?(input: { root: string; spans: readonly string[]; contextLines?: number; maxTokens?: number }): Promise<FcgSliceResult>
   fcgAffected?(input: { root: string; targets?: readonly string[]; maxHops?: number; maxTokens?: number }): Promise<FcgAffectedResult>
+  fcgDiff?(input: { root: string; paths?: readonly string[]; gitRef?: string; context?: number; summary?: boolean; maxTokens?: number }): Promise<Record<string, unknown>>
+  fcgReview?(input: { root: string; gitRef?: string; hops?: number; markdown?: boolean }): Promise<Record<string, unknown>>
+  fcgConflicts?(input: { root: string; paths?: readonly string[]; context?: number; maxTokens?: number }): Promise<Record<string, unknown>>
+  fcgStats?(root: string): Promise<FcgStatsResult>
+  fcgLspStatus?(root: string): Promise<FcgLspStatus>
+  fcgLspDefinition?(input: { root: string; path: string; line: number; col: number; limit?: number }): Promise<readonly FcgLspLocation[]>
+  fcgLspReferences?(input: { root: string; path: string; line: number; col: number; includeDeclaration?: boolean; limit?: number }): Promise<readonly FcgLspLocation[]>
+  fcgLspHover?(input: { root: string; path: string; line: number; col: number }): Promise<FcgLspHover | null>
+  fcgLspDiagnostics?(input: { root: string; path: string; severity?: string; limit?: number; text?: string }): Promise<readonly FcgLspDiagnostic[]>
+  fcgLspCompletion?(input: { root: string; path: string; line: number; col: number; limit?: number; text?: string }): Promise<readonly FcgLspCompletionItem[]>
+  fcgLspSignatureHelp?(input: { root: string; path: string; line: number; col: number; text?: string }): Promise<FcgLspSignatureHelp | null>
+  fcgLspFormatting?(input: { root: string; path: string; tabSize?: number; insertSpaces?: boolean; text?: string }): Promise<readonly FcgLspTextEdit[]>
+  fcgLspCodeActions?(input: { root: string; path: string; line: number; col: number; endLine?: number; endCol?: number; limit?: number; text?: string }): Promise<readonly FcgLspCodeAction[]>
+  fcgLspSymbols?(input: { root: string; path: string; limit?: number }): Promise<readonly FcgLspSymbol[]>
+  fcgLspCalls?(input: { root: string; path: string; line: number; col: number; direction?: "incoming" | "outgoing"; limit?: number }): Promise<readonly FcgLspCallEdge[]>
+  fcgLspRenamePreview?(input: { root: string; path: string; line: number; col: number; newName: string }): Promise<FcgLspRenamePreview>
   contextPathIgnored?(root: string, path: string): Promise<boolean>
   testingReadConfig?(root: string): Promise<TestingConfigResponse>
   testingRun?(input: { root: string; profile: "unit" | "typecheck" | "e2eSmoke"; approvedHash: string; timeoutSecs?: number }): Promise<TestingRunResponse>
@@ -962,6 +978,139 @@ export interface FcgAffectedResult {
   readonly affected_tests?: readonly (string | FcgAffectedTest)[]
   readonly tests?: readonly (string | FcgAffectedTest)[]
   readonly files?: readonly string[]
+}
+
+export interface FcgStatsResult {
+  readonly baseline_tokens?: number
+  readonly emitted_tokens?: number
+  readonly saved_tokens?: number
+  readonly savings_pct?: number
+  readonly total_calls?: number
+  readonly per_op?: Readonly<Record<string, unknown>>
+}
+
+export interface FcgLspServerStatus {
+  readonly language: string
+  readonly server_name: string
+  readonly available: boolean
+  readonly running: boolean
+  readonly binary_path?: string
+  readonly server_version?: string
+  readonly install_hint?: string
+  readonly unhealthy: boolean
+}
+
+export interface FcgLspStatus {
+  readonly available: boolean
+  readonly installHint?: string
+  readonly workspace_root?: string
+  readonly active_servers?: number
+  readonly max_servers?: number
+  readonly servers: readonly FcgLspServerStatus[]
+}
+
+export interface FcgLspLocation {
+  readonly path: string
+  readonly line: number
+  readonly col: number
+  readonly end_line: number
+  readonly end_col: number
+  readonly external?: boolean
+}
+
+export interface FcgLspHover {
+  readonly contents: string
+  readonly line?: number
+  readonly end_line?: number
+}
+
+export interface FcgLspDiagnostic {
+  readonly path: string
+  readonly line: number
+  readonly col: number
+  readonly end_line: number
+  readonly end_col: number
+  readonly severity: string
+  readonly code?: string
+  readonly source?: string
+  readonly message: string
+}
+
+export interface FcgLspCompletionItem {
+  readonly label: string
+  readonly kind: string
+  readonly detail?: string
+  readonly documentation?: string
+  readonly insert_text?: string
+  readonly sort_text?: string
+  readonly filter_text?: string
+}
+
+export interface FcgLspSignatureParameter {
+  readonly label: string
+  readonly documentation?: string
+}
+
+export interface FcgLspSignatureInfo {
+  readonly label: string
+  readonly documentation?: string
+  readonly parameters?: readonly FcgLspSignatureParameter[]
+}
+
+export interface FcgLspSignatureHelp {
+  readonly signatures: readonly FcgLspSignatureInfo[]
+  readonly active_signature: number
+  readonly active_parameter: number
+}
+
+export interface FcgLspTextEdit {
+  readonly line: number
+  readonly col: number
+  readonly end_line: number
+  readonly end_col: number
+  readonly new_text: string
+}
+
+export interface FcgLspCodeAction {
+  readonly title: string
+  readonly kind?: string
+  readonly is_preferred?: boolean
+  readonly edits: readonly FcgLspTextEdit[]
+}
+
+export interface FcgLspSymbol {
+  readonly name: string
+  readonly kind: string
+  readonly path: string
+  readonly line: number
+  readonly end_line: number
+  readonly detail?: string
+}
+
+export interface FcgLspCallEdge {
+  readonly name: string
+  readonly kind: string
+  readonly path: string
+  readonly line: number
+  readonly col: number
+  readonly call_sites: readonly number[]
+  readonly external?: boolean
+}
+
+export interface FcgLspRenameFilePreview {
+  readonly path: string
+  readonly edit_count: number
+  readonly old_hash: string
+  readonly new_hash: string
+  readonly diff: string
+}
+
+export interface FcgLspRenamePreview {
+  readonly new_name: string
+  readonly applied: boolean
+  readonly total_files: number
+  readonly total_edits: number
+  readonly files: readonly FcgLspRenameFilePreview[]
 }
 
 export interface TestingConfig {

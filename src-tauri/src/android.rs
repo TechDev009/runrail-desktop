@@ -168,6 +168,7 @@ fn kvm_ready() -> bool {
     {
         let path = c"/dev/kvm";
         // SAFETY: access only reads the path, a valid NUL-terminated string.
+        #[allow(unsafe_code)]
         unsafe { libc::access(path.as_ptr(), libc::R_OK | libc::W_OK) == 0 }
     }
     #[cfg(not(target_os = "linux"))]

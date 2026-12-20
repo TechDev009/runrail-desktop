@@ -1,6 +1,6 @@
-import { Bot, Download, MoreHorizontal, Plus } from "lucide-react"
+import { Bot, Cpu, MoreHorizontal, Wrench } from "lucide-react"
 import { useEffect, useState } from "react"
-import { confirmAction, openDialog } from "../../app/actions"
+import { confirmAction } from "../../app/actions"
 import { useImportRevision } from "../../app/otherTools"
 import { toast } from "../../app/store"
 import { getHost, toHostError, type AgentDefinition } from "../../host"
@@ -70,10 +70,23 @@ function AgentForm({ workspace, initial, previous, onDone, onCancel }: { readonl
         submit()
       }}
     >
-      <label className="entry-field">
-        <span className="entry-field-label">Name</span>
-        <input className="input" value={draft.name} maxLength={64} placeholder="code-reviewer" spellCheck={false} autoFocus={previous === undefined} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
-      </label>
+      <div className="entry-form-grid">
+        <label className="entry-field">
+          <span className="entry-field-label">Name</span>
+          <input className="input" value={draft.name} maxLength={64} placeholder="code-reviewer" spellCheck={false} autoFocus={previous === undefined} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+        </label>
+        <label className="entry-field">
+          <span className="entry-field-label">Model</span>
+          <Select value={draft.model} onChange={(next) => setDraft({ ...draft, model: next })} label="Model">
+            {MODELS.map((model) => (
+              <option key={model} value={model}>
+                {MODEL_LABELS[model]}
+              </option>
+            ))}
+            {!(MODELS as readonly string[]).includes(draft.model) && <option value={draft.model}>{draft.model}</option>}
+          </Select>
+        </label>
+      </div>
       <label className="entry-field">
         <span className="entry-field-label">When to use it</span>
         <input className="input" value={draft.description} maxLength={1_024} placeholder="Reviews a diff for bugs before it is committed" onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
@@ -83,17 +96,6 @@ function AgentForm({ workspace, initial, previous, onDone, onCancel }: { readonl
         <span className="entry-field-label">Tools</span>
         <input className="input mono" value={draft.tools} maxLength={2_000} placeholder="Read, Grep, Glob" spellCheck={false} onChange={(event) => setDraft({ ...draft, tools: event.target.value })} />
         <span className="entry-field-hint">Leave empty to give it every tool the main agent has.</span>
-      </label>
-      <label className="entry-field">
-        <span className="entry-field-label">Model</span>
-        <Select value={draft.model} onChange={(next) => setDraft({ ...draft, model: next })} label="Model">
-          {MODELS.map((model) => (
-            <option key={model} value={model}>
-              {MODEL_LABELS[model]}
-            </option>
-          ))}
-          {!(MODELS as readonly string[]).includes(draft.model) && <option value={draft.model}>{draft.model}</option>}
-        </Select>
       </label>
       <label className="entry-field">
         <span className="entry-field-label">Instructions</span>
@@ -117,18 +119,23 @@ function AgentForm({ workspace, initial, previous, onDone, onCancel }: { readonl
   )
 }
 
-export function SubagentEditor({ project }: { readonly project: { readonly id: string; readonly name: string; readonly path: string } }) {
+export function SubagentEditor({ project, creating = false, onCreatingChange, onCountChange }: { readonly project: { readonly id: string; readonly name: string; readonly path: string }; readonly creating?: boolean; readonly onCreatingChange?: (value: boolean) => void; readonly onCountChange?: (count: number) => void }) {
   const revision = useImportRevision((state) => state.agents)
   const [agents, setAgents] = useState<readonly AgentDefinition[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | undefined>()
-  const [editing, setEditing] = useState<string | "new" | undefined>()
+  const [editing, setEditing] = useState<string | undefined>()
+
+  useEffect(() => {
+    if (!loading) onCountChange?.(agents.length)
+  }, [agents.length, loading, onCountChange])
 
   useEffect(() => {
     let live = true
     setLoading(true)
     setError(undefined)
     setEditing(undefined)
+    onCreatingChange?.(false)
     getHost()
       .agentsList(project.path)
       .then((list) => live && setAgents(list))
@@ -137,6 +144,7 @@ export function SubagentEditor({ project }: { readonly project: { readonly id: s
     return () => {
       live = false
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project.path, revision])
 
   if (loading)
@@ -148,13 +156,13 @@ export function SubagentEditor({ project }: { readonly project: { readonly id: s
   if (error !== undefined) return <p className="setting-hint is-error">{error}</p>
   return (
     <>
-      {agents.length === 0 && editing !== "new" && (
+      {agents.length === 0 && !creating && (
         <div className="entry-empty">
           <Bot size={18} />
-          <span>{project.name} has no subagents yet. Add one, such as a reviewer or a test writer, to give Claude Code a specialist to hand work to.</span>
+          <span>{project.name} has no subagents yet. Add one, such as a reviewer or test writer, to give Claude Code a specialist to hand work to.</span>
         </div>
       )}
-      {agents.length > 0 && (
+      {(agents.length > 0 || creating) && (
         <ul className="entry-list">
           {agents.map((agent) =>
             editing === agent.name ? (
@@ -176,18 +184,33 @@ export function SubagentEditor({ project }: { readonly project: { readonly id: s
                   <Bot size={14} />
                 </span>
                 <span className="entry-text">
-                  <span className="entry-name">{agent.name}</span>
-                  <span className="entry-scope">{agent.description}</span>
-                  <span className="entry-status">
-                    {agent.tools.length === 0 ? "Every tool" : plural(agent.tools.length, "tool")}
-                    {agent.model === undefined ? "" : ` · ${MODEL_LABELS[agent.model as (typeof MODELS)[number]] ?? agent.model}`}
+                  <span className="entry-head">
+                    <span className="entry-name">{agent.name}</span>
+                    <span className="settings-pill is-info">
+                      <Wrench size={11} />
+                      {agent.tools.length === 0 ? "Every tool" : plural(agent.tools.length, "tool")}
+                    </span>
+                    {agent.model !== undefined && (
+                      <span className="settings-pill is-accent">
+                        <Cpu size={11} />
+                        {MODEL_LABELS[agent.model as (typeof MODELS)[number]] ?? agent.model}
+                      </span>
+                    )}
                   </span>
+                  <span className="entry-scope">{agent.description}</span>
                 </span>
                 <Menu
                   align="end"
                   width={180}
                   items={[
-                    { id: "edit", label: "Edit", onSelect: () => setEditing(agent.name) },
+                    {
+                      id: "edit",
+                      label: "Edit",
+                      onSelect: () => {
+                        onCreatingChange?.(false)
+                        setEditing(agent.name)
+                      },
+                    },
                     {
                       id: "remove",
                       label: "Remove",
@@ -216,29 +239,20 @@ export function SubagentEditor({ project }: { readonly project: { readonly id: s
               </li>
             ),
           )}
+          {creating && (
+            <li className="entry-row is-editing">
+              <AgentForm
+                workspace={project.path}
+                initial={EMPTY}
+                onCancel={() => onCreatingChange?.(false)}
+                onDone={(list) => {
+                  setAgents(list)
+                  onCreatingChange?.(false)
+                }}
+              />
+            </li>
+          )}
         </ul>
-      )}
-      {editing === "new" ? (
-        <div className="entry-row is-editing">
-          <AgentForm
-            workspace={project.path}
-            initial={EMPTY}
-            onCancel={() => setEditing(undefined)}
-            onDone={(list) => {
-              setAgents(list)
-              setEditing(undefined)
-            }}
-          />
-        </div>
-      ) : (
-        <div className="entry-add">
-          <Button icon={<Plus size={14} />} disabled={editing !== undefined} onClick={() => setEditing("new")}>
-            Add subagent
-          </Button>
-          <Button icon={<Download size={14} />} disabled={editing !== undefined} title="Subagents set up in Claude Code and opencode" onClick={() => openDialog({ kind: "other-tools", section: "agents", projectId: project.id })} data-setting="subagent-import">
-            From other tools…
-          </Button>
-        </div>
       )}
     </>
   )

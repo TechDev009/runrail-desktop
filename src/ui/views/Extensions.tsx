@@ -587,13 +587,85 @@ function Packages({ projectId, listing, query }: { readonly projectId: string; r
 }
 
 /** A project's skills with their switches, as Settings shows them. */
-export function ProjectSkills({ projectId, reloadSignal = 0 }: { readonly projectId: string; readonly reloadSignal?: number }) {
+export function ProjectSkills({ projectId, reloadSignal = 0, onCountChange }: { readonly projectId: string; readonly reloadSignal?: number; readonly onCountChange?: (count: number | undefined) => void }) {
   const listing = useListing(projectId, "skills.list", parseSkills)
   const { reload } = listing
+  const [query, setQuery] = useState("")
+  const [busy, setBusy] = useState<string | undefined>()
   useEffect(() => {
     if (reloadSignal > 0) reload()
   }, [reloadSignal, reload])
-  return <Skills projectId={projectId} listing={listing} query="" />
+  useEffect(() => {
+    onCountChange?.(listing.loading && listing.items.length === 0 ? undefined : listing.items.length)
+  }, [listing.loading, listing.items.length, onCountChange])
+
+  const visible = useMemo(() => filterBy(listing.items, query, (item) => `${item.name ?? item.id} ${item.description ?? ""}`), [listing.items, query])
+
+  const toggleSkill = async (skill: Skill, enabled: boolean): Promise<void> => {
+    setBusy(skill.id)
+    try {
+      await setSkillEnabled(projectId, skill.id, enabled)
+      invalidateCatalog(projectId)
+      listing.reload()
+    } catch (error) {
+      toast("error", explain(error))
+    } finally {
+      setBusy(undefined)
+    }
+  }
+
+  return (
+    <section className="skills-settings">
+      {listing.items.length > 0 && (
+        <label className="skills-search">
+          <Search size={14} aria-hidden="true" />
+          <input value={query} placeholder="Filter skills…" aria-label="Filter skills" onChange={(event) => setQuery(event.target.value)} />
+          {query.length > 0 && (
+            <button type="button" className="search-clear" aria-label="Clear filter" onClick={() => setQuery("")}>
+              <X size={12} />
+            </button>
+          )}
+        </label>
+      )}
+      <ListState
+        listing={listing}
+        kind="skills"
+        empty={
+          <div className="entry-empty">
+            <Sparkles size={18} />
+            <span>
+              No skills found. Add a <code>SKILL.md</code> under the project's or your user skills folder and it shows up here.
+            </span>
+          </div>
+        }
+      >
+        {visible.length === 0 ? (
+          <div className="entry-empty">
+            <Search size={16} />
+            <span>No skills match “{query.trim()}”.</span>
+          </div>
+        ) : (
+          <ul className="skills-card">
+            {visible.map((skill) => (
+              <li key={skill.id} className={cx("skills-row", skill.enabled === false && "is-disabled")}>
+                <span className="entry-mark" aria-hidden="true">
+                  <BookOpen size={14} />
+                </span>
+                <div className="skills-row-main">
+                  <span className="skills-row-name">{skill.name ?? skill.id}</span>
+                  {skill.description !== undefined && <p className="skills-row-desc">{skill.description}</p>}
+                </div>
+                <div className="entry-actions">
+                  {busy === skill.id && <Spinner size={12} />}
+                  <Toggle label={`${skill.enabled === false ? "Enable" : "Disable"} ${skill.name ?? skill.id}`} checked={skill.enabled !== false} disabled={busy === skill.id} onChange={(enabled) => void toggleSkill(skill, enabled)} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </ListState>
+    </section>
+  )
 }
 
 function Skills({ projectId, listing, query }: { readonly projectId: string; readonly listing: Listing<Skill>; readonly query: string }) {

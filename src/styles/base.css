@@ -32,7 +32,7 @@ body {
   cursor: default;
 }
 
-:root:not([data-theme="light"]) body {
+:root:not([data-platform="macos"]):not([data-theme="light"]) body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -97,16 +97,17 @@ button {
   border: 0;
   padding: 0;
   margin: 0;
-  cursor: pointer;
+  cursor: default;
   text-align: inherit;
 }
 
 button:disabled {
-  cursor: not-allowed;
+  cursor: default;
 }
 
 a {
   color: var(--link);
+  cursor: pointer;
   text-decoration: underline;
   text-decoration-color: var(--link-line);
   text-decoration-thickness: 1px;
@@ -125,10 +126,10 @@ img {
 svg {
   flex: none;
 }
-/* One 1px line at every size: the default stroke scales with the icon and lands between pixels.
-   An icon given a heavier stroke on purpose keeps it. */
+/* Optical 1.5px stroke matches SF Symbols weight without scaling unevenly across icon sizes.
+   An icon given a custom stroke weight keeps it. */
 .lucide[stroke-width="2"] {
-  stroke-width: 1px;
+  stroke-width: 1.5px;
 }
 
 .lucide[stroke-width="2"] > * {
@@ -207,15 +208,19 @@ select:focus-visible {
   background: var(--selection);
 }
 
-/* Scrollbars: thin and quiet, visible on hover. */
+/* Scrollbars: overlay-quiet until hovered, matching native macOS scroll behavior. */
 * {
   scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+*:hover {
   scrollbar-color: var(--border-strong) transparent;
 }
 
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
 }
 
 ::-webkit-scrollbar-track {
@@ -223,7 +228,7 @@ select:focus-visible {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border);
+  background: transparent;
   border: 3px solid transparent;
   border-radius: var(--radius-full);
   background-clip: padding-box;
@@ -269,13 +274,56 @@ select:focus-visible {
   }
 }
 
+/* Calm Micro-Rail Glide loader: GPU-composited horizontal pulse on a subtle track. */
+.rail-loader {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  vertical-align: middle;
+}
+
+.rail-loader-track {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 3px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, currentColor 20%, transparent);
+  overflow: hidden;
+}
+
+.rail-loader-pulse {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 48%;
+  border-radius: inherit;
+  background: currentColor;
+  will-change: transform, opacity;
+  animation: rail-glide 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes rail-glide {
+  0% {
+    transform: translateX(-85%);
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(195%);
+    opacity: 0.45;
+  }
+}
+
 .flip {
   transform: rotate(180deg);
 }
 
 /* ---------- Buttons ---------- */
 
-/* The one button: solid accent with white text; danger takes the red. */
+/* Crisp, flat, theme-aware buttons with sharp corners and subtle accent hover states. */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -283,29 +331,52 @@ select:focus-visible {
   gap: var(--sp-6);
   height: var(--btn-h);
   padding: 0 var(--sp-14);
-  border-radius: var(--radius-btn);
-  background: var(--btn-fill);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--btn-text) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--btn-fill) 78%, var(--text));
+  border-radius: var(--radius-xs);
+  background-color: var(--btn-fill);
+  background-image: none;
+  box-shadow: none;
   color: var(--btn-text);
   font-size: var(--fs-ui);
-  font-weight: 600;
+  font-weight: 500;
+  letter-spacing: 0;
   white-space: nowrap;
   transition:
-    background var(--t-fast) var(--ease),
+    background-color var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease),
     transform var(--t-fast) var(--ease);
 }
 
 .btn:hover:not(:disabled) {
-  background: var(--btn-fill-hover);
+  background-color: var(--btn-fill-hover);
+  border-color: color-mix(in srgb, var(--btn-fill-hover) 68%, var(--text));
 }
 
 .btn:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: translateY(0.5px);
+}
+
+.btn-secondary {
+  background-color: color-mix(in srgb, var(--surface-2) 86%, transparent);
+  border-color: var(--border-strong);
+  box-shadow: none;
+  color: var(--text);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--accent) 10%, var(--surface-3));
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--border-strong));
+  color: var(--text);
+}
+
+.btn-secondary:active:not(:disabled) {
+  background-color: color-mix(in srgb, var(--accent) 16%, var(--surface-3));
 }
 
 .btn-sm {
   height: var(--btn-h-sm);
-  padding: 0 var(--sp-12);
+  padding: 0 var(--sp-10);
   font-size: var(--fs-sm);
 }
 
@@ -318,22 +389,34 @@ select:focus-visible {
   margin-left: var(--sp-2);
 }
 
-.btn .kbd {
+.btn:not(.btn-secondary):not(.btn-danger) .kbd {
   background: color-mix(in srgb, var(--btn-text) 18%, transparent);
   border-color: transparent;
   color: inherit;
 }
 
 .btn-danger {
-  background: var(--btn-danger);
+  background-color: var(--red-soft);
+  border-color: color-mix(in srgb, var(--red) 45%, transparent);
+  box-shadow: none;
+  color: var(--red);
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: var(--btn-danger-hover);
+  background-color: var(--btn-danger);
+  border-color: var(--btn-danger);
+  color: var(--btn-text);
+}
+
+.btn-danger:active:not(:disabled) {
+  background-color: var(--btn-danger-hover);
+  border-color: var(--btn-danger-hover);
+  color: var(--btn-text);
 }
 
 .btn:disabled {
   opacity: 0.45;
+  box-shadow: none;
 }
 
 .btn[aria-busy="true"] {
@@ -378,6 +461,7 @@ select:focus-visible {
 .link,
 .link-button {
   color: var(--link);
+  cursor: pointer;
   font-size: inherit;
   padding: 0;
   text-decoration: underline;
@@ -504,7 +588,7 @@ select:focus-visible {
 .select[aria-expanded="true"],
 .textarea:focus {
   border-color: var(--btn-fill);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--btn-fill) 28%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--btn-fill) 22%, transparent);
   outline: none;
 }
 
@@ -512,7 +596,7 @@ select:focus-visible {
 .select:disabled,
 .textarea:disabled {
   opacity: 0.55;
-  cursor: not-allowed;
+  cursor: default;
 }
 
 .select {
@@ -522,7 +606,7 @@ select:focus-visible {
   width: auto;
   padding-right: var(--sp-8);
   text-align: left;
-  cursor: pointer;
+  cursor: default;
 }
 
 .select.grow {
@@ -572,7 +656,7 @@ select:focus-visible {
 }
 
 .select-option {
-  cursor: pointer;
+  cursor: default;
 }
 
 .select-option[aria-disabled="true"] {
@@ -772,15 +856,16 @@ select:focus-visible {
 
 /* ---------- Segmented ---------- */
 
-/* A soft pill track with a raised pill on the choice, which slides between options. */
+/* Sharp, themed segmented control with a crisp accent-tinted sliding selection. */
 .segmented {
   position: relative;
   display: inline-flex;
   align-items: center;
   padding: var(--sp-2);
   gap: var(--sp-2);
-  border-radius: var(--radius-full);
-  background: var(--segment-track);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--surface) 75%, var(--segment-track));
   flex: none;
 }
 
@@ -789,9 +874,10 @@ select:focus-visible {
   top: 2px;
   bottom: 2px;
   left: 0;
-  border-radius: var(--radius-full);
-  background: var(--btn-fill);
-  box-shadow: var(--segment-shadow);
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border-strong));
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-3));
+  box-shadow: none;
   transition:
     transform var(--t) var(--ease),
     width var(--t) var(--ease);
@@ -806,7 +892,7 @@ select:focus-visible {
   gap: var(--sp-6);
   height: calc(var(--control-h) - 4px);
   padding: 0 var(--sp-12);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-xs);
   color: var(--text-2);
   font-size: var(--fs-sm);
   font-weight: 500;
@@ -832,13 +918,15 @@ select:focus-visible {
 }
 
 .segment.is-active {
-  color: var(--btn-text);
+  color: var(--text);
+  font-weight: 600;
 }
 
-/* Before the pill is measured (first paint), the choice still shows. */
+/* Before the thumb is measured (first paint), the choice still shows. */
 .segmented:not(.has-thumb) .segment.is-active {
-  background: var(--btn-fill);
-  box-shadow: var(--segment-shadow);
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border-strong));
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-3));
+  box-shadow: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -939,8 +1027,17 @@ select:focus-visible {
   gap: var(--sp-8);
   padding: var(--sp-48) var(--sp-24);
   max-width: 420px;
-  margin: 0 auto;
+  margin: auto;
   color: var(--text-2);
+}
+
+.view-body:has(> .empty:only-child),
+.file-list:has(> .empty:only-child),
+.file-preview-body:has(> .empty:only-child),
+.tasks-scroll:has(> .empty:only-child),
+.review-files:has(> .empty:only-child) {
+  display: flex;
+  flex-direction: column;
 }
 
 .empty-icon {
@@ -992,7 +1089,7 @@ select:focus-visible {
   border-radius: var(--radius);
   border: 1px solid var(--border-strong);
   background: var(--surface-2);
-  box-shadow: var(--shadow-3);
+  box-shadow: var(--card-edge), var(--shadow-3);
   overflow-y: auto;
   animation: pop-in var(--t) var(--ease);
 }
@@ -1347,6 +1444,13 @@ select:focus-visible {
     animation: spin 1.6s linear infinite !important;
   }
 
+  .rail-loader-pulse {
+    animation: none !important;
+    width: 55%;
+    transform: translateX(40%);
+    opacity: 0.75;
+  }
+
   .shimmer {
     animation: none !important;
     color: var(--text-2);
@@ -1366,6 +1470,13 @@ select:focus-visible {
 
 :root[data-motion="reduce"] .spin {
   animation: spin 1.6s linear infinite !important;
+}
+
+:root[data-motion="reduce"] .rail-loader-pulse {
+  animation: none !important;
+  width: 55%;
+  transform: translateX(40%);
+  opacity: 0.75;
 }
 
 :root[data-motion="reduce"] .shimmer {
@@ -1398,4 +1509,62 @@ select:focus-visible {
   position: absolute;
   left: 0;
   width: 100%;
+}
+
+/* ---------- Project badge ---------- */
+
+.project-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  font-weight: 650;
+  line-height: 1;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.project-badge.is-sm {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-xs);
+  font-size: var(--fs-xs);
+}
+
+.project-badge.is-md {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+}
+
+.project-badge.is-lg {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
+  font-size: var(--fs-ui);
+}
+
+.project-badge.tone-0 {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
+.project-badge.tone-1 {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.project-badge.tone-2 {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.project-badge.tone-3 {
+  background: var(--purple-soft);
+  color: var(--purple);
+}
+
+.project-badge.tone-4 {
+  background: var(--red-soft);
+  color: var(--red);
 }

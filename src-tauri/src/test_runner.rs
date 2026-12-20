@@ -284,6 +284,7 @@ pub fn run_fcg_affected(
         "affected".to_string(),
         "--path".to_string(),
         canonical_root.to_string_lossy().to_string(),
+        "--no-sync".to_string(),
         "--json".to_string(),
     ];
     if let Some(hops) = max_hops {
@@ -329,10 +330,15 @@ pub fn run_fcg_affected(
 
     let started = Instant::now();
     let timeout = Duration::from_secs(15);
+    let mut poll = Duration::from_millis(5);
     let mut timed_out = false;
+    let mut exit_status: Option<std::process::ExitStatus> = None;
     loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(status)) => {
+                exit_status = Some(status);
+                break;
+            }
             Ok(None) => {
                 if started.elapsed() >= timeout {
                     timed_out = true;
@@ -340,15 +346,25 @@ pub fn run_fcg_affected(
                     let _ = child.wait();
                     break;
                 }
-                std::thread::sleep(Duration::from_millis(15));
+                std::thread::sleep(poll);
+                poll = (poll * 2).min(Duration::from_millis(25));
             }
             Err(_) => break,
         }
     }
-    let _ = err_handle.join();
+    let (err_bytes, _) = err_handle.join().unwrap_or((Vec::new(), false));
     let (out_bytes, truncated) = out_handle.join().unwrap_or((Vec::new(), false));
     if timed_out {
         return Err(BridgeError::new("FCG_AFFECTED_TIMEOUT", "fcg affected exceeded 15s timeout"));
+    }
+    if !exit_status.is_some_and(|s| s.success()) {
+        let detail = String::from_utf8_lossy(&err_bytes).trim().chars().take(256).collect::<String>();
+        let msg = if detail.is_empty() {
+            "fcg affected exited with an error".to_string()
+        } else {
+            format!("fcg affected failed: {detail}")
+        };
+        return Err(BridgeError::new("FCG_AFFECTED_FAILED", msg));
     }
     if truncated {
         return Err(BridgeError::new("FCG_FRAME_TOO_LARGE", "fcg affected output exceeded maximum frame size"));

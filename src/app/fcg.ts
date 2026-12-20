@@ -1,5 +1,5 @@
 import { getHost } from "../host"
-import type { FcgFindHit, FcgImpactHit, FcgImpactResult, FcgOutlineEntry, FcgStatus } from "../host/types"
+import type { FcgFindHit, FcgImpactHit, FcgImpactResult, FcgOutlineEntry, FcgStatsResult, FcgStatus } from "../host/types"
 
 /**
  * Independent `fcg` (Fast Code Graph) frontend bridge.
@@ -147,10 +147,81 @@ export async function fcgFetchImpact(
   root: string,
   target: string,
   includeTests = false,
+  bundle?: boolean,
 ): Promise<FcgImpactResult | null> {
   const clean = sanitizeFcgQuery(target)
   if (clean === null) return null
   const h = getHost()
   if (h.fcgImpact === undefined) return null
-  return h.fcgImpact({ root, target: clean, hops: 2, includeTests, maxTokens: 1200 })
+  return h.fcgImpact({ root, target: clean, hops: 2, includeTests, ...(bundle === undefined ? {} : { bundle }), maxTokens: 1200 })
+}
+
+export async function fcgFetchStats(root: string): Promise<FcgStatsResult | null> {
+  const h = getHost()
+  if (h.fcgStats === undefined) return null
+  try {
+    return await h.fcgStats(root)
+  } catch {
+    return null
+  }
+}
+
+export async function fcgFetchReview(
+  root: string,
+  options: { readonly gitRef?: string; readonly hops?: number; readonly markdown?: boolean } = {},
+): Promise<Record<string, unknown> | null> {
+  const gitRef = options.gitRef === undefined ? undefined : sanitizeFcgQuery(options.gitRef)
+  if (options.gitRef !== undefined && gitRef === null) return null
+  const h = getHost()
+  if (h.fcgReview === undefined) return null
+  try {
+    return await h.fcgReview({
+      root,
+      ...(gitRef === null || gitRef === undefined ? {} : { gitRef }),
+      ...(options.hops === undefined ? {} : { hops: options.hops }),
+      ...(options.markdown === undefined ? {} : { markdown: options.markdown }),
+    })
+  } catch {
+    return null
+  }
+}
+
+export async function fcgFetchDiff(
+  root: string,
+  options: { readonly paths?: readonly string[]; readonly gitRef?: string; readonly context?: number; readonly summary?: boolean; readonly maxTokens?: number } = {},
+): Promise<Record<string, unknown> | null> {
+  const gitRef = options.gitRef === undefined ? undefined : sanitizeFcgQuery(options.gitRef)
+  if (options.gitRef !== undefined && gitRef === null) return null
+  const h = getHost()
+  if (h.fcgDiff === undefined) return null
+  try {
+    return await h.fcgDiff({
+      root,
+      ...(options.paths === undefined ? {} : { paths: options.paths }),
+      ...(gitRef === null || gitRef === undefined ? {} : { gitRef }),
+      ...(options.context === undefined ? {} : { context: options.context }),
+      ...(options.summary === undefined ? {} : { summary: options.summary }),
+      ...(options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens }),
+    })
+  } catch {
+    return null
+  }
+}
+
+export async function fcgFetchConflicts(
+  root: string,
+  options: { readonly paths?: readonly string[]; readonly context?: number; readonly maxTokens?: number } = {},
+): Promise<Record<string, unknown> | null> {
+  const h = getHost()
+  if (h.fcgConflicts === undefined) return null
+  try {
+    return await h.fcgConflicts({
+      root,
+      ...(options.paths === undefined ? {} : { paths: options.paths }),
+      ...(options.context === undefined ? {} : { context: options.context }),
+      ...(options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens }),
+    })
+  } catch {
+    return null
+  }
 }

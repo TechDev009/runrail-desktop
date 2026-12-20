@@ -15,7 +15,7 @@ input:is([type="checkbox"], [type="radio"]):not(.sr-only) {
   border-radius: var(--radius-xs);
   background: transparent;
   vertical-align: middle;
-  cursor: pointer;
+  cursor: default;
   transition:
     background-color var(--t-fast) var(--ease),
     border-color var(--t-fast) var(--ease);
@@ -67,7 +67,7 @@ input[type="checkbox"]:indeterminate::before {
 
 input:is([type="checkbox"], [type="radio"]):disabled {
   opacity: 0.45;
-  cursor: not-allowed;
+  cursor: default;
 }
 
 /* The global ring rounds to --radius-sm; keep each control's own shape. */

@@ -611,7 +611,7 @@
   gap: var(--sp-10);
   padding: var(--sp-10) var(--sp-12);
   border-bottom: 1px solid var(--border-subtle);
-  cursor: pointer;
+  cursor: default;
 }
 
 .conn-choice:last-child {
@@ -675,7 +675,7 @@
 }
 
 .conn-own-terminal > summary {
-  cursor: pointer;
+  cursor: default;
   font-size: var(--fs-sm);
   color: var(--text-3);
 }
@@ -723,7 +723,7 @@
   gap: var(--sp-8);
   flex: 1;
   min-width: 0;
-  cursor: pointer;
+  cursor: default;
 }
 
 @media (max-width: 640px) {

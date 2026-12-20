@@ -180,13 +180,11 @@ fn escape_style(value: &str) -> String {
         if offset + 7 <= bytes.len() && bytes[offset..offset + 7].eq_ignore_ascii_case(b"</style") {
             output.push_str("\\3C /style");
             offset += 7;
-        } else {
-            let character = value[offset..]
-                .chars()
-                .next()
-                .expect("valid UTF-8 boundary");
+        } else if let Some(character) = value[offset..].chars().next() {
             output.push(character);
             offset += character.len_utf8();
+        } else {
+            break;
         }
     }
     output
@@ -201,13 +199,11 @@ fn escape_script(value: &str) -> String {
         {
             output.push_str("<\\/script");
             offset += 8;
-        } else {
-            let character = value[offset..]
-                .chars()
-                .next()
-                .expect("valid UTF-8 boundary");
+        } else if let Some(character) = value[offset..].chars().next() {
             output.push(character);
             offset += character.len_utf8();
+        } else {
+            break;
         }
     }
     output

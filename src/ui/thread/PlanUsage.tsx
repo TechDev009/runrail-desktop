@@ -1,8 +1,9 @@
-import { Gauge, RefreshCw, Waypoints } from "lucide-react"
+import { ArrowUpRight, Gauge, RefreshCw, Waypoints } from "lucide-react"
 import { useEffect, useRef, useState, type RefObject } from "react"
 import { currentLimits, footerWindows, planName, planReadings, resetText, tightestWindow, toolName, usageLevel, usePlanLimits, windowKey, windowLabel, type PlanAccount, type PlanReading, type PlanSource } from "../../app/limits"
 import type { ToolProxy } from "../../app/picker"
 import { readAccountUsage, useAccountLabels, usageReadOffered, usePlanLimitsOn, useToolProxies, useUsageAccounts, useUsageSignIns } from "../../app/planUsage"
+import { set } from "../../app/store"
 import { plural } from "../../lib/format"
 import { cx, Popover, Spinner } from "../common"
 
@@ -137,6 +138,46 @@ export function SidebarUsage() {
   return <UsageRings readings={planReadings(all, Date.now())} accounts={accounts} labels={labels} proxies={proxies} />
 }
 
+/** Live Claude Code and Codex plan-limit cards for the Usage dashboard. */
+export function PlanLimitsDashboard({ onEnable }: { readonly onEnable: () => void }) {
+  useMinute()
+  const on = usePlanLimitsOn()
+  const all = usePlanLimits((state) => state)
+  const proxies = useToolProxies()
+  const accounts = useUsageAccounts((state) => state.accounts)
+  const readings = planReadings(all, Date.now())
+  const entries = [...readings.map((reading) => reading.account), ...accounts.filter((account) => !readings.some((reading) => reading.account.key === account.key))]
+  if (!on) {
+    return (
+      <div className="usage-panel usage-panel-row">
+        <div>
+          <h3>Plan limits are off</h3>
+          <p>Turn on plan limits to see your live Claude Code and Codex session and weekly quota windows here.</p>
+        </div>
+        <button type="button" className="btn btn-sm" onClick={onEnable}>
+          Turn on
+        </button>
+      </div>
+    )
+  }
+  if (entries.length === 0) {
+    return (
+      <div className="usage-panel">
+        <p className="usage-muted">No Claude Code or Codex plan accounts detected yet. Open a thread or sign in to a coding tool to see live quota windows.</p>
+      </div>
+    )
+  }
+  return (
+    <div className="usage-plans-grid">
+      {entries.map((account) => (
+        <div key={account.key} className="usage-plan-card">
+          <AccountUsage account={account} proxy={proxyOf(account, proxies)} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
 const MONOGRAMS: Readonly<Record<PlanSource, string>> = { "claude-code": "CC", codex: "Cx" }
 
 /** "OpenAI via Headroom proxy" as the tool's settings name it, else "Via a proxy". */
@@ -258,7 +299,19 @@ export function UsageRings({ readings, accounts = [], labels, proxies = {} }: { 
               if (hovered) later(200, close)
             }}
           >
-            <span className="usage-title">Plan usage</span>
+            <div className="usage-popover-head">
+              <span className="usage-title">Plan usage</span>
+              <button
+                type="button"
+                className="usage-popover-link"
+                onClick={() => {
+                  close()
+                  set({ view: { kind: "usage" } })
+                }}
+              >
+                View all <ArrowUpRight size={12} />
+              </button>
+            </div>
             {entries.map(({ account, proxy }) => (
               <AccountUsage key={account.key} account={account} proxy={proxy} />
             ))}

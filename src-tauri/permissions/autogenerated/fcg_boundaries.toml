@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fcg-boundaries"
+description = "Enables the fcg_boundaries command without any pre-configured scope."
+commands.allow = ["fcg_boundaries"]
+
+[[permission]]
+identifier = "deny-fcg-boundaries"
+description = "Denies the fcg_boundaries command without any pre-configured scope."
+commands.deny = ["fcg_boundaries"]

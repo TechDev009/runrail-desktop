@@ -266,8 +266,9 @@ export function loadFiles(threadId: string | undefined, projectId: string, force
   const params = { maxDepth: 8, maxEntries: 2_048, ...(folder === undefined ? {} : { folder }) }
   const promise = (threadId === undefined ? projectRpc(projectId, "workspace.list", params) : threadRpc(threadId, "workspace.list", params)).then((value) => {
     const parsed = parseOr(WorkspaceListSchema, value)
-    const entries = (parsed?.entries ?? []).filter((entry) => shownFile(entry.path))
-    return { entries, truncated: parsed?.truncated === true || entries.length >= 2_048, at: Date.now() }
+    const rawEntries = parsed?.entries ?? []
+    const entries = rawEntries.filter((entry) => shownFile(entry.path))
+    return { entries, truncated: parsed?.truncated === true || rawEntries.length >= 2_048, at: Date.now() }
   })
   indexes.set(key, promise)
   promise
@@ -276,24 +277,57 @@ export function loadFiles(threadId: string | undefined, projectId: string, force
   return promise
 }
 
-export function useFiles(threadId: string | undefined, projectId: string | undefined, enabled = true, folder?: string): { readonly entries: readonly WorkspaceEntry[]; readonly truncated: boolean; readonly loading: boolean; readonly error?: string; readonly reload: () => void } {
+/** Lists one directory on demand when expanding a folder that was not filled in the initial index. */
+export async function loadDirectory(
+  threadId: string | undefined,
+  projectId: string,
+  path: string,
+  folder?: string,
+): Promise<{ readonly entries: readonly WorkspaceEntry[]; readonly truncated: boolean }> {
+  const params = { path, maxDepth: 2, maxEntries: 2_048, ...(folder === undefined ? {} : { folder }) }
+  const value = await (threadId === undefined ? projectRpc(projectId, "workspace.list", params) : threadRpc(threadId, "workspace.list", params))
+  const parsed = parseOr(WorkspaceListSchema, value)
+  const rawEntries = parsed?.entries ?? []
+  const entries = rawEntries.filter((entry) => shownFile(entry.path))
+  return { entries, truncated: parsed?.truncated === true || rawEntries.length >= 2_048 }
+}
+
+/** Searches deeper workspace files on demand when the initial file index was truncated. */
+export async function searchFiles(
+  threadId: string | undefined,
+  projectId: string,
+  query: string,
+  folder?: string,
+): Promise<{ readonly entries: readonly WorkspaceEntry[]; readonly truncated: boolean }> {
+  const trimmed = query.trim()
+  if (trimmed.length === 0) return { entries: [], truncated: false }
+  const params = { query: trimmed, maxDepth: 12, maxEntries: 200, ...(folder === undefined ? {} : { folder }) }
+  const value = await (threadId === undefined ? projectRpc(projectId, "workspace.list", params) : threadRpc(threadId, "workspace.list", params))
+  const parsed = parseOr(WorkspaceListSchema, value)
+  const rawEntries = parsed?.entries ?? []
+  const entries = rawEntries.filter((entry) => entry.type === "file" && shownFile(entry.path))
+  return { entries, truncated: parsed?.truncated === true || rawEntries.length >= 200 }
+}
+
+export function useFiles(threadId: string | undefined, projectId: string | undefined, enabled = true, folder?: string): { readonly entries: readonly WorkspaceEntry[]; readonly truncated: boolean; readonly loading: boolean; readonly error?: string; readonly reload: () => void; readonly silentReload: () => void } {
   const [state, setState] = useState<{ entries: readonly WorkspaceEntry[]; truncated: boolean; loading: boolean; error?: string }>({ entries: [], truncated: false, loading: false })
-  const [nonce, setNonce] = useState(0)
+  const [req, setReq] = useState<{ readonly n: number; readonly quiet: boolean }>({ n: 0, quiet: false })
   useEffect(() => {
     if (!enabled || projectId === undefined) return
     let live = true
-    setState((current) => ({ ...current, loading: true }))
-    loadFiles(threadId, projectId, nonce > 0, folder)
+    if (!req.quiet) setState((current) => ({ ...current, loading: true }))
+    loadFiles(threadId, projectId, req.n > 0, folder)
       .then((index) => {
         if (live) setState({ entries: index.entries, truncated: index.truncated, loading: false })
       })
       .catch((error: unknown) => {
-        if (live) setState({ entries: [], truncated: false, loading: false, error: toHostError(error).message })
+        if (live && !req.quiet) setState({ entries: [], truncated: false, loading: false, error: toHostError(error).message })
       })
     return () => {
       live = false
     }
-  }, [threadId, projectId, enabled, nonce, folder])
-  const reload = useCallback(() => setNonce((value) => value + 1), [])
-  return { ...state, reload }
+  }, [threadId, projectId, enabled, req, folder])
+  const reload = useCallback(() => setReq((prev) => ({ n: prev.n + 1, quiet: false })), [])
+  const silentReload = useCallback(() => setReq((prev) => ({ n: prev.n + 1, quiet: true })), [])
+  return { ...state, reload, silentReload }
 }

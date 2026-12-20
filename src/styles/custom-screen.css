@@ -32,6 +32,16 @@
   background: var(--surface);
 }
 
+:root[data-glass="on"] .custom-screen-designer {
+  background: color-mix(in srgb, var(--window-ink) 46%, transparent);
+  border-right-color: var(--window-line);
+}
+
+:root[data-glass="on"] .custom-screen-preview-placeholder {
+  background: color-mix(in srgb, var(--window-main-ink) 55%, transparent);
+  border-color: var(--window-line);
+}
+
 .custom-screen-designer-main {
   flex: 1;
   min-height: 0;

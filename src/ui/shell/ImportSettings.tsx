@@ -63,7 +63,13 @@ export function ImportProviders() {
         <Spinner size={12} /> Reading other tools' settings…
       </div>
     )
-  if (candidates.length === 0) return <p className="setting-hint">Codex, Pi, and opencode list no providers Runrail can add.</p>
+  if (candidates.length === 0)
+    return (
+      <div className="entry-empty">
+        <Download size={16} />
+        <span>Codex, Pi, and opencode list no providers Runrail can add.</span>
+      </div>
+    )
   return (
     <ul className="entry-list">
       {candidates.map((candidate) => {
@@ -75,14 +81,15 @@ export function ImportProviders() {
               <Download size={14} />
             </span>
             <span className="entry-text">
-              <span className="entry-name">{candidate.name}</span>
+              <span className="entry-head">
+                <span className="entry-name">{candidate.name}</span>
+                <span className="settings-pill">{SOURCE_LABELS[candidate.source]}</span>
+                {candidate.models.length > 0 && <span className="settings-pill">{plural(candidate.models.length, "model")}</span>}
+              </span>
               <code className="entry-command" title={candidate.baseUrl}>
                 {candidate.baseUrl}
               </code>
-              <span className="entry-scope">
-                From {SOURCE_LABELS[candidate.source]}
-                {candidate.models.length === 0 ? "" : ` · ${plural(candidate.models.length, "model")}`} · {action.detail}
-              </span>
+              <span className="entry-scope">{action.detail}</span>
             </span>
             <Button size="sm" variant={action.kind === "shell" ? "primary" : "secondary"} loading={adding === key} disabled={adding !== undefined} onClick={() => add(candidate)}>
               {action.label}

@@ -15,14 +15,14 @@ import { set, toast, useApp } from "../../app/store"
 import { toHostError } from "../../host"
 import { openContextMenu, type ContextItem } from "../../lib/contextMenu"
 import { basename, bytes, dirname, pathCrumbs } from "../../lib/format"
-import { rank } from "../../lib/fuzzy"
 import { langFor } from "../../lib/highlight"
-import { hasCapability, parseOr, WorkspaceReadSchema, WorkspaceWriteSchema, type GitEntry, type WorkspaceEntry } from "../../protocol/schemas"
+import { hasCapability, parseOr, WorkspaceReadSchema, WorkspaceWriteSchema, type GitEntry } from "../../protocol/schemas"
 import { Button, CopyButton, cx, EmptyState, IconButton, Segmented, Spinner } from "../common"
 import { FileChanges } from "./FileChanges"
 import type { CodeEditor } from "./codeEditor"
 import { useDebounced, useGit, useProject, useThread } from "../hooks"
 import { CodeBlock } from "../thread/Markdown"
+import { flattenFileTree, useFileSearch, useLazyFileTree, type FileTreeNode } from "../useFileTree"
 import { useListOffset } from "../virtual"
 import { FolderSwitch } from "./FolderSwitch"
 
@@ -32,53 +32,15 @@ import { FolderSwitch } from "./FolderSwitch"
  * (bounded, the agent's file rules); nothing here touches the disk directly.
  */
 
-interface TreeNode {
-  readonly name: string
-  readonly path: string
-  readonly type: "file" | "directory"
-  readonly bytes?: number
-  readonly children: TreeNode[]
-}
-
-function buildTree(entries: readonly WorkspaceEntry[]): TreeNode[] {
-  const root: TreeNode = { name: "", path: "", type: "directory", children: [] }
-  const directories = new Map<string, TreeNode>([["", root]])
-  const ensure = (path: string): TreeNode => {
-    const existing = directories.get(path)
-    if (existing !== undefined) return existing
-    const slash = path.lastIndexOf("/")
-    const parent = ensure(slash < 0 ? "" : path.slice(0, slash))
-    const node: TreeNode = { name: slash < 0 ? path : path.slice(slash + 1), path, type: "directory", children: [] }
-    parent.children.push(node)
-    directories.set(path, node)
-    return node
-  }
-  for (const entry of entries) {
-    if (entry.type === "directory") {
-      ensure(entry.path)
-      continue
-    }
-    const slash = entry.path.lastIndexOf("/")
-    const parent = ensure(slash < 0 ? "" : entry.path.slice(0, slash))
-    parent.children.push({ name: slash < 0 ? entry.path : entry.path.slice(slash + 1), path: entry.path, type: "file", ...(entry.bytes === undefined ? {} : { bytes: entry.bytes }), children: [] })
-  }
-  const sort = (node: TreeNode): void => {
-    node.children.sort((left, right) => (left.type === right.type ? left.name.localeCompare(right.name) : left.type === "directory" ? -1 : 1))
-    for (const child of node.children) sort(child)
-  }
-  sort(root)
-  return root.children
-}
-
 interface TreeRow {
-  readonly node: TreeNode
+  readonly node: FileTreeNode
   readonly depth: number
 }
 
 /** The tree as the rows it shows: each folder's children follow it while it is open. */
-export function treeRows(tree: readonly TreeNode[], open: ReadonlySet<string>): readonly TreeRow[] {
+export function treeRows(tree: readonly FileTreeNode[], open: ReadonlySet<string>): readonly TreeRow[] {
   const rows: TreeRow[] = []
-  const walk = (nodes: readonly TreeNode[], depth: number): void => {
+  const walk = (nodes: readonly FileTreeNode[], depth: number): void => {
     for (const node of nodes) {
       rows.push({ node, depth })
       if (node.type === "directory" && open.has(node.path)) walk(node.children, depth + 1)
@@ -129,6 +91,13 @@ function FolderFiles({ threadId, folder }: { readonly threadId: string; readonly
   const [query, setQuery] = useState("")
   const debounced = useDebounced(query, 80)
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
+  const { allEntries, tree, loadingDirs, loadedDirs, loadDir, resetAndReload } = useLazyFileTree({
+    threadId,
+    ...(thread?.projectId === undefined ? {} : { projectId: thread.projectId }),
+    ...(folder === undefined ? {} : { folder }),
+    entries: files.entries,
+    reload: files.reload,
+  })
   const [selected, setSelected] = useState<string | undefined>()
   const [preview, setPreview] = useState<PreviewRequest | undefined>()
   const [cursor, setCursor] = useState(0)
@@ -178,33 +147,44 @@ function FolderFiles({ threadId, folder }: { readonly threadId: string; readonly
     return dirs
   }, [status])
 
-  const tree = useMemo(() => buildTree(files.entries), [files.entries])
-  const matches = useMemo(() => (debounced.trim().length === 0 ? undefined : rank(debounced.trim(), files.entries.filter((entry) => entry.type === "file"), (entry) => entry.path, 200)), [debounced, files.entries])
-  const rows = useMemo(() => (matches === undefined ? treeRows(tree, open) : []), [matches, tree, open])
+  const { matches, searching } = useFileSearch({
+    threadId,
+    ...(thread?.projectId === undefined ? {} : { projectId: thread.projectId }),
+    ...(folder === undefined ? {} : { folder }),
+    query: debounced,
+    truncated: files.truncated,
+    localEntries: allEntries,
+    limit: 200,
+  })
+  const rows = useMemo(() => (matches === undefined ? flattenFileTree(tree, open, loadingDirs, loadedDirs) : []), [matches, tree, open, loadingDirs, loadedDirs])
   const treeRef = useRef<HTMLDivElement>(null)
   const offset = useListOffset(list, treeRef, rows.length > 0)
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => list.current,
     estimateSize: () => ROW_HEIGHT,
-    getItemKey: (index) => rows[index]?.node.path ?? index,
+    getItemKey: (index) => rows[index]?.key ?? index,
     overscan: 12,
     scrollMargin: offset,
   })
 
   useEffect(() => setCursor(0), [debounced])
 
-  const toggle = (path: string): void => {
-    const closing = open.has(path)
+  const toggle = (node: FileTreeNode): void => {
+    const closing = open.has(node.path)
     setOpen((current) => {
       const next = new Set(current)
-      if (next.has(path)) next.delete(path)
-      else next.add(path)
+      if (closing) next.delete(node.path)
+      else next.add(node.path)
       return next
     })
-    if (!closing) setLocation(path)
-    else if (location === path || location.startsWith(`${path}/`)) setLocation(dirname(path))
+    if (!closing) {
+      setLocation(node.path)
+      if (node.children.length === 0 && !loadedDirs.has(node.path)) loadDir(node.path)
+    } else if (location === node.path || location.startsWith(`${node.path}/`)) setLocation(dirname(node.path))
   }
+
+  const handleRefresh = resetAndReload
 
   // Opens a folder and every folder above it, then brings its row into view.
   const goTo = (folder: string): void => {
@@ -221,7 +201,7 @@ function FolderFiles({ threadId, folder }: { readonly threadId: string; readonly
 
   useEffect(() => {
     if (jump === 0) return
-    const index = location === "" ? -1 : rows.findIndex((row) => row.node.path === location)
+    const index = location === "" ? -1 : rows.findIndex((row) => row.kind === "node" && row.node.path === location)
     if (index < 0) list.current?.scrollTo({ top: 0 })
     else virtualizer.scrollToIndex(index, { align: "auto" })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -279,22 +259,28 @@ function FolderFiles({ threadId, folder }: { readonly threadId: string; readonly
             </button>
           )}
         </label>
-        <IconButton label="Refresh files" size="sm" onClick={files.reload} disabled={files.loading}>
+        <IconButton label="Refresh files" size="sm" onClick={handleRefresh} disabled={files.loading}>
           {files.loading ? <Spinner size={12} /> : <RefreshCw size={12} />}
         </IconButton>
       </div>
       <div ref={list} className="file-list" role="tree" aria-label="Workspace files">
-        {files.error !== undefined && files.entries.length === 0 ? (
+        {files.error !== undefined && allEntries.length === 0 ? (
           <EmptyState icon={<Folder size={20} />} title="Could not list files">
             {files.error}
           </EmptyState>
-        ) : files.loading && files.entries.length === 0 ? (
+        ) : files.loading && allEntries.length === 0 ? (
           <div className="pane-loading">
             <Spinner size={14} /> Indexing files…
           </div>
         ) : matches !== undefined ? (
           matches.length === 0 ? (
-            <div className="popup-empty">No files match “{debounced}”.</div>
+            searching ? (
+              <div className="pane-loading">
+                <Spinner size={14} /> Searching workspace…
+              </div>
+            ) : (
+              <div className="popup-empty">No files match “{debounced}”.</div>
+            )
           ) : (
             matches.map((entry, index) => {
               const letter = gitLetter(status.get(entry.path))
@@ -326,9 +312,29 @@ function FolderFiles({ threadId, folder }: { readonly threadId: string; readonly
             {virtualizer.getVirtualItems().map((item) => {
               const row = rows[item.index]
               if (row === undefined) return null
+              if (row.kind === "status") {
+                return (
+                  <div
+                    key={item.key}
+                    className="file-row virtual-row muted"
+                    style={{ top: item.start - offset, paddingLeft: 6 + row.depth * 14 }}
+                  >
+                    <span className="file-caret" />
+                    {row.status === "loading" ? (
+                      <>
+                        <Spinner size={11} />
+                        <span className="file-name">Loading…</span>
+                      </>
+                    ) : (
+                      <span className="file-name">(empty)</span>
+                    )}
+                  </div>
+                )
+              }
               const { node, depth } = row
               const letter = node.type === "file" ? gitLetter(status.get(node.path)) : undefined
               const isOpen = open.has(node.path)
+              const isLoadingDir = node.type === "directory" && loadingDirs.has(node.path)
               const dirty = node.type === "directory" && changedDirs.has(node.path)
               return (
                 <div
@@ -340,11 +346,17 @@ function FolderFiles({ threadId, folder }: { readonly threadId: string; readonly
                   style={{ top: item.start - offset, paddingLeft: 6 + depth * 14 }}
                   onContextMenu={(event) => openContextMenu(event, fileMenu(node.path, node.type === "file"))}
                 >
-                  <button type="button" className="file-row-main" onClick={() => (node.type === "directory" ? toggle(node.path) : setSelected(node.path))} title={node.path}>
+                  <button type="button" className="file-row-main" onClick={() => (node.type === "directory" ? toggle(node) : setSelected(node.path))} title={node.path}>
                     {node.type === "directory" ? (
                       <>
                         {isOpen ? <ChevronDown size={12} className="file-caret" /> : <ChevronRight size={12} className="file-caret" />}
-                        {isOpen ? <FolderOpen size={14} className="file-icon is-dir" /> : <Folder size={14} className="file-icon is-dir" />}
+                        {isLoadingDir ? (
+                          <Spinner size={12} />
+                        ) : isOpen ? (
+                          <FolderOpen size={14} className="file-icon is-dir" />
+                        ) : (
+                          <Folder size={14} className="file-icon is-dir" />
+                        )}
                       </>
                     ) : (
                       <>
@@ -370,7 +382,7 @@ function FolderFiles({ threadId, folder }: { readonly threadId: string; readonly
             })}
           </div>
         )}
-        {files.truncated && <div className="diff-note">Large workspace: only part of the tree is indexed. Use the filter to find files.</div>}
+        {files.truncated && <div className="diff-note">Large workspace: folders load on demand. Use the filter to find files.</div>}
       </div>
     </div>
   )

@@ -1,0 +1,142 @@
+/* Bots: shares the .agents frame with Workflows and Evals; adds template cards,
+   config grid, SOUL.md editor, and run history list. */
+
+.bots-list-foot {
+  margin-top: auto;
+  padding: var(--sp-8) var(--sp-12) 0;
+  color: var(--text-4);
+  font-size: var(--fs-xs);
+}
+
+.bots-templates-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--sp-8);
+}
+
+.bots-template-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+  padding: var(--sp-10) var(--sp-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  transition:
+    border-color var(--t-fast) var(--ease),
+    background var(--t-fast) var(--ease);
+}
+
+.bots-template-card:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.bots-template-card.is-selected {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.bots-template-title {
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.bots-template-desc {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.bots-soul {
+  min-height: 220px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.bots-config-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--sp-10) var(--sp-16);
+}
+
+.bots-config-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.bots-config-label {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.bots-config-value {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.bots-runs-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.bots-run-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  padding: var(--sp-8) var(--sp-12);
+  font-size: var(--fs-sm);
+}
+
+.bots-run-row + .bots-run-row {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.bots-run-main {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.bots-active-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-12);
+  padding: var(--sp-10) var(--sp-12);
+  border: 1px solid color-mix(in srgb, var(--purple) 40%, var(--border));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--purple) 8%, var(--surface-2));
+  font-size: var(--fs-sm);
+}
+
+.bots-active-banner-text {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-8);
+  min-width: 0;
+}

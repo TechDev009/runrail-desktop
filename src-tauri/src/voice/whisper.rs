@@ -72,7 +72,7 @@ fn loaded(id: &str) -> BridgeResult<Option<Arc<WhisperContext>>> {
     let mut loaded = LOADED.lock().map_err(|_| load_error())?;
     Ok(loaded.as_mut().filter(|current| current.id == id).map(|current| {
         current.used = Instant::now();
-        current.context.clone()
+        Arc::clone(&current.context)
     }))
 }
 
@@ -90,7 +90,7 @@ fn context(id: &'static str, path: &Path) -> BridgeResult<Arc<WhisperContext>> {
     *LOADED.lock().map_err(|_| load_error())? = None;
     let parameters = WhisperContextParameters { use_gpu: true, ..WhisperContextParameters::default() };
     let context = Arc::new(WhisperContext::new_with_params(path, parameters).map_err(|_| load_error())?);
-    *LOADED.lock().map_err(|_| load_error())? = Some(Loaded { id, context: context.clone(), used: Instant::now() });
+    *LOADED.lock().map_err(|_| load_error())? = Some(Loaded { id, context: Arc::clone(&context), used: Instant::now() });
     reap_when_idle();
     Ok(context)
 }
@@ -244,7 +244,7 @@ mod tests {
         let data = wav.windows(4).position(|window| window == b"data").expect("data chunk") + 8;
         let audio: Vec<f32> = wav[data..].as_chunks::<4>().0.iter().map(|bytes| f32::from_le_bytes(*bytes)).collect();
         let request = Request { model_id: "tiny.en", path: Path::new(&model), language: Some("en-US"), english_only: true, words: &["payments".to_string()] };
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let text = transcribe(&request, &audio).unwrap().to_lowercase();
         eprintln!("{:.1} s of audio in {} ms", audio.len() as f32 / RATE as f32, started.elapsed().as_millis());
         for word in ["fix", "failing build", "payment", "tests"] {

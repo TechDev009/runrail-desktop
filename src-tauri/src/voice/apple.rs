@@ -37,6 +37,8 @@ fn denied() -> BridgeError {
 }
 
 /// Asks the person the first time; macOS remembers the answer.
+// SAFETY: `SFSpeechRecognizer` authorization APIs are called per Apple Speech framework contract.
+#[allow(unsafe_code)]
 fn authorize() -> BridgeResult<()> {
     let mut status = unsafe { SFSpeechRecognizer::authorizationStatus() };
     if status == SFSpeechRecognizerAuthorizationStatus::NotDetermined {
@@ -58,6 +60,9 @@ fn authorize() -> BridgeResult<()> {
 }
 
 impl Apple {
+    // SAFETY: All unsafe calls in `start` interact with Apple Speech and AVFoundation objects
+    // whose ownership is managed via `Retained` and `RcBlock`.
+    #[allow(unsafe_code)]
     pub fn start(language: &str, on_device: bool, words: &[String], rate: u32, partial: impl Fn(&str) + 'static) -> BridgeResult<Self> {
         authorize()?;
         let locale = NSLocale::initWithLocaleIdentifier(NSLocale::alloc(), &NSString::from_str(language));
@@ -84,7 +89,7 @@ impl Apple {
             unsafe { request.setContextualStrings(&NSArray::from_retained_slice(&list)) };
         }
         let heard = Arc::new(Mutex::new(Heard::default()));
-        let sink = heard.clone();
+        let sink = Arc::clone(&heard);
         let handler = RcBlock::new(move |result: *mut SFSpeechRecognitionResult, error: *mut NSError| {
             let Ok(mut heard) = sink.lock() else {
                 return;
@@ -108,6 +113,8 @@ impl Apple {
         Ok(Self { _recognizer: recognizer, request, task, format, heard })
     }
 
+    // SAFETY: `buffer` is freshly allocated with capacity `frames == samples.len()` for 1 float channel.
+    #[allow(unsafe_code)]
     pub fn feed(&self, samples: &[f32]) {
         let Ok(frames) = u32::try_from(samples.len()) else {
             return;
@@ -132,6 +139,8 @@ impl Apple {
     }
 
     /// Ends the audio and waits briefly for the last words.
+    // SAFETY: `self.request` and `self.task` are live retained Apple Speech objects.
+    #[allow(unsafe_code)]
     pub fn finish(self) -> BridgeResult<String> {
         unsafe { self.request.endAudio() };
         let deadline = Instant::now() + Duration::from_secs(4);
@@ -148,6 +157,8 @@ impl Apple {
         Ok(heard.text.clone())
     }
 
+    // SAFETY: `self.task` is a live retained `SFSpeechRecognitionTask`.
+    #[allow(unsafe_code)]
     pub fn cancel(self) {
         unsafe { self.task.cancel() };
     }

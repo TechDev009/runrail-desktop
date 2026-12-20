@@ -137,7 +137,7 @@ export function EvalsView({ runId }: { readonly runId?: string | undefined }) {
         {selected?.kind === "run" ? (
           <RunDetail runId={selected.runId} projectId={projectId} now={now} />
         ) : selected?.kind === "find" ? (
-          <FindCases key={projectId} projectId={projectId} existing={suites.map((suite) => suite.name)} onSaved={(name) => setSelected({ kind: "suite", name })} />
+          <FindCases key={projectId} projectId={projectId} existing={suites.map((suite) => suite.name)} onSaved={(name) => setSelected({ kind: "suite", name })} onCancel={() => setSelected(undefined)} />
         ) : selected?.kind === "suite" ? (
           <SuiteDetail key={`${projectId}:${selected.name}`} projectId={projectId} name={selected.name} onStarted={(id) => setSelected({ kind: "run", runId: id })} />
         ) : (
@@ -172,7 +172,7 @@ function EvalIcon({ run }: { readonly run: EvalRun }) {
 
 type Row = Candidate & { readonly picked: boolean; readonly verdict?: Verdict | "checking" }
 
-function FindCases({ projectId, existing, onSaved }: { readonly projectId: string; readonly existing: readonly string[]; readonly onSaved: (name: string) => void }) {
+function FindCases({ projectId, existing, onSaved, onCancel }: { readonly projectId: string; readonly existing: readonly string[]; readonly onSaved: (name: string) => void; readonly onCancel: () => void }) {
   const [check, setCheck] = useState("")
   const [limit, setLimit] = useState(10)
   const [rows, setRows] = useState<readonly Row[]>()
@@ -246,22 +246,40 @@ function FindCases({ projectId, existing, onSaved }: { readonly projectId: strin
 
   return (
     <div className="agents-body">
-      <div className="form">
-        <header className="agents-run-head">
-          <h1>Find cases</h1>
-          <p className="muted">Commits that changed code and its tests, newest first. A case is kept only when its tests fail before the commit and pass after it.</p>
-        </header>
+      <header className="agents-page-head">
+        <div className="agents-row evals-find-head">
+          <div>
+            <h1>Find cases</h1>
+            <p>Commits that changed code and its tests, newest first. A case is kept only when its tests fail before the commit and pass after it.</p>
+          </div>
+          <span className="agents-spacer" />
+          <IconButton label="Close" size="sm" onClick={onCancel} disabled={saving || validating}>
+            <X size={16} />
+          </IconButton>
+        </div>
+      </header>
+
+      {error !== undefined && (
+        <p className="form-warning" role="alert">
+          <CircleAlert size={14} /> {error}
+        </p>
+      )}
+
+      <section className="agents-card">
+        <div className="agents-card-head">
+          <h2>1. Search git history</h2>
+        </div>
         <label className="field">
-          <span className="field-label">Check</span>
+          <span className="field-label">Check command</span>
           <input className="input mono" value={check} maxLength={4_000} spellCheck={false} placeholder="bun test {tests}" onChange={(event) => setCheck(event.target.value)} />
           <span className="form-hint">
             <span className="mono">{"{tests}"}</span> stands for the case's test files. Without it the whole check runs.
           </span>
         </label>
-        <div className="agents-row">
+        <div className="agents-row evals-find-row">
           <label className="field evals-limit">
             <span className="field-label">Look for</span>
-            <Select value={limit} onChange={(next) => setLimit(Number(next))}>
+            <Select label="Case count" value={limit} onChange={(next) => setLimit(Number(next))}>
               {[5, 10, 20, 50].map((count) => (
                 <option key={count} value={count}>
                   {count} cases
@@ -271,12 +289,19 @@ function FindCases({ projectId, existing, onSaved }: { readonly projectId: strin
           </label>
           <span className="agents-spacer" />
           <Button variant={rows === undefined ? "primary" : "secondary"} icon={<Search size={14} />} loading={finding} onClick={() => void find()}>
-            Find
+            Find cases
           </Button>
         </div>
         {rows !== undefined && rows.length === 0 && <p className="form-hint">No commit in the last 1000 changes both code and tests.</p>}
-        {rows !== undefined && rows.length > 0 && (
-          <>
+      </section>
+
+      {rows !== undefined && rows.length > 0 && (
+        <>
+          <section className="agents-card">
+            <div className="agents-card-head">
+              <h2>2. Validate candidates</h2>
+              <span>{valid.length} valid</span>
+            </div>
             <ul className="evals-cases" aria-label="Candidates">
               {rows.map((row) => (
                 <li key={row.id} className="evals-case">
@@ -298,23 +323,32 @@ function FindCases({ projectId, existing, onSaved }: { readonly projectId: strin
               ))}
             </ul>
             <div className="agents-row">
+              <span className="form-hint">Each check runs twice in a scratch worktree.</span>
+              <span className="agents-spacer" />
               {validating ? (
                 <Button icon={<CircleStop size={14} />} onClick={() => (stopRef.current = true)}>
                   Stop after this one
                 </Button>
               ) : (
                 <Button variant="secondary" icon={<Check size={14} />} disabled={check.trim().length === 0 || !rows.some((row) => row.picked && row.verdict !== "valid")} onClick={() => void validate()}>
-                  Check the picked cases
+                  Check picked cases
                 </Button>
               )}
-              <span className="form-hint">Each check runs twice in a scratch worktree.</span>
             </div>
-            <div className="agents-row">
-              <label className="field evals-name">
-                <span className="field-label">Suite</span>
+          </section>
+
+          <section className="agents-card">
+            <div className="agents-card-head">
+              <h2>3. Save to suite</h2>
+            </div>
+            <div className="agents-row evals-find-row">
+              <label className="field evals-name grow">
+                <span className="field-label">Suite name</span>
                 <input className="input" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} />
               </label>
-              <span className="agents-spacer" />
+              <Button onClick={onCancel} disabled={saving || validating}>
+                Cancel
+              </Button>
               <Button variant="primary" loading={saving} disabled={valid.length === 0 || suiteName(name).length === 0 || validating} onClick={() => void save()}>
                 Save {valid.length} valid case{valid.length === 1 ? "" : "s"}
               </Button>
@@ -322,14 +356,9 @@ function FindCases({ projectId, existing, onSaved }: { readonly projectId: strin
             <p className="form-hint">
               Saved to <span className="mono">.runrail/evals/{suiteName(name) || "…"}.yaml</span> in the project: commit ids and test paths only.
             </p>
-          </>
-        )}
-        {error !== undefined && (
-          <p className="form-warning" role="alert">
-            <CircleAlert size={14} /> {error}
-          </p>
-        )}
-      </div>
+          </section>
+        </>
+      )}
     </div>
   )
 }

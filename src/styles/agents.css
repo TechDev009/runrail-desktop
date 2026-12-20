@@ -85,7 +85,7 @@
   min-width: 0;
   height: 100%;
   padding: 0 var(--sp-16) 0 0;
-  cursor: pointer;
+  cursor: default;
   outline: none;
 }
 
@@ -192,6 +192,10 @@
   min-width: 0;
   min-height: 0;
   background: var(--surface);
+}
+
+:root[data-glass="on"] .agents-detail {
+  background: transparent;
 }
 
 .agents-detail-top {
@@ -406,7 +410,7 @@
   font-size: var(--fs-ui);
   font-weight: 500;
   outline: none;
-  cursor: pointer;
+  cursor: default;
 }
 
 .agents-launch-picker.is-fixed .agents-launch-select {

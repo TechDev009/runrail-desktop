@@ -97,17 +97,12 @@
 /* ---------- Layout ---------- */
 
 .today-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  gap: var(--sp-24);
-  align-items: start;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-20);
 }
 
 @media (max-width: 900px) {
-  .today-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .today-hero {
     padding: var(--sp-20);
   }
@@ -151,11 +146,6 @@
   gap: var(--sp-8);
 }
 
-.today-group-label {
-  font-size: var(--fs-sm);
-  color: var(--text-3);
-}
-
 .today-set {
   display: flex;
   flex-direction: column;
@@ -175,7 +165,7 @@
   font: inherit;
   font-size: var(--fs-sm);
   font-weight: 600;
-  cursor: pointer;
+  cursor: default;
 }
 
 .today-set-head:hover {
@@ -250,7 +240,7 @@
   color: inherit;
   font: inherit;
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   transition: background 0.12s ease;
 }
 
@@ -399,10 +389,17 @@
 /* ---------- Summary cards ---------- */
 
 .today-side {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--sp-12);
+  align-items: stretch;
   min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .today-side {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .today-card {

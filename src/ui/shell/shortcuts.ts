@@ -8,12 +8,15 @@ export type ShortcutId =
   | "settings"
   | "shortcuts"
   | "sidebar"
+  | "toggle-ide"
   | "inspector"
   | "review"
   | "files"
   | "terminal"
   | "tasks"
   | "browser"
+  | "simulator"
+  | "android"
   | "new-tab"
   | "close-tab"
   | "next-tab"
@@ -29,8 +32,10 @@ export type ShortcutId =
   | "go-today"
   | "go-machines"
   | "go-reviews"
+  | "go-issues"
   | "go-agents"
   | "go-workflows"
+  | "go-bots"
   | "go-evals"
   | "go-memory"
   | "go-usage"
@@ -55,20 +60,25 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "go-today", keys: "mod+shift+t", label: "Today", group: "Go to" },
   { id: "go-machines", keys: "mod+shift+e", label: "Machines", group: "Go to" },
   { id: "go-reviews", keys: "mod+2", label: "Reviews", group: "Go to" },
+  { id: "go-issues", keys: "mod+shift+i", label: "Issues", group: "Go to" },
   { id: "go-agents", keys: "mod+3", label: "Agents", group: "Go to" },
   { id: "go-workflows", keys: "mod+4", label: "Workflows", group: "Go to" },
+  { id: "go-bots", keys: "mod+9", label: "Bots", group: "Go to" },
   { id: "go-evals", keys: "mod+5", label: "Evals", group: "Go to" },
   { id: "go-memory", keys: "mod+7", label: "Memory", group: "Go to" },
   { id: "go-usage", keys: "mod+0", label: "Usage history", group: "Go to" },
   { id: "go-integrations", keys: "mod+6", label: "Integrations", group: "Go to" },
   { id: "go-office", keys: "mod+8", label: "Office, when office mode is on", group: "Go to" },
   { id: "sidebar", keys: "mod+b", label: "Show or hide the sidebar", group: "Layout" },
+  { id: "toggle-ide", keys: "mod+e", label: "Switch between Agent and IDE", group: "Layout" },
   { id: "inspector", keys: "mod+alt+b", label: "Toggle side panel", group: "Layout" },
   { id: "review", keys: "mod+shift+d", label: "Review changes", group: "Layout" },
   { id: "files", keys: "mod+p", label: "Files", group: "Layout" },
   { id: "terminal", keys: "mod+j", label: "Terminal", group: "Layout" },
   { id: "tasks", keys: "mod+shift+a", label: "Tasks", group: "Layout" },
   { id: "browser", keys: "mod+shift+b", label: "Browser preview", group: "Layout" },
+  { id: "simulator", keys: "mod+shift+s", label: "iOS Simulator", group: "Layout" },
+  { id: "android", keys: "mod+shift+u", label: "Android Emulator", group: "Layout" },
   { id: "new-tab", keys: "mod+t", label: "New side panel tab", group: "Layout" },
   { id: "close-tab", keys: "mod+w", label: "Close side panel tab", group: "Layout" },
   { id: "next-tab", keys: "ctrl+tab", label: "Next side panel tab", group: "Layout" },

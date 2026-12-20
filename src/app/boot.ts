@@ -113,6 +113,7 @@ export async function boot(): Promise<void> {
       state.activeThemeProfileId !== previous.activeThemeProfileId ||
       prefs.density !== before.density ||
       prefs.sidebarGlass !== before.sidebarGlass ||
+      prefs.glassTransparency !== before.glassTransparency ||
       prefs.textSize !== before.textSize ||
       prefs.uiFont !== before.uiFont ||
       prefs.codeFont !== before.codeFont ||
@@ -199,11 +200,45 @@ function applyTheme(): void {
   root.dataset.theme = dark ? "dark" : "light"
   const glass = prefs.sidebarGlass && !window.matchMedia("(prefers-reduced-transparency: reduce)").matches && !window.matchMedia("(prefers-contrast: more)").matches
   root.dataset.glass = glass ? "on" : "off"
+  if (glass) {
+    const t = Math.max(0, Math.min(80, prefs.glassTransparency))
+    const opacity = dark ? Math.max(15, Math.min(100, 100 - t)) : Math.max(25, Math.min(100, 100 - Math.round(t * 0.85)))
+    root.style.setProperty("--glass-canvas-opacity", `${String(opacity)}%`)
+  } else {
+    root.style.removeProperty("--glass-canvas-opacity")
+  }
   // The native material follows the OS appearance, even when the app has its own theme.
   root.dataset.material = glass && glassAvailable(platform) && dark === systemDark ? "desktop" : "app"
   root.dataset.palette = palette
   root.dataset.accent = profile === undefined ? prefs.accent : "custom"
-  const customProperties = ["--accent", "--accent-hover", "--accent-soft", "--accent-line", "--text-on-accent", "--link", "--link-line", "--focus", "--effort-fill", "--effort-stop-on", "--effort-ink", "--btn-fill", "--btn-fill-hover"]
+  const customProperties = [
+    "--accent",
+    "--accent-hover",
+    "--accent-soft",
+    "--accent-line",
+    "--text-on-accent",
+    "--link",
+    "--link-line",
+    "--focus",
+    "--effort-fill",
+    "--effort-stop-on",
+    "--effort-ink",
+    "--btn-fill",
+    "--btn-fill-hover",
+    "--bg",
+    "--inset",
+    "--surface",
+    "--surface-2",
+    "--surface-3",
+    "--track",
+    "--raised",
+    "--border",
+    "--border-strong",
+    "--border-subtle",
+    "--window-sidebar-ink",
+    "--window-main-ink",
+    "--window-line",
+  ]
   for (const property of customProperties) root.style.removeProperty(property)
   if (profile !== undefined) {
     const tokens = deriveThemeTokens(profile.seedColor, dark)
@@ -218,6 +253,19 @@ function applyTheme(): void {
     root.style.setProperty("--effort-fill", tokens.effortFill)
     root.style.setProperty("--effort-stop-on", tokens.effortStopOn)
     root.style.setProperty("--effort-ink", tokens.effortInk)
+    root.style.setProperty("--bg", tokens.bg)
+    root.style.setProperty("--inset", tokens.inset)
+    root.style.setProperty("--surface", tokens.surface)
+    root.style.setProperty("--surface-2", tokens.surface2)
+    root.style.setProperty("--surface-3", tokens.surface3)
+    root.style.setProperty("--track", tokens.track)
+    root.style.setProperty("--raised", tokens.raised)
+    root.style.setProperty("--border", tokens.border)
+    root.style.setProperty("--border-strong", tokens.borderStrong)
+    root.style.setProperty("--border-subtle", tokens.borderSubtle)
+    root.style.setProperty("--window-sidebar-ink", tokens.windowSidebarInk)
+    root.style.setProperty("--window-main-ink", tokens.windowMainInk)
+    root.style.setProperty("--window-line", tokens.windowLine)
     // The light-theme shade carries white button text in either theme.
     const solid = deriveThemeTokens(profile.seedColor, false)
     root.style.setProperty("--btn-fill", solid.accent)

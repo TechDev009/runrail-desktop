@@ -110,6 +110,7 @@ pub fn plist(label: &str, engine: &Path, app: &Path, path_env: &str) -> String {
 fn domain() -> String {
     // SAFETY: getuid has no preconditions and cannot fail.
     #[cfg(unix)]
+    #[allow(unsafe_code)]
     let uid = unsafe { libc::getuid() };
     // Only launchd reads it; elsewhere `status` answers Unavailable, so nothing is set.
     #[cfg(not(unix))]
@@ -283,6 +284,7 @@ mod systemd {
     }
 
     /// systemd's user manager runs for this login: its private socket is there.
+    #[allow(unsafe_code)]
     fn user_manager() -> bool {
         // SAFETY: getuid has no preconditions and cannot fail.
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() })));

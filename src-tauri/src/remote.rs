@@ -116,7 +116,7 @@ impl RemoteStore {
             None => new_id()?,
         };
         let remote = Remote { id: id.clone(), host: host.to_string(), engine: engine.map(str::to_string) };
-        if list.iter().any(|existing| *existing == remote) {
+        if list.contains(&remote) {
             return Ok(list);
         }
         if !confirm(&remote) {

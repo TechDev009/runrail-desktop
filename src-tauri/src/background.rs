@@ -219,7 +219,11 @@ fn hold_off_app_nap(app: &AppHandle, on: bool) {
             let mut slot = slot.borrow_mut();
             let info = NSProcessInfo::processInfo();
             if let Some(activity) = slot.take() {
-                unsafe { info.endActivity(&activity) };
+                // SAFETY: `activity` was returned by `beginActivityWithOptions_reason` on the main thread.
+                #[allow(unsafe_code)]
+                unsafe {
+                    info.endActivity(&activity);
+                }
             }
             if on {
                 let reason = NSString::from_str("Runrail runs schedules and runs while its window is closed");
@@ -254,6 +258,7 @@ fn tray_host() -> bool {
 
 /// The names libappindicator-sys loads, in its order.
 #[cfg(target_os = "linux")]
+#[allow(unsafe_code)]
 fn indicator_library() -> bool {
     [c"libayatana-appindicator3.so.1", c"libappindicator3.so.1", c"libayatana-appindicator3.so", c"libappindicator3.so"].iter().any(|name| {
         // SAFETY: a valid C string; the handle is closed again at once.
@@ -270,7 +275,7 @@ fn indicator_library() -> bool {
 /// launch was a login or wake start, which would have opened none.
 #[cfg(target_os = "linux")]
 pub fn launched_again(app: &AppHandle, args: &[String]) {
-    if args.iter().skip(1).any(|arg| crate::wake::is_woken_flag(arg) || crate::login::is_login_flag(arg)) {
+    if args.iter().skip(1).any(|arg| crate::wake::is_woken_flag(arg) || crate::desktop::login::is_login_flag(arg)) {
         return;
     }
     show(app);

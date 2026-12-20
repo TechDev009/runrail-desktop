@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fcg-explore"
+description = "Enables the fcg_explore command without any pre-configured scope."
+commands.allow = ["fcg_explore"]
+
+[[permission]]
+identifier = "deny-fcg-explore"
+description = "Denies the fcg_explore command without any pre-configured scope."
+commands.deny = ["fcg_explore"]

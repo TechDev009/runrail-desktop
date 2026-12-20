@@ -33,7 +33,7 @@ import { Weather } from "./Weather"
  */
 
 /** Desks a room shows before the rest fold into "Show more"; busy and unread threads always show. */
-const SEATS = 12
+const SEATS = 8
 
 const FILTERS: readonly { readonly value: OfficeFilter; readonly label: string }[] = [
   { value: "all", label: "All" },
@@ -110,6 +110,19 @@ export function OfficeView() {
     return () => document.removeEventListener("visibilitychange", change)
   }, [])
 
+  const threadCounts = useApp(
+    useShallow((state) => {
+      const map: Record<string, number> = {}
+      for (const thread of state.threads) {
+        if (thread.archived === true) continue
+        map[thread.projectId] = (map[thread.projectId] ?? 0) + 1
+      }
+      return map
+    }),
+  )
+  const occupied = projects.filter((project) => (threadCounts[project.id] ?? 0) > 0)
+  const empty = projects.filter((project) => (threadCounts[project.id] ?? 0) === 0)
+
   // With the side panel open there is no room for the floor beside the drawer.
   const wide = drawer && (expanded || inspectorOpen)
   const total = counts.work + counts.ask + counts.fail + counts.done + counts.idle
@@ -126,8 +139,9 @@ export function OfficeView() {
               <div className="office-filters" role="group" aria-label="Show">
                 {FILTERS.map((option) => {
                   const count = option.value === "all" ? total : option.value === "attention" ? attention.length : counts[option.value]
+                  const isZero = option.value !== "all" && count === 0
                   return (
-                    <button key={option.value} type="button" className={cx("office-filter", `is-${option.value}`)} aria-pressed={filter === option.value} onClick={() => setOfficeFilter(filter === option.value ? "all" : option.value)}>
+                    <button key={option.value} type="button" className={cx("office-filter", `is-${option.value}`, isZero && "is-zero")} aria-pressed={filter === option.value} onClick={() => setOfficeFilter(filter === option.value ? "all" : option.value)}>
                       {option.value !== "all" && <span className="office-filter-dot" aria-hidden />}
                       {option.label}
                       <span className="office-filter-count">{count}</span>
@@ -173,10 +187,26 @@ export function OfficeView() {
             ) : (
               <>
                 <div className="office-rooms">
-                  {projects.map((project) => (
+                  {occupied.map((project) => (
                     <Room key={project.id} project={project} quiet={quiet} filter={filter} now={now} moving={!hidden && !still} />
                   ))}
                 </div>
+                {filter === "all" && empty.length > 0 && (
+                  <div className="office-empty-rooms" aria-label="Empty rooms">
+                    <span className="office-empty-rooms-label">Empty rooms</span>
+                    <div className="office-empty-rooms-list">
+                      {empty.map((project) => (
+                        <div key={project.id} className="office-empty-room">
+                          <span className="room-lamp is-idle" aria-hidden />
+                          <span className="office-empty-room-name" title={project.path}>{project.name}</span>
+                          <button type="button" className="room-add" onClick={() => startNewThread(project.id)} aria-label={`New thread in ${project.name}`} title="New thread">
+                            <Plus size={14} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {peeked !== undefined && !drawer && <PeekCard key={peeked} threadId={peeked} floor={floor} />}
               </>
             )}
@@ -279,12 +309,18 @@ function Room({ project, quiet, filter, now, moving }: { readonly project: Proje
     }
   }, [offscreen, moving])
 
-  const busy = (thread: ThreadMeta): boolean => {
+  const rank = (thread: ThreadMeta): number => {
     const status = statuses[thread.id]
-    return status === "running" || status === "waiting" || status === "failed" || thread.unread === true || thread.id === activeThreadId
+    if (status === "waiting" || (status === "running" && quiet.has(thread.id))) return 0
+    if (status === "failed") return 1
+    if (status === "running") return 2
+    if (thread.id === activeThreadId || thread.unread === true) return 3
+    if (status === "completed") return 4
+    return 5
   }
-  const ordered = [...threads].sort((left, right) => left.createdAt - right.createdAt)
-  const kept = more ? ordered : [...ordered.filter(busy), ...ordered.filter((thread) => !busy(thread)).sort((left, right) => right.updatedAt - left.updatedAt)].slice(0, SEATS)
+  const busy = (thread: ThreadMeta): boolean => rank(thread) <= 3
+  const ordered = [...threads].sort((left, right) => rank(left) - rank(right) || right.updatedAt - left.updatedAt)
+  const kept = more ? ordered : [...ordered.filter(busy), ...ordered.filter((thread) => !busy(thread))].slice(0, SEATS)
   const seated = new Set(kept.map((thread) => thread.id))
   const people = ordered.filter((thread) => seated.has(thread.id))
   const folded = ordered.length - people.length
@@ -318,7 +354,7 @@ function Room({ project, quiet, filter, now, moving }: { readonly project: Proje
   ]
 
   return (
-    <section ref={section} className="room" aria-label={`${project.name}: ${plural(threads.length, "thread")}`}>
+    <section ref={section} className={cx("room", people.length >= 6 && "is-large")} aria-label={`${project.name}: ${plural(threads.length, "thread")}`}>
       <div className="room-wall">
         {palette === "fuji" && <Wisteria />}
         <div className="room-plate">
@@ -327,18 +363,18 @@ function Room({ project, quiet, filter, now, moving }: { readonly project: Proje
             <h2 className="room-name" title={project.path}>
               {project.name}
             </h2>
-            {facts.branch !== undefined && (
-              <span className="room-branch">
-                <GitBranch size={12} />
-                {facts.branch}
-              </span>
-            )}
           </div>
-          <div className="room-meta" title={[plural(threads.length, "thread"), working > 0 && `${String(working)} working`, asking > 0 && needYou(asking), failed > 0 && `${String(failed)} failed`, facts.planTotal > 0 && `Plan ${String(facts.planDone)}/${String(facts.planTotal)}`].filter(Boolean).join(" · ")}>
+          <div className="room-meta" title={[plural(threads.length, "thread"), facts.branch, working > 0 && `${String(working)} working`, asking > 0 && needYou(asking), failed > 0 && `${String(failed)} failed`, facts.planTotal > 0 && `Plan ${String(facts.planDone)}/${String(facts.planTotal)}`].filter(Boolean).join(" · ")}>
             <span>{plural(threads.length, "thread")}</span>
             {working > 0 && <span>{working} working</span>}
             {asking > 0 && <span className="is-ask">{needYou(asking)}</span>}
             {failed > 0 && <span className="is-fail">{failed} failed</span>}
+            {facts.branch !== undefined && (
+              <span className="room-branch">
+                <GitBranch size={11} />
+                {facts.branch}
+              </span>
+            )}
             {facts.planTotal > 0 && (
               <span className="room-plan" title={`${String(facts.planDone)} of ${String(facts.planTotal)} plan steps done`}>
                 Plan {facts.planDone}/{facts.planTotal}
@@ -350,7 +386,6 @@ function Room({ project, quiet, filter, now, moving }: { readonly project: Proje
           </div>
         </div>
         <div className="room-wall-end">
-          <RoomProps projectId={project.id} palette={palette} />
           <button type="button" className="room-add" onClick={() => startNewThread(project.id)} aria-label={`New thread in ${project.name}`} title="New thread">
             <Plus size={14} />
           </button>
@@ -390,10 +425,13 @@ function Room({ project, quiet, filter, now, moving }: { readonly project: Proje
         })}
         {(folded > 0 || more) && (
           <button type="button" className="room-more" onClick={() => setMore((value) => !value)}>
-            {more ? "Show fewer" : `Show ${String(folded)} more`}
+            {more ? "Show fewer" : `Show ${String(folded)} older`}
           </button>
         )}
-        {palette !== "default" && <FloorPlant flower={palette} />}
+        <div className="room-floor-props" aria-hidden>
+          <RoomProps projectId={project.id} palette={palette} />
+          {palette !== "default" && <FloorPlant flower={palette} />}
+        </div>
         {[...groups.entries()].map(([groupId, group]) => (
           <div key={groupId} className="room-group">
             {group.kind.kind === "compare" ? <Columns3 size={14} /> : group.kind.kind === "eval" ? <FlaskConical size={14} /> : <Bot size={14} />}

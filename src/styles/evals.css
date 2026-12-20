@@ -49,6 +49,16 @@
   flex: 0 1 220px;
 }
 
+.evals-find-head {
+  align-items: flex-start;
+  gap: var(--sp-16);
+}
+
+.evals-find-row {
+  align-items: flex-end;
+  gap: var(--sp-12);
+}
+
 .evals-setup {
   display: flex;
   align-items: center;
@@ -129,7 +139,7 @@
   background: var(--accent-soft);
   border: 0;
   border-radius: var(--radius-xs);
-  cursor: pointer;
+  cursor: default;
 }
 
 .evals-job:disabled {

@@ -1,16 +1,18 @@
-import { Archive, ArrowRightLeft, ChevronDown, Link, Ellipsis, FileDiff, FolderTree, Globe, Layers, ListChecks, Maximize2, Minimize2, PanelRight, Pencil, Share2, Smartphone, Sparkles, SquareArrowOutUpRight, SquareTerminal, TabletSmartphone, Trash, Users, X } from "lucide-react"
+import { ArrowRightLeft, ChevronDown, Code2, Ellipsis, FileStack, Layers, Link, Maximize2, Minimize2, PanelRight, Share2, Sparkles, SquareArrowOutUpRight, Users, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useShallow } from "zustand/react/shallow"
-import { confirmAction, EDITOR_LABELS, openDialog, openInEditor, reveal, useEditors, workspaceOf } from "../../app/actions"
-import { archiveWithUndo } from "../../app/archive"
-import { archiveThread, deleteThread, renameThread, threadStatus } from "../../app/engines"
+import { EDITOR_LABELS, openDialog, openInEditor, reveal, useEditors, workspaceOf } from "../../app/actions"
+import { runningTool } from "../../app/attention"
+import { useBackground, runningCount } from "../../app/background"
+import { renameThread, threadStatus } from "../../app/engines"
+import { enterIdeMode, isSensitiveIdePath, sanitizeIdePath } from "../../app/ide"
+import { extractToolTargetPaths, toggleIdeSwarmBoard, useIdeSwarm } from "../../app/ideSwarm"
 import { anyElsewhere } from "../../app/moveThread"
 import { nifraInUse, nifraSummary } from "../../app/nifra"
-import { copyThreadLink, usePhone } from "../../app/phone"
-import { useBackground, runningCount } from "../../app/background"
 import { openPanel, shownKind } from "../../app/panels"
+import { copyThreadLink, usePhone } from "../../app/phone"
 import { useWords } from "../../app/platformWords"
-import { openThread, set, setLayout, useApp } from "../../app/store"
+import { get, openThread, set, setLayout, useApp } from "../../app/store"
 import { shareOffered } from "../../app/workflows"
 import { isBusy } from "../../thread/reducer"
 import { cx, IconButton, Menu, StatusIcon, type MenuEntry } from "../common"
@@ -19,6 +21,37 @@ import { WaitingButton } from "../office/Tray"
 import { revealSetting } from "../shell/revealSetting"
 
 /** Title bar for a thread: editable title, its project and what that is connected to, and panel toggles. */
+
+/** Resolves the workspace-relative file currently or most recently edited in a thread, for jumping straight to it in IDE mode. */
+function resolveThreadActiveFile(threadId: string): string | undefined {
+  const state = get()
+  const root = workspaceOf(threadId)
+  const timeline = state.runtime[threadId]?.timeline
+  if (timeline !== undefined) {
+    const active = runningTool(timeline)
+    const activePath = extractToolTargetPaths(active, root)[0]
+    if (activePath !== undefined) return activePath
+
+    let fallbackToolPath: string | undefined
+    for (let i = timeline.items.length - 1; i >= 0; i--) {
+      const item = timeline.items[i]
+      if (item?.kind !== "tool") continue
+      const candidate = extractToolTargetPaths(item, root)[0]
+      if (candidate === undefined) continue
+      const kind = item.presentation.kind
+      if (kind === "edit" || kind === "write" || kind === "patch") return candidate
+      if (fallbackToolPath === undefined) fallbackToolPath = candidate
+    }
+    if (fallbackToolPath !== undefined) return fallbackToolPath
+  }
+
+  const entries = state.git[threadId]?.status?.entries ?? []
+  for (const entry of entries) {
+    const clean = sanitizeIdePath(entry.path)
+    if (clean !== null && !isSensitiveIdePath(clean)) return clean
+  }
+  return undefined
+}
 
 export function Title({ threadId, title, editing, setEditing }: { readonly threadId: string; readonly title: string; readonly editing: boolean; readonly setEditing: (value: boolean) => void }) {
   const [value, setValue] = useState(title)
@@ -93,12 +126,12 @@ export function ThreadHeader({ threadId, drawer, pane }: { readonly threadId: st
   const project = useProject(thread?.projectId)
   const phoneOn = usePhone((state) => state.status?.running === true)
   const runtime = useRuntime(threadId)
+  const swarmBoardOpen = useIdeSwarm((state) => state.boardOpen)
   const [renaming, setRenaming] = useState(false)
   const { inspectorOpen, shown, developer, movable } = useApp(
     useShallow((state) => ({ inspectorOpen: state.layout.inspectorOpen, shown: shownKind(state.layout, threadId), developer: state.prefs.developer, movable: project !== undefined && anyElsewhere(project, state.projects) })),
   )
   const editors = useEditors()
-  const platform = useApp((state) => state.platform)
   const editor = editors.editor
   const words = useWords()
   if (thread === undefined) return null
@@ -106,42 +139,25 @@ export function ThreadHeader({ threadId, drawer, pane }: { readonly threadId: st
   const workspace = workspaceOf(threadId)
   const sub = thread.group === undefined ? undefined : thread.group.label
 
-  // The same rule as the panel's own launcher: Xcode needs a Mac, the Android emulator a Mac or Linux.
-  const tools: MenuEntry[] = [
-    { id: "tasks", label: "Tasks", icon: <ListChecks size={14} />, onSelect: () => openPanel(threadId, "tasks") },
-    { id: "buffers", label: "Buffers", icon: <Layers size={14} />, onSelect: () => openPanel(threadId, "buffers") },
-    ...(platform === "macos" || platform === "browser" ? [{ id: "simulator", label: "iOS Simulator", icon: <Smartphone size={14} />, onSelect: () => openPanel(threadId, "simulator") }] : []),
-    ...(platform === "macos" || platform === "linux" || platform === "browser" ? [{ id: "android", label: "Android Emulator", icon: <TabletSmartphone size={14} />, onSelect: () => openPanel(threadId, "android") }] : []),
-    { id: "sep-tools", separator: true },
-  ]
   const more: MenuEntry[] = [
-    ...tools,
-    { id: "rename", label: "Rename", icon: <Pencil size={14} />, onSelect: () => setRenaming(true) },
     ...(shareOffered(developer) ? [{ id: "share", label: "Share…", icon: <Share2 size={14} />, description: "Content-free record: status and metadata only", onSelect: () => openDialog({ kind: "share", threadId }) }] : []),
     ...(phoneOn ? [{ id: "share-link", label: "Copy read-only link", icon: <Link size={14} />, description: "For your tailnet, through phone access", onSelect: () => void copyThreadLink(threadId) }] : []),
     ...(movable ? [{ id: "continue-on", label: "Continue on…", icon: <ArrowRightLeft size={14} />, description: "Another machine with this repository", onSelect: () => openDialog({ kind: "continue-on", threadId }) }] : []),
     ...(thread.group === undefined ? [] : [{ id: "compare", label: "Compare runs", icon: <Users size={14} />, onSelect: () => set({ view: { kind: "compare", groupId: thread.group?.id ?? "" } }) }]),
-    { id: "sep", separator: true },
-    { id: "archive", label: thread.archived === true ? "Unarchive" : "Archive", icon: <Archive size={14} />, onSelect: () => void (thread.archived === true ? archiveThread(threadId, false) : archiveWithUndo(threadId)) },
-    {
-      id: "delete",
-      label: "Delete…",
-      icon: <Trash size={14} />,
-      danger: true,
-      onSelect: () =>
-        confirmAction({
-          title: "Delete thread?",
-          body: thread.worktree === undefined ? "The conversation and its engine data are removed from this machine." : "The conversation, its engine data, and its worktree (including uncommitted changes there) are removed.",
-          confirm: "Delete",
-          danger: true,
-          onConfirm: () => void deleteThread(threadId),
-        }),
-    },
   ]
+
+  const openInIde = (): void => {
+    const path = resolveThreadActiveFile(threadId)
+    enterIdeMode(path === undefined ? { threadId } : { threadId, path })
+  }
 
   return (
     <header className="thread-header" data-tauri-drag-region>
       <div className="header-main" data-tauri-drag-region>
+        <span className="header-project" title={project?.path}>
+          {project?.name ?? "Missing project"}
+        </span>
+        <span className="header-sep" aria-hidden="true">/</span>
         <div className="header-line">
           <Title threadId={threadId} title={thread.title} editing={renaming} setEditing={setRenaming} />
           <StatusIcon status={status} size={14} />
@@ -162,12 +178,11 @@ export function ThreadHeader({ threadId, drawer, pane }: { readonly threadId: st
             </button>
           )}
         </div>
-        <div className="header-meta" data-tauri-drag-region>
-          <span className="header-project" title={project?.path}>
-            {project?.name ?? "Missing project"}
-          </span>
-          {sub !== undefined && <span className="header-group">Run of “{sub}”</span>}
-        </div>
+        {sub !== undefined && (
+          <div className="header-meta" data-tauri-drag-region>
+            <span className="header-group">Run of “{sub}”</span>
+          </div>
+        )}
       </div>
       <div className="header-actions">
         {/* What waits and runs elsewhere is said once, in the focused pane. */}
@@ -197,31 +212,30 @@ export function ThreadHeader({ threadId, drawer, pane }: { readonly threadId: st
             ]}
           />
         </div>
-        <IconButton label="Review changes" size="sm" kbd="mod+shift+d" className="header-quick" active={shown === "review"} onClick={() => openPanel(threadId, "review", { toggle: true })}>
-          <FileDiff size={16} />
+        <IconButton label="Open in IDE" size="sm" kbd="mod+e" className="header-quick" onClick={openInIde}>
+          <Code2 size={16} />
         </IconButton>
-        <IconButton label="Browser preview" size="sm" kbd="mod+shift+b" className="header-quick" active={shown === "browser"} onClick={() => openPanel(threadId, "browser", { toggle: true })}>
-          <Globe size={16} />
+        <IconButton label="Swarm Mission Control" size="sm" className="header-quick" active={swarmBoardOpen} onClick={() => toggleIdeSwarmBoard()}>
+          <Layers size={15} />
         </IconButton>
-        <IconButton label="Files" size="sm" kbd="mod+p" className="header-quick" active={shown === "files"} onClick={() => openPanel(threadId, "files", { toggle: true })}>
-          <FolderTree size={16} />
-        </IconButton>
-        <IconButton label="Terminal" size="sm" kbd="mod+j" className="header-quick" active={shown === "terminal"} onClick={() => openPanel(threadId, "terminal", { toggle: true })}>
-          <SquareTerminal size={16} />
+        <IconButton label="Buffers" size="sm" className="header-quick" active={shown === "buffers"} onClick={() => openPanel(threadId, "buffers", { toggle: true })}>
+          <FileStack size={15} />
         </IconButton>
         <IconButton label={inspectorOpen ? "Hide panel" : "Show panel"} size="sm" kbd="mod+alt+b" active={inspectorOpen} onClick={() => setLayout({ inspectorOpen: !inspectorOpen })}>
           <PanelRight size={16} />
         </IconButton>
-        <Menu
-          align="end"
-          width={240}
-          trigger={({ toggle, ref }) => (
-            <button ref={ref} type="button" className="icon-btn icon-btn-sm" aria-label="More" title="More" onClick={toggle}>
-              <Ellipsis size={16} />
-            </button>
-          )}
-          items={more}
-        />
+        {more.length > 0 && (
+          <Menu
+            align="end"
+            width={240}
+            trigger={({ toggle, ref }) => (
+              <button ref={ref} type="button" className="icon-btn icon-btn-sm" aria-label="More" title="More" onClick={toggle}>
+                <Ellipsis size={16} />
+              </button>
+            )}
+            items={more}
+          />
+        )}
         {drawer !== undefined && <DrawerButtons drawer={drawer} />}
         {pane !== undefined && (
           <IconButton label="Close this pane" size="sm" onClick={pane.close}>

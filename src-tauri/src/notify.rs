@@ -152,8 +152,10 @@ mod apple {
     );
 
     impl Delegate {
+        #[allow(unsafe_code)]
         fn new() -> Retained<Self> {
             let this = Self::alloc().set_ivars(());
+            // SAFETY: NSObject's designated initializer on freshly allocated `Delegate`.
             unsafe { msg_send![super(this), init] }
         }
     }
@@ -177,6 +179,8 @@ mod apple {
     pub fn permission() -> Permission {
         let (sender, receiver) = mpsc::channel();
         let block = RcBlock::new(move |settings: std::ptr::NonNull<UNNotificationSettings>| {
+            // SAFETY: UserNotifications passes a valid `UNNotificationSettings` pointer for the callback.
+            #[allow(unsafe_code)]
             let status = unsafe { settings.as_ref() }.authorizationStatus();
             let _ = sender.send(status);
         });

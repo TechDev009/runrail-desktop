@@ -1,4 +1,4 @@
-import { FileDiff, FolderTree, Globe, Layers, ListChecks, Plus, Smartphone, SquareTerminal, TabletSmartphone, X } from "lucide-react"
+import { FileDiff, FolderTree, Globe, Layers, ListChecks, MessageSquarePlus, Plus, Smartphone, SquareTerminal, TabletSmartphone, X } from "lucide-react"
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { refreshBackground, useBackground } from "../../app/background"
@@ -29,6 +29,7 @@ import { FilesPane } from "./FilesPane"
 import { ReviewPane } from "./ReviewPane"
 import { SimulatorPane } from "./SimulatorPane"
 import { AndroidPane } from "./AndroidPane"
+import { SideChatPane } from "./SideChatPane"
 import { TasksPane } from "./TasksPane"
 import { useTermMeta } from "./terminalMeta"
 
@@ -47,8 +48,9 @@ const KINDS: Readonly<Record<PanelKind, { readonly label: string; readonly icon:
   tasks: { label: "Tasks", icon: (size) => <ListChecks size={size} />, kbd: "mod+shift+a" },
   terminal: { label: "Terminal", icon: (size) => <SquareTerminal size={size} />, kbd: "mod+j" },
   browser: { label: "Browser", icon: (size) => <Globe size={size} />, kbd: "mod+shift+b" },
-  simulator: { label: "Simulator", icon: (size) => <Smartphone size={size} /> },
-  android: { label: "Android", icon: (size) => <TabletSmartphone size={size} /> },
+  simulator: { label: "Simulator", icon: (size) => <Smartphone size={size} />, kbd: "mod+shift+s" },
+  android: { label: "Android", icon: (size) => <TabletSmartphone size={size} />, kbd: "mod+shift+u" },
+  sidechat: { label: "Side chat", icon: (size) => <MessageSquarePlus size={size} /> },
 }
 
 function hostOf(url: string | undefined): string | undefined {
@@ -99,6 +101,8 @@ function Body({ threadId, tab, archived }: { readonly threadId: string; readonly
       return <SimulatorPane />
     case "android":
       return <AndroidPane />
+    case "sidechat":
+      return <SideChatPane threadId={threadId} />
     case "browser":
       return <BrowserView key={tab.id} threadId={threadId} tab={tab} />
     case "terminal":
@@ -242,6 +246,8 @@ function useTabLook(threadId: string, tab: PanelTab, number: number, many: boole
       return { title: "Simulator" }
     case "android":
       return { title: "Android" }
+    case "sidechat":
+      return { title: "Side chat" }
     case "tasks":
       return { title: "Tasks", ...(running > 0 ? { badge: <span className="tab-count is-live">{running}</span>, detail: `${String(running)} running` } : {}) }
     case "terminal": {
@@ -339,13 +345,14 @@ function useLaunchItems(threadId: string): { readonly items: readonly LaunchItem
   const emulators = useApp((state) => state.platform === "macos" || state.platform === "linux" || state.platform === "browser")
   return {
     items: [
-      { id: "terminal", kind: "terminal", label: "New terminal", disabled: archived || !canAdd(panel, "terminal"), run: () => newPanelTab(threadId, "terminal") },
+      { id: "terminal", kind: "terminal", label: "New terminal", kbd: "mod+j", disabled: archived || !canAdd(panel, "terminal"), run: () => newPanelTab(threadId, "terminal") },
       { id: "browser", kind: "browser", label: "Browser preview", kbd: "mod+shift+b", disabled: !browserRoom, run: () => newPanelTab(threadId, "browser") },
       { id: "review", kind: "review", label: "Review changes", kbd: "mod+shift+d", disabled: false, run: () => openPanel(threadId, "review") },
       { id: "files", kind: "files", label: "Files", kbd: "mod+p", disabled: false, run: () => openPanel(threadId, "files") },
       { id: "tasks", kind: "tasks", label: "Tasks", kbd: "mod+shift+a", disabled: false, run: () => openPanel(threadId, "tasks") },
-      ...(simulators ? [{ id: "simulator", kind: "simulator" as const, label: "iOS Simulator", disabled: false, run: () => openPanel(threadId, "simulator") }] : []),
-      ...(emulators ? [{ id: "android", kind: "android" as const, label: "Android Emulator", disabled: false, run: () => openPanel(threadId, "android") }] : []),
+      ...(simulators ? [{ id: "simulator", kind: "simulator" as const, label: "iOS Simulator", kbd: "mod+shift+s", disabled: false, run: () => openPanel(threadId, "simulator") }] : []),
+      ...(emulators ? [{ id: "android", kind: "android" as const, label: "Android Emulator", kbd: "mod+shift+u", disabled: false, run: () => openPanel(threadId, "android") }] : []),
+      { id: "sidechat", kind: "sidechat", label: "Side chat", disabled: archived, run: () => openPanel(threadId, "sidechat") },
     ],
     servers: (servers ?? []).slice(0, 8).map((server) => ({
       id: `server-${String(server.port)}`,

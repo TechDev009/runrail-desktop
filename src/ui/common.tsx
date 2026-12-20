@@ -1,8 +1,9 @@
-import { Check, ChevronDown, CircleAlert, CircleCheck, CircleX, LoaderCircle, Pause, X } from "lucide-react"
+import { Check, ChevronDown, CircleAlert, CircleCheck, CircleX, Pause, X } from "lucide-react"
 import { Children, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, type RefObject } from "react"
 import { createPortal } from "react-dom"
 import { create } from "zustand"
 import type { ThreadStatus } from "../app/persist"
+import { inTauri, nativeItems, openNativeMenu } from "../lib/contextMenu"
 import { shortcut } from "../lib/format"
 
 export function cx(...parts: readonly (string | false | null | undefined)[]): string {
@@ -21,7 +22,7 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 export function Button({ variant = "secondary", size = "md", loading, icon, kbd, children, className, disabled, ...rest }: ButtonProps) {
   return (
     <button {...rest} type={rest.type ?? "button"} className={cx("btn", `btn-${variant}`, `btn-${size}`, className)} disabled={disabled === true || loading === true} aria-busy={loading === true}>
-      {loading === true ? <LoaderCircle className="spin" size={14} aria-hidden /> : icon}
+      {loading === true ? <Spinner size={14} /> : icon}
       {children !== undefined && <span className="btn-label">{children}</span>}
       {kbd !== undefined && <Kbd keys={kbd} />}
     </button>
@@ -55,8 +56,21 @@ export function Kbd({ keys, className }: { readonly keys: string; readonly class
   return <kbd className={cx("kbd", className)}>{shortcut(keys)}</kbd>
 }
 
-export function Spinner({ size = 14, className }: { readonly size?: number; readonly className?: string }) {
-  return <LoaderCircle size={size} className={cx("spin", className)} aria-hidden />
+/** Calm Micro-Rail Glide loader: a bounded horizontal track with a soft accent pulse, sized to align with Lucide icons. */
+export function Spinner({ size = 14, className, label }: { readonly size?: number; readonly className?: string; readonly label?: string }) {
+  return (
+    <span
+      className={cx("rail-loader", className)}
+      style={{ width: size, height: size }}
+      role={label === undefined ? undefined : "img"}
+      aria-label={label}
+      aria-hidden={label === undefined ? true : undefined}
+    >
+      <span className="rail-loader-track">
+        <span className="rail-loader-pulse" />
+      </span>
+    </span>
+  )
 }
 
 const STATUS_LABEL: Record<ThreadStatus, string> = {
@@ -77,7 +91,7 @@ export function StatusIcon({ status, size = 14 }: { readonly status: ThreadStatu
   const label = STATUS_LABEL[status]
   switch (status) {
     case "running":
-      return <LoaderCircle size={size} className="spin status-running" aria-label={label} />
+      return <Spinner size={size} className="status-running" label={label} />
     case "waiting":
       return <CircleAlert size={size} className="status-waiting" aria-label={label} />
     case "completed":
@@ -89,6 +103,35 @@ export function StatusIcon({ status, size = 14 }: { readonly status: ThreadStatu
     default:
       return null
   }
+}
+
+const PROJECT_TONES = 5
+
+/** Deterministic 0–4 palette tone for a project id so badges match across views. */
+export function projectTone(id: string): number {
+  let sum = 0
+  for (const char of id) sum = (sum * 31 + char.charCodeAt(0)) % 997
+  return sum % PROJECT_TONES
+}
+
+/** Tinted monogram tile identifying a project across the sidebar, palette, settings, and Today view. */
+export function ProjectBadge({
+  id,
+  name,
+  size = "sm",
+  className,
+}: {
+  readonly id: string
+  readonly name: string
+  readonly size?: "sm" | "md" | "lg"
+  readonly className?: string
+}) {
+  const initial = name.trim().slice(0, 1).toUpperCase() || "?"
+  return (
+    <span className={cx("project-badge", `is-${size}`, `tone-${String(projectTone(id))}`, className)} aria-hidden="true">
+      {initial}
+    </span>
+  )
 }
 
 /** `art` is drawn in place of the icon, without its box. */
@@ -319,7 +362,19 @@ function place(rect: { readonly top: number; readonly bottom: number }, side: Si
   return actual === "top" ? { top: rect.top - 6, maxHeight: above, side: actual } : { top: rect.bottom + 6, maxHeight: below, side: actual }
 }
 
-/** A popover menu anchored to a trigger; arrow keys move, Enter selects, Escape closes. */
+function canUseNativeMenu(items: readonly MenuEntry[]): boolean {
+  if (!inTauri() || items.length === 0) return false
+  let actionable = 0
+  for (const item of items) {
+    if ("separator" in item) continue
+    if ("heading" in item) return false
+    if (typeof item.label !== "string" || item.description !== undefined || item.hint !== undefined) return false
+    actionable += 1
+  }
+  return actionable > 0
+}
+
+/** A popover menu anchored to a trigger; in Tauri plain-text menus open a native system menu. */
 export function Menu({
   trigger,
   items,
@@ -395,9 +450,19 @@ export function Menu({
     }
   }
 
+  const toggle = (): void => {
+    if (canUseNativeMenu(items)) {
+      const rect = anchor.current?.getBoundingClientRect()
+      const at = rect === undefined ? undefined : { x: rect.left, y: side === "top" ? rect.top - 4 : rect.bottom + 4 }
+      openNativeMenu(nativeItems(items), at)
+      return
+    }
+    setOpen((value) => !value)
+  }
+
   return (
     <>
-      {trigger({ open, toggle: () => setOpen((value) => !value), ref: anchor })}
+      {trigger({ open, toggle, ref: anchor })}
       {open &&
         position !== undefined &&
         createPortal(
@@ -674,7 +739,8 @@ export function Select({
 
   useLayoutEffect(() => {
     if (!open || anchor.current === null) return
-    const rect = anchor.current.getBoundingClientRect()
+    const frame = anchor.current.closest<HTMLElement>(".agents-project-row, .agents-launch-picker") ?? anchor.current
+    const rect = frame.getBoundingClientRect()
     opened.current = rect
     setPosition({ left: rect.left, minWidth: rect.width, ...place(rect, "bottom") })
   }, [open])
@@ -714,7 +780,8 @@ export function Select({
     }
     // Only a scroll that moves the trigger closes the list; a scroll event that lands late from before it opened does not.
     const scroll = (): void => {
-      const now = anchor.current?.getBoundingClientRect()
+      const frame = anchor.current?.closest<HTMLElement>(".agents-project-row, .agents-launch-picker") ?? anchor.current
+      const now = frame?.getBoundingClientRect()
       const then = opened.current
       if (now !== undefined && then !== undefined && (Math.abs(now.top - then.top) > 1 || Math.abs(now.left - then.left) > 1)) close()
     }

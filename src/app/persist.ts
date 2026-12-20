@@ -43,7 +43,7 @@ export function paletteChange(prefs: Pick<Prefs, "accent">, palette: Palette): P
 export function glassAvailable(platform: string | undefined): boolean {
   return platform === "macos"
 }
-export const PANEL_KINDS = ["review", "files", "buffers", "tasks", "terminal", "browser", "simulator", "android"] as const
+export const PANEL_KINDS = ["review", "files", "buffers", "tasks", "terminal", "browser", "simulator", "android", "sidechat"] as const
 export type PanelKind = (typeof PANEL_KINDS)[number]
 
 /** One tab in a thread's side panel. A browser tab keeps the page's origin and path only. */
@@ -60,7 +60,7 @@ export interface PanelState {
 
 /** How many of each a thread's panel holds, and how many threads' panels are kept. */
 export const PANEL_LIMITS = { tabs: 12, terminal: 6, browser: 4, threads: 200 } as const
-export const SINGLE_PANELS: ReadonlySet<PanelKind> = new Set(["review", "files", "buffers", "tasks", "simulator", "android"])
+export const SINGLE_PANELS: ReadonlySet<PanelKind> = new Set(["review", "files", "buffers", "tasks", "simulator", "android", "sidechat"])
 export type ThreadStatus = "idle" | "running" | "waiting" | "completed" | "failed" | "stopped"
 /** Turns whose model a thread remembers for its rows; older turns show the thread's own. */
 export const MAX_THREAD_RUNS = 64
@@ -230,6 +230,8 @@ export interface Prefs {
   readonly accent: Accent
   /** Translucent panels and menus, with native sidebar material where available. */
   readonly sidebarGlass: boolean
+  /** Transparency percentage (0–80) applied to the center and right glass panels. */
+  readonly glassTransparency: number
   /** Commits and pushes from the Review pane run the repository's own git hooks, as `git` does. */
   readonly gitHooks: boolean
   readonly editor: EditorId
@@ -481,6 +483,8 @@ export interface Layout {
   readonly inspectorWidth: number
   /** Each thread's side-panel tabs, by thread id. */
   readonly panels: Readonly<Record<string, PanelState>>
+  /** Top-level workspace surface: Harness (threads & ops) or IDE (editor & FCG). */
+  readonly workspaceMode?: "harness" | "ide"
 }
 
 export type CustomScreenIcon = "code" | "workflow" | "terminal" | "layout"
@@ -547,6 +551,7 @@ export const DEFAULT_PREFS: Prefs = {
   palette: "default",
   accent: "mono",
   sidebarGlass: true,
+  glassTransparency: 20,
   gitHooks: true,
   editor: "vscode",
   sendKey: "enter",
@@ -794,6 +799,7 @@ const PrefsSchema = z.object({
   palette: z.enum(PALETTES).catch("default"),
   accent: z.enum(ACCENTS).catch("mono"),
   sidebarGlass: z.boolean().catch(true),
+  glassTransparency: z.number().min(0).max(80).catch(20),
   gitHooks: z.boolean().catch(true),
   editor: z.enum(EDITOR_IDS).catch("vscode"),
   sendKey: z.enum(["enter", "mod-enter"]).catch("enter"),
@@ -891,6 +897,7 @@ const LayoutSchema = z.object({
   inspectorOpen: z.boolean().catch(false),
   inspectorWidth: z.number().min(320).max(1200).catch(520),
   panels: z.unknown().optional().transform((value) => cleanPanels(value)),
+  workspaceMode: z.enum(["harness", "ide"]).optional().catch(undefined),
 })
 
 const CustomScreenSchema = z.object({

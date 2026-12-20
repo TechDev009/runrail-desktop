@@ -11,6 +11,8 @@ use objc2_foundation::NSString;
 
 use crate::error::{BridgeError, BridgeResult};
 
+// SAFETY: `AVMediaTypeAudio` is an exported AVFoundation constant `NSString*`.
+#[allow(unsafe_code)]
 #[link(name = "AVFoundation", kind = "framework")]
 unsafe extern "C" {
     static AVMediaTypeAudio: &'static NSString;
@@ -34,8 +36,10 @@ pub fn not_askable(what: &str) -> BridgeError {
     )
 }
 
+#[allow(unsafe_code)]
 fn microphone_status() -> isize {
     let Some(class) = AnyClass::get(c"AVCaptureDevice") else { return NOT_DETERMINED };
+    // SAFETY: `+[AVCaptureDevice authorizationStatusForMediaType:]` takes `AVMediaType` and returns `AVAuthorizationStatus`.
     unsafe { msg_send![class, authorizationStatusForMediaType: AVMediaTypeAudio] }
 }
 
@@ -50,6 +54,8 @@ pub fn microphone() -> BridgeResult<()> {
             let block = RcBlock::new(move |granted: Bool| {
                 let _ = sender.send(granted.as_bool());
             });
+            // SAFETY: `+[AVCaptureDevice requestAccessForMediaType:completionHandler:]` copies `block`.
+            #[allow(unsafe_code)]
             let () = unsafe { msg_send![class, requestAccessForMediaType: AVMediaTypeAudio, completionHandler: &*block] };
             if receiver.recv_timeout(ANSWER_WAIT).unwrap_or(false) { Ok(()) } else { Err(denied()) }
         }

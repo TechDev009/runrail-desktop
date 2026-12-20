@@ -51,7 +51,7 @@ import {
 import { toHostError } from "../../host"
 import { duration, timeAgo } from "../../lib/format"
 import type { SetupInfo, SetupRole, WorkflowInfo, WorkflowRun, WorkflowRunRecord, WorkflowSchedule, WorkflowStep, WorkflowTrigger } from "../../protocol/schemas"
-import { Button, CopyButton, cx, EmptyState, IconButton, Menu, Segmented, Select, Spinner, Tabs, Toggle, useTicker } from "../common"
+import { Button, CopyButton, cx, EmptyState, IconButton, Menu, ProjectBadge, Segmented, Select, Spinner, Tabs, Toggle, useTicker } from "../common"
 import { templateDraft, WORKFLOW_TEMPLATES } from "../../app/workflowTemplates"
 import { RunsOnSelect } from "../RunsOnSelect"
 import { ProjectPicker } from "./ProjectPicker"
@@ -151,7 +151,7 @@ export function WorkflowsView({ projectId: wantedProject, workflowId, runId }: {
       <section className="agents-detail">
         <div className="agents-detail-top" data-tauri-drag-region />
         {selected === NEW ? (
-          <WorkflowDetail key={`${projectId}:new:${template ?? ""}`} template={template} projectId={projectId} now={now} onSaved={setSelected} onDeleted={() => setSelected(undefined)} />
+          <WorkflowDetail key={`${projectId}:new:${template ?? ""}`} template={template} projectId={projectId} now={now} onSaved={setSelected} onDeleted={() => setSelected(undefined)} onCancel={() => setSelected(undefined)} />
         ) : current !== undefined ? (
           <WorkflowDetail key={`${projectId}:${current.id}`} projectId={projectId} workflow={current} runId={runId} now={now} onSaved={setSelected} onDeleted={() => setSelected(undefined)} />
         ) : (
@@ -239,6 +239,7 @@ function WorkflowDetail({
   now,
   onSaved,
   onDeleted,
+  onCancel,
 }: {
   readonly projectId: string
   readonly template?: string | undefined
@@ -247,13 +248,14 @@ function WorkflowDetail({
   readonly now: number
   readonly onSaved: (id: string) => void
   readonly onDeleted: () => void
+  readonly onCancel?: () => void
 }) {
   const prefs = useApp((state) => state.prefs)
   const words = useWords()
   const project = projectById(projectId)
   const [tab, setTab] = useState<"steps" | "runs">(runId === undefined ? "steps" : "runs")
   const [draft, setDraft] = useState<WorkflowDraft>(() => (workflow === undefined ? (templateDraft(template, toRole(startSelection(prefs)), project?.git === true) ?? blankDraft(toRole(startSelection(prefs)), project?.git === true)) : draftOf(workflow)))
-  const [focus, setFocus] = useState<string>("trigger")
+  const [focus, setFocus] = useState<string>(() => (workflow === undefined && template === undefined ? (draft.steps[0]?.id ?? "trigger") : "trigger"))
   const [busy, setBusy] = useState<"save" | "run" | "approve">()
   const [error, setError] = useState<string>()
   const saved = workflow === undefined ? undefined : draftOf(workflow)
@@ -279,13 +281,31 @@ function WorkflowDetail({
       setBusy(undefined)
     }
   }
-  const save = (): Promise<void> =>
-    act("save", async () => {
+  const save = (): Promise<void> => {
+    for (const step of draft.steps) {
+      if (step.kind === "agent" && step.prompt.trim().length === 0) {
+        setFocus(step.id)
+        setError(`Add a prompt to "${step.title.trim() || "Do the work"}" before saving.`)
+        return Promise.resolve()
+      }
+      if (step.kind === "setup" && (step.setupId.length === 0 || step.task.trim().length === 0)) {
+        setFocus(step.id)
+        setError(`Pick a setup and task for "${step.title.trim() || "this step"}" before saving.`)
+        return Promise.resolve()
+      }
+      if (step.kind === "check" && step.command.trim().length === 0) {
+        setFocus(step.id)
+        setError(`Add a command for "${step.title.trim() || "this check"}" before saving.`)
+        return Promise.resolve()
+      }
+    }
+    return act("save", async () => {
       const stored = await saveWorkflow(projectId, { ...draft, name: draft.name.trim() })
       setDraft(draftOf(stored))
       toast("success", `Saved ${stored.name}`)
       onSaved(stored.id)
     })
+  }
   const runOnce = (): Promise<void> =>
     act("run", async () => {
       if (workflow === undefined) return
@@ -344,7 +364,12 @@ function WorkflowDetail({
       <header className="agents-run-head workflows-head">
         <div className="agents-run-title">
           <input className="workflows-name" aria-label="Workflow name" value={draft.name} maxLength={80} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
-          <span className="muted">{project?.name}</span>
+          {project !== undefined && (
+            <span className="workflows-project-badge">
+              <ProjectBadge id={project.id} name={project.name} size="sm" />
+              {project.name}
+            </span>
+          )}
         </div>
         <div className="agents-row">
           <Tabs
@@ -371,16 +396,18 @@ function WorkflowDetail({
               <span>{workflow.state === "on" ? "On" : "Off"}</span>
             </span>
           )}
-          <Button
-            size="sm"
-            icon={<Play size={14} />}
-            loading={busy === "run"}
-            disabled={workflow === undefined || proposedWorkflow || dirty}
-            title={dirty && workflow !== undefined ? "Save your changes first" : undefined}
-            onClick={() => void runOnce()}
-          >
-            Run once now
-          </Button>
+          {workflow !== undefined && (
+            <Button
+              size="sm"
+              icon={<Play size={14} />}
+              loading={busy === "run"}
+              disabled={proposedWorkflow || dirty}
+              title={dirty ? "Save your changes first" : undefined}
+              onClick={() => void runOnce()}
+            >
+              Run once now
+            </Button>
+          )}
         </div>
       </header>
       {error !== undefined && (
@@ -395,7 +422,7 @@ function WorkflowDetail({
             <Inspector projectId={projectId} draft={draft} focus={focus} onChange={setDraft} onFocus={setFocus} />
           </div>
           <p className="form-hint">Runs on this {words.computer} while Runrail is open. A run missed while it was closed starts once when it opens.</p>
-          <div className="agents-row">
+          <div className="agents-row workflows-footer">
             {workflow !== undefined && !proposedWorkflow && (
               <Button
                 icon={<Trash2 size={14} />}
@@ -413,6 +440,11 @@ function WorkflowDetail({
               </Button>
             )}
             <span className="agents-spacer" />
+            {workflow === undefined && onCancel !== undefined && (
+              <Button onClick={onCancel} disabled={busy !== undefined}>
+                Cancel
+              </Button>
+            )}
             {workflow !== undefined && dirty && (
               <Button onClick={() => setDraft(draftOf(workflow))}>
                 Revert
@@ -503,7 +535,7 @@ export function proposalReview(draft: Pick<WorkflowDraft, "trigger" | "where" | 
 function stepLine(step: WorkflowStep, setups: readonly SetupInfo[]): string {
   switch (step.kind) {
     case "agent":
-      return `${runsOnLine(step.runsOn)} · ${step.readOnly === true ? "Read only" : PERMISSION_LABELS[step.runsOn.access ?? "ask"]}${step.prompt.trim().length === 0 ? "" : ` · ${firstLine(step.prompt, 60)}`}`
+      return `${runsOnLine(step.runsOn)} · ${step.readOnly === true ? "Read only" : PERMISSION_LABELS[step.runsOn.access ?? "ask"]}${step.prompt.trim().length === 0 ? " · Needs a prompt" : ` · ${firstLine(step.prompt, 60)}`}`
     case "setup": {
       const setup = setups.find((item) => item.id === step.setupId)
       return setup === undefined
@@ -900,7 +932,10 @@ function StepFields({
               </Select>
             </div>
           </div>
-          <Toggle label="Read only" checked={step.readOnly === true} onChange={(on) => onChange({ ...step, readOnly: on ? true : undefined })} />
+          <div className="toggle-row workflows-readonly">
+            <Toggle label="Read only" checked={step.readOnly === true} onChange={(on) => onChange({ ...step, readOnly: on ? true : undefined })} />
+            <span>Read only</span>
+          </div>
           <p className="form-hint">
             {step.readOnly === true
               ? "The tool can read the code but cannot edit files or run commands, whatever its access says. Use it for text that comes from outside, such as a pull request."

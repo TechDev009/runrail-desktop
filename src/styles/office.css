@@ -87,23 +87,62 @@
   align-items: center;
   gap: var(--sp-6);
   height: var(--control-h-sm);
-  padding: 0 var(--sp-8);
+  padding: 0 var(--sp-10);
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--surface) 45%, transparent);
   color: var(--text-2);
   font-size: var(--fs-sm);
   font-weight: 500;
+  transition:
+    background var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease),
+    opacity var(--t-fast) var(--ease);
+}
+
+.office-filter.is-zero:not([aria-pressed="true"]) {
+  opacity: 0.42;
 }
 
 .office-filter:hover {
   background: var(--surface-hover);
+  border-color: var(--border-strong);
   color: var(--text);
+  opacity: 1;
 }
 
 .office-filter[aria-pressed="true"] {
-  border-color: transparent;
-  background: var(--accent);
-  color: var(--text-on-accent);
+  border-color: var(--border-strong);
+  background: var(--surface-active);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--text) 12%, transparent),
+    var(--shadow-1);
+  color: var(--text);
+}
+
+.office-filter.is-fail[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--red) 45%, transparent);
+  background: color-mix(in srgb, var(--red) 18%, var(--surface));
+  color: var(--red);
+}
+
+.office-filter:is(.is-ask, .is-attention)[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  background: color-mix(in srgb, var(--amber) 18%, var(--surface));
+  color: var(--amber);
+}
+
+.office-filter.is-work[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--blue) 45%, transparent);
+  background: color-mix(in srgb, var(--blue) 18%, var(--surface));
+  color: var(--blue);
+}
+
+.office-filter.is-done[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--green) 45%, transparent);
+  background: color-mix(in srgb, var(--green) 18%, var(--surface));
+  color: var(--green);
 }
 
 .office-filter-dot {
@@ -135,7 +174,7 @@
 .office-filter-count {
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
-  opacity: 0.7;
+  opacity: 0.72;
 }
 
 @container (max-width: 1180px) {
@@ -263,28 +302,78 @@
   gap: var(--sp-14);
 }
 
+@container (min-width: 960px) {
+  .room.is-large {
+    grid-column: span 2;
+  }
+}
+
+.office-empty-rooms {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
+  padding-top: var(--sp-6);
+}
+
+.office-empty-rooms-label {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  padding-left: var(--sp-2);
+}
+
+.office-empty-rooms-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-8);
+}
+
+.office-empty-room {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-8);
+  padding: var(--sp-6) var(--sp-6) var(--sp-6) var(--sp-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
+  box-shadow: var(--shadow-1), var(--edge-light);
+}
+
+.office-empty-room-name {
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--text-2);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .room {
   display: flex;
   flex-direction: column;
   min-width: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--px-floor);
+  border-radius: var(--radius-xl);
+  background: color-mix(in srgb, var(--px-floor) 82%, transparent);
+  box-shadow: var(--shadow-1), var(--edge-light);
   overflow: hidden;
   container-type: inline-size;
 }
 
-/* The wall: the room's name plate on the left, what hangs on the wall and "+" on the right. */
+/* The wall: the room's name plate on the left, actions on the right. */
 .room-wall {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: var(--sp-12);
   position: relative;
-  min-height: 80px;
-  padding: var(--sp-10) var(--sp-10) var(--sp-10) var(--sp-16);
-  border-bottom: 3px solid var(--wall-edge);
-  background: var(--wall);
+  min-height: 64px;
+  padding: var(--sp-12) var(--sp-12) var(--sp-12) var(--sp-16);
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--wall) 88%, transparent);
 }
 
 /* Fuji's wisteria hangs from the top of the wall, behind the name plate. */
@@ -448,15 +537,29 @@
   justify-content: center;
   width: 28px;
   height: 28px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius);
-  color: var(--text-3);
+  border: 1px solid var(--btn-border);
+  border-radius: var(--radius-btn);
+  background-color: var(--btn-bg);
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--text) 7%, transparent) 0%, transparent 100%);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--text) 10%, transparent),
+    var(--shadow-1);
+  color: var(--text-2);
+  transition:
+    background-color var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease),
+    transform var(--t-fast) var(--ease);
 }
 
 .room-add:hover {
-  border-style: solid;
-  background: var(--surface-hover);
+  background-color: var(--btn-bg-hover);
+  border-color: var(--btn-border-hover);
   color: var(--text);
+}
+
+.room-add:active {
+  transform: translateY(0.5px) scale(0.98);
 }
 
 .room-name-line {
@@ -499,31 +602,26 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-4);
-  height: 20px;
+  height: 18px;
   padding: 0 var(--sp-6);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xs);
-  background: color-mix(in srgb, var(--text) 6%, transparent);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
   color: var(--text-3);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   white-space: nowrap;
 }
 
-/* One line, cut with an ellipsis: the people below carry the same facts. */
+/* Subtitle line wraps gently so the branch pill never crushes the project name above it. */
 .room-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-4) var(--sp-8);
   min-width: 0;
-  overflow: hidden;
   color: var(--text-3);
   font-size: var(--fs-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.room-meta > span + span::before {
-  content: "·";
-  margin: 0 var(--sp-6);
-  color: var(--text-4);
-  font-weight: 400;
 }
 
 .room-meta .is-ask {
@@ -558,17 +656,17 @@
 }
 
 .room-floor {
-  --px-floor-tile: color-mix(in srgb, var(--px-floor-dot) 60%, transparent);
+  --px-floor-tile: color-mix(in srgb, var(--px-floor-dot) 22%, transparent);
 
   position: relative;
   isolation: isolate;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--sp-6);
-  min-height: 190px;
-  padding: var(--sp-12) var(--sp-10) var(--sp-10);
-  background-color: var(--px-floor);
+  gap: var(--sp-8);
+  min-height: 180px;
+  padding: var(--sp-14) var(--sp-12) var(--sp-12);
+  background-color: color-mix(in srgb, var(--px-floor) 88%, transparent);
   background-image:
     linear-gradient(45deg, var(--px-floor-tile) 25%, transparent 25%, transparent 75%, var(--px-floor-tile) 75%),
     linear-gradient(45deg, var(--px-floor-tile) 25%, transparent 25%, transparent 75%, var(--px-floor-tile) 75%);
@@ -594,31 +692,48 @@
 }
 
 .room-more {
-  display: flex;
-  flex-direction: column;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--sp-6);
-  width: 118px;
-  height: 160px;
+  align-self: center;
+  height: var(--btn-h);
+  padding: 0 var(--sp-14);
   border: 1px solid var(--btn-border);
-  background: var(--btn-bg);
-  border-radius: var(--radius);
-  color: var(--text-3);
+  border-radius: var(--radius-btn);
+  background-color: var(--btn-bg);
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--text) 7%, transparent) 0%, transparent 100%);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--text) 10%, transparent),
+    var(--shadow-1);
+  color: var(--text-2);
   font-size: var(--fs-sm);
   font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease);
 }
 
 .room-more:hover {
-  background: var(--btn-bg-hover);
+  background-color: var(--btn-bg-hover);
+  border-color: var(--btn-border-hover);
   color: var(--text);
+}
+
+.room-floor-props {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-10);
+  margin-left: auto;
+  pointer-events: none;
+  opacity: 0.9;
 }
 
 /* A flower palette's plant ends the floor (ui/seasonal.tsx); on a full row it wraps to the next. */
 .room-plant {
   display: block;
   flex: none;
-  margin-left: auto;
   shape-rendering: crispEdges;
 }
 
@@ -675,6 +790,21 @@
 .person.is-selected {
   background: var(--surface-hover);
   box-shadow: inset 0 0 0 1.5px var(--border-strong);
+}
+
+.person.is-fail {
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 35%, transparent);
+}
+
+.person.is-ask {
+  background: color-mix(in srgb, var(--amber) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 35%, transparent);
+}
+
+.person.is-work {
+  background: color-mix(in srgb, var(--blue) 9%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 30%, transparent);
 }
 
 .person.is-dimmed {
@@ -911,6 +1041,13 @@
 .person-model {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.person-age {
+  flex: none;
+  color: var(--text-4);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -1278,7 +1415,7 @@
   background: var(--surface);
   color: var(--text);
   font-size: var(--fs-sm);
-  cursor: pointer;
+  cursor: default;
 }
 
 .level-chip:hover {
@@ -1917,7 +2054,7 @@
   border-radius: 50%;
   background: var(--accent);
   color: var(--text-on-accent);
-  cursor: pointer;
+  cursor: default;
 }
 
 .peek-send:disabled {

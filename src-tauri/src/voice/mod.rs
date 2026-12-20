@@ -247,7 +247,7 @@ fn run(id: u64, input: ListenInput, whisper_model: Option<(&'static models::Mode
         Some((model, path)) => Ok(Recognizer::Whisper { resampler: whisper::Resampler::new(rate), audio: Vec::with_capacity(whisper::RATE as usize * 30), model, path }),
         #[cfg(target_os = "macos")]
         None => {
-            let partial = emit.clone();
+            let partial = Arc::clone(&emit);
             apple::Apple::start(&input.language, input.on_device, &input.words, rate, move |text| partial("voice:event", json!({ "session": id, "kind": "partial", "text": text }))).map(Recognizer::Apple)
         }
         #[cfg(not(target_os = "macos"))]

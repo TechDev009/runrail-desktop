@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fcg-overlap"
+description = "Enables the fcg_overlap command without any pre-configured scope."
+commands.allow = ["fcg_overlap"]
+
+[[permission]]
+identifier = "deny-fcg-overlap"
+description = "Denies the fcg_overlap command without any pre-configured scope."
+commands.deny = ["fcg_overlap"]
