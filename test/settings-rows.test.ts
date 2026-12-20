@@ -106,7 +106,7 @@ describe("providers from other tools", () => {
 describe("show plan limits", () => {
   test("is a toggle in Agent that saves the answer; off is saved too, so it is not asked again", () => {
     expect(SETTINGS_INDEX.find((entry) => entry.id === "plan-limits")).toMatchObject({ section: "ai", label: "Show plan limits" })
-    const source = readFileSync(resolve(import.meta.dir, "../src/ui/shell/Settings.tsx"), "utf8")
+    const source = readFileSync(resolve(import.meta.dir, "../src/ui/shell/settings/AgentSettings.tsx"), "utf8")
     const agent = source.slice(source.indexOf("function AgentSection("), source.indexOf("\nfunction ", source.indexOf("function AgentSection(")))
     expect(agent).toContain('id="plan-limits"')
     expect(agent).toContain('label="Show plan limits"')

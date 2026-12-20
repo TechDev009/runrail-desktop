@@ -13,6 +13,7 @@ interface Registry {
 
 function registry(): Registry | undefined {
   if (typeof Highlight === "undefined" || typeof CSS === "undefined") return undefined
+  // CSS Custom Highlight API is not yet in standard TS DOM lib types.
   return (CSS as unknown as { readonly highlights?: Registry }).highlights
 }
 

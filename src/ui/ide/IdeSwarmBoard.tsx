@@ -314,7 +314,7 @@ export function IdeSwarmBoard({
             </label>
           </div>
           <div className="ide-swarm-scopes">
-            <span className="muted" style={{ fontSize: 10.5 }}>Protected paths:</span>
+            <span className="muted ide-swarm-protected-label">Protected paths:</span>
             {guardrails.protectedPaths.map((pattern) => (
               <span key={pattern} className="ide-scope-chip">
                 <ShieldAlert size={9} />

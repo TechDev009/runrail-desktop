@@ -2833,3 +2833,24 @@ button.ide-sb-btn:hover:not(:disabled) {
   gap: var(--sp-8);
   font-size: var(--fs-ide-sm);
 }
+
+.ide-swarm-protected-label {
+  font-size: var(--fs-ide-xs);
+}
+
+.ide-quickfix-bulb {
+  color: var(--amber);
+  flex-shrink: 0;
+}
+
+.ide-quickfix-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ide-quickfix-spark {
+  flex-shrink: 0;
+}

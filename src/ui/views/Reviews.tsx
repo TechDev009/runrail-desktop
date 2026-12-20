@@ -573,7 +573,7 @@ function ReviewFeedback({ detail, refOf, threads }: { readonly detail: ReviewDet
               <li key={`${thread.id}:${comment.id}`}>
                 <div>
                   <p className="muted">{thread.path}{line === undefined ? "" : `:${String(line)}`} · {comment.author ?? "Someone"}</p>
-                  <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{comment.body}</p>
+                  <p className="review-comment-body">{comment.body}</p>
                   {stale ? (
                     <p className="reviews-note">Stale feedback: the pull request head has moved since this comment. Refresh before addressing it.</p>
                   ) : thread.isResolved ? (

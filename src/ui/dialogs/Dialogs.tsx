@@ -139,7 +139,7 @@ function ConfirmDialog({ dialog }: { readonly dialog: Extract<Dialog, { kind: "c
         </>
       }
     >
-      <p className="dialog-text" style={{ whiteSpace: "pre-wrap" }}>{dialog.body}</p>
+      <p className="dialog-text is-prewrap">{dialog.body}</p>
     </Modal>
   )
 }

@@ -1,0 +1,266 @@
+import { z } from "zod"
+import { PathText } from "./core"
+import { RunState, ScheduleSchema, SetupRoleSchema } from "./automation"
+
+export const CheckResultSchema = z.looseObject({
+  id: z.string().max(64),
+  exitCode: z.number().int().optional(),
+  passed: z.boolean(),
+  timedOut: z.boolean().catch(false),
+  stopped: z.boolean().catch(false),
+  durationMs: z.number().nonnegative(),
+  tail: z.string().max(256 * 1024).catch(""),
+  truncated: z.boolean().catch(false),
+  counts: z
+    .object({ runner: z.string().max(20), passed: z.number().int().nonnegative(), failed: z.number().int().nonnegative(), skipped: z.number().int().nonnegative(), total: z.number().int().nonnegative() })
+    .optional()
+    .catch(undefined),
+})
+export type CheckResult = z.infer<typeof CheckResultSchema>
+
+export const TextHash = z.string().regex(/^[0-9a-f]{64}$/)
+export const WorkspaceReadSchema = z.looseObject({ path: PathText, bytes: z.number().optional(), content: z.string().max(16 * 1024 * 1024), truncated: z.boolean().optional(), hash: TextHash.optional() })
+/** What `workspace.write` answers: the saved text's hash, the base for the next save. */
+export const WorkspaceWriteSchema = z.looseObject({ path: PathText, bytes: z.number(), hash: TextHash })
+
+export const CAPABILITY_STATES = ["available", "configurable", "unavailable"] as const
+export type CapabilityState = (typeof CAPABILITY_STATES)[number]
+
+function capabilityState(value: unknown): CapabilityState {
+  const status = typeof value === "object" && value !== null && "status" in value ? (value as { status?: unknown }).status : value
+  if (status === true || status === "available") return "available"
+  return status === "configurable" ? "configurable" : "unavailable"
+}
+
+/**
+ * The handshake contract. The engine sends capability names as a list plus a `capabilityStatus`
+ * map; both (and the older name-to-status record) are normalized to one name-to-state record.
+ */
+export const ContractSchema = z
+  .looseObject({
+    protocol: z.number().optional(),
+    apiVersion: z.string().max(32).optional(),
+    runrailVersion: z.string().max(64).optional(),
+    capabilities: z.union([z.array(z.string().max(128)).max(512), z.record(z.string().max(128), z.unknown())]).optional(),
+    capabilityStatus: z.record(z.string().max(128), z.unknown()).optional(),
+  })
+  .transform(({ capabilities, capabilityStatus, ...rest }) => {
+    const states: Record<string, CapabilityState> = {}
+    if (Array.isArray(capabilities)) for (const name of capabilities) states[name] = "available"
+    else for (const [name, value] of Object.entries(capabilities ?? {})) states[name] = capabilityState(value)
+    for (const [name, value] of Object.entries(capabilityStatus ?? {})) states[name] = capabilityState(value)
+    return { ...rest, capabilities: states }
+  })
+export type Contract = z.infer<typeof ContractSchema>
+
+/** Returns whether a contract capability is available. Unknown capabilities are unavailable. */
+export function hasCapability(contract: Contract | undefined, name: string): boolean {
+  return contract?.capabilities[name] === "available"
+}
+
+export function parseOr<T>(schema: z.ZodType<T>, value: unknown): T | undefined {
+  const result = schema.safeParse(value)
+  return result.success ? result.data : undefined
+}
+
+export const SkillSchema = z.looseObject({
+  id: z.string().min(1).max(256),
+  name: z.string().max(256).optional(),
+  description: z.string().max(2048).optional(),
+  scope: z.string().max(64).optional(),
+  enabled: z.boolean().optional(),
+})
+export type Skill = z.infer<typeof SkillSchema>
+
+export const AgentInfoSchema = z.looseObject({
+  id: z.string().min(1).max(256),
+  role: z.string().max(128).optional(),
+  description: z.string().max(2048).optional(),
+  capabilities: z.array(z.string().max(64)).max(64).optional(),
+})
+export type AgentInfo = z.infer<typeof AgentInfoSchema>
+
+export const PluginEntrySchema = z.looseObject({
+  manifest: z.looseObject({
+    id: z.string().min(1).max(256),
+    version: z.string().max(64).optional(),
+    mode: z.string().max(64).optional(),
+    description: z.string().max(2048).optional(),
+    capabilities: z.array(z.string().max(128)).max(128).optional(),
+    contributes: z.array(z.string().max(64)).max(64).optional(),
+  }),
+  enabled: z.boolean().optional(),
+  previousVersion: z.string().max(64).optional(),
+})
+export type PluginEntry = z.infer<typeof PluginEntrySchema>
+
+export const PackageEntrySchema = z.looseObject({
+  manifest: z.looseObject({
+    id: z.string().min(1).max(256),
+    version: z.string().max(64).optional(),
+    displayName: z.string().max(256).optional(),
+    packageType: z.string().max(64).optional(),
+    description: z.string().max(2048).optional(),
+    publisher: z.string().max(256).optional(),
+    tags: z.array(z.string().max(64)).max(32).optional(),
+  }),
+  enabled: z.boolean().optional(),
+  active: z.boolean().optional(),
+})
+export type PackageEntry = z.infer<typeof PackageEntrySchema>
+
+export const MetricsSchema = z.looseObject({
+  modelCalls: z.number().optional(),
+  cacheHits: z.number().optional(),
+  cacheMisses: z.number().optional(),
+  runs: z.number().optional(),
+  successfulRuns: z.number().optional(),
+  repairs: z.number().optional(),
+  inputTokens: z.number().optional(),
+  outputTokens: z.number().optional(),
+  costUsd: z.number().optional(),
+  toolCalls: z.number().optional(),
+  elapsedMs: z.number().optional(),
+})
+export type Metrics = z.infer<typeof MetricsSchema>
+
+/** Parses a list response, dropping malformed entries instead of failing the whole list. */
+export function parseList<T>(schema: z.ZodType<T>, value: unknown, max = 1_000): T[] {
+  const items = Array.isArray(value) ? value : typeof value === "object" && value !== null && Array.isArray((value as { items?: unknown }).items) ? (value as { items: unknown[] }).items : []
+  const out: T[] = []
+  for (const item of items.slice(0, max)) {
+    const parsed = schema.safeParse(item)
+    if (parsed.success) out.push(parsed.data)
+  }
+  return out
+}
+
+/** GitHub webhook metadata accepted by the desktop relay client; log bodies and credentials are excluded. */
+export const GithubRelayEventSchema = z.looseObject({
+  deliveryId: z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/),
+  event: z.enum(["check_run.completed", "workflow_run.completed", "pull_request.closed", "pull_request.synchronize"]),
+  repository: z.string().min(3).max(205).regex(/^[A-Za-z0-9_.-]+[/][A-Za-z0-9_.-]+$/),
+  prNumber: z.number().int().positive(),
+  headSha: z.string().regex(/^[a-fA-F0-9]{40,64}$/),
+  runId: z.number().int().positive().optional(),
+  attempt: z.number().int().positive().optional(),
+  conclusion: z.string().max(64).optional(),
+  occurredAt: z.string().max(40).refine((value) => Number.isFinite(Date.parse(value))),
+})
+export type GithubRelayEvent = z.infer<typeof GithubRelayEventSchema>
+
+export const GithubRelayEventsSchema = z.looseObject({ events: z.array(z.unknown()).max(100) })
+
+// Bots --------------------------------------------------------------------------------
+
+export const BotTriggerKindSchema = z.enum(["manual", "schedule", "github-issue-opened", "pr-opened", "pr-review-requested", "webhook"])
+export type BotTriggerKind = z.infer<typeof BotTriggerKindSchema>
+
+export const BotTriggerSchema = z.discriminatedUnion("kind", [
+  z.looseObject({ kind: z.literal("manual") }),
+  z.looseObject({ kind: z.literal("schedule"), schedule: ScheduleSchema }),
+  z.looseObject({ kind: z.literal("github-issue-opened"), labels: z.array(z.string().max(64)).max(10).optional().catch(undefined) }),
+  z.looseObject({ kind: z.literal("pr-opened") }),
+  z.looseObject({ kind: z.literal("pr-review-requested") }),
+  z.looseObject({ kind: z.literal("webhook") }),
+])
+export type BotTrigger = z.infer<typeof BotTriggerSchema>
+
+export const BotBudgetSchema = z.looseObject({
+  maxMinutes: z.number().int().min(1).max(240),
+  maxRunsPerHour: z.number().int().min(1).max(60),
+})
+export type BotBudget = z.infer<typeof BotBudgetSchema>
+
+export const BotRunRecordSchema = z.looseObject({
+  runId: z.string().max(128),
+  trigger: BotTriggerKindSchema.catch("manual"),
+  ref: z.string().max(128).optional().catch(undefined),
+  state: RunState,
+  startedAt: z.number(),
+  endedAt: z.number().optional(),
+  error: z.string().max(64).optional().catch(undefined),
+})
+export type BotRunRecord = z.infer<typeof BotRunRecordSchema>
+
+export const BotSchema = z.looseObject({
+  id: z.string().min(1).max(64),
+  name: z.string().min(1).max(80),
+  description: z.string().max(500).optional(),
+  state: z.enum(["on", "off"]),
+  trigger: BotTriggerSchema,
+  role: SetupRoleSchema,
+  where: z.enum(["worktree", "checkout"]),
+  readOnly: z.literal(true).optional().catch(undefined),
+  budget: BotBudgetSchema,
+  project: z.string().max(256).optional(),
+  root: z.string().max(1_024).optional(),
+  memoryScope: z.string().min(1).max(80),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+  enabledAt: z.number().optional(),
+  firedAt: z.number().optional(),
+  runs: z
+    .array(z.unknown())
+    .max(30)
+    .catch([])
+    .transform((items) => parseList(BotRunRecordSchema, items, 30)),
+})
+export type BotInfo = z.infer<typeof BotSchema>
+
+export const BotListSchema = z.looseObject({
+  bots: z.array(z.unknown()).max(128).transform((items) => parseList(BotSchema, items, 128)),
+})
+
+export const BotDetailSchema = z.looseObject({
+  bot: BotSchema,
+  soul: z.string().max(16_000),
+})
+export type BotDetail = z.infer<typeof BotDetailSchema>
+
+export const BotEnableSchema = z.looseObject({ bot: BotSchema })
+
+export const BotSoulSchema = z.looseObject({
+  id: z.string().min(1).max(64),
+  soul: z.string().max(16_000),
+})
+
+export const BotTemplateSchema = z.looseObject({
+  id: z.string().min(1).max(64),
+  name: z.string().min(1).max(80),
+  description: z.string().max(500),
+  trigger: BotTriggerSchema,
+  role: SetupRoleSchema,
+  where: z.enum(["worktree", "checkout"]),
+  readOnly: z.literal(true).optional().catch(undefined),
+  budget: BotBudgetSchema,
+  soul: z.string().max(16_000),
+})
+export type BotTemplate = z.infer<typeof BotTemplateSchema>
+
+export const BotTemplatesSchema = z.looseObject({
+  templates: z.array(z.unknown()).max(32).transform((items) => parseList(BotTemplateSchema, items, 32)),
+})
+
+export const BotRunStatusSchema = z.looseObject({
+  runId: z.string().max(128),
+  botId: z.string().max(64),
+  botName: z.string().max(80),
+  memoryScope: z.string().max(80),
+  trigger: BotTriggerKindSchema.catch("manual"),
+  ref: z.string().max(128).optional().catch(undefined),
+  state: RunState,
+  startedAt: z.number(),
+  endedAt: z.number().optional(),
+  worktree: z.string().max(64).optional(),
+  setupRunId: z.string().max(80).optional(),
+  error: z.looseObject({ code: z.string().max(64), message: z.string().max(500) }).optional(),
+})
+export type BotRunStatus = z.infer<typeof BotRunStatusSchema>
+
+export const BotRunListSchema = z.looseObject({
+  runs: z.array(z.unknown()).max(64).transform((items) => parseList(BotRunStatusSchema, items, 64)),
+})
+
+export const BotDeleteSchema = z.looseObject({ deleted: z.boolean() })
+

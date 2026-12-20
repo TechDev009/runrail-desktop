@@ -5267,3 +5267,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.dialog-text.is-prewrap {
+  white-space: pre-wrap;
+}

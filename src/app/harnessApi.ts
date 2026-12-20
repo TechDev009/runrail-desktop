@@ -212,6 +212,7 @@ async function hostCall(args: Record<string, unknown>): Promise<unknown> {
   const values = Array.isArray(args.args) ? args.args : []
   if (typeof name !== "string" || !HOST_METHODS.has(name) || values.length > 8) throw new Error("Runrail host method is not available")
   const host = getHost()
+  // Dynamic dispatch against the Host interface; method name is validated by HOST_METHODS above.
   const method = (host as unknown as Record<string, unknown>)[name]
   if (typeof method !== "function") throw new Error("Runrail host method is unavailable on this platform")
   if (name === "instructionsWrite") {
