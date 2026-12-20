@@ -1,23 +1,38 @@
 //! Entrypoint for `runraild`, the headless supervisor daemon for Runrail.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+#[cfg(unix)]
 mod config;
+#[cfg(unix)]
 mod error;
+#[cfg(unix)]
 mod http;
+#[cfg(unix)]
 mod protocol;
+#[cfg(unix)]
 mod server;
+#[cfg(unix)]
 mod stream;
+#[cfg(unix)]
 mod supervisor;
 
+#[cfg(unix)]
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(unix)]
 use std::sync::Arc;
+#[cfg(unix)]
 use std::thread;
+#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 use server::{bind_listener, serve, DaemonConfig, DaemonState};
+#[cfg(unix)]
 use supervisor::EngineSupervisor;
 
+#[cfg(unix)]
 static SIGNAL_STOP: AtomicBool = AtomicBool::new(false);
 
 #[cfg(unix)]
@@ -42,6 +57,7 @@ fn install_signal_handlers() {
     }
 }
 
+#[cfg(unix)]
 fn parse_args() -> Result<Option<DaemonConfig>, String> {
     let mut config = DaemonConfig::default_paths()?;
     let mut args = std::env::args().skip(1);
@@ -92,6 +108,7 @@ fn parse_args() -> Result<Option<DaemonConfig>, String> {
     Ok(Some(config))
 }
 
+#[cfg(unix)]
 fn main() {
     let config = match parse_args() {
         Ok(Some(config)) => config,
@@ -133,4 +150,19 @@ fn main() {
         state.config.socket_path.display()
     );
     serve(listener, state);
+}
+
+#[cfg(not(unix))]
+fn main() {
+    match std::env::args().nth(1).as_deref() {
+        Some("--version" | "-V") => println!("runraild {}", env!("CARGO_PKG_VERSION")),
+        Some("--help" | "-h") => println!(
+            "runraild {}\n\nUsage: runraild [--data-dir PATH] [--socket PATH] [--pid-file PATH] [--mcp-store PATH]",
+            env!("CARGO_PKG_VERSION")
+        ),
+        _ => {
+            eprintln!("runraild: runraild requires Unix");
+            std::process::exit(1);
+        }
+    }
 }
