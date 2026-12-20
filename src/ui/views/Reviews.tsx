@@ -36,7 +36,7 @@ import { openThread, useApp } from "../../app/store"
 import { relativeTime, timeAgo } from "../../lib/format"
 import type { Project } from "../../app/persist"
 import type { ReviewDetail, ReviewEntry } from "../../protocol/schemas"
-import { Button, CopyButton, cx, EmptyState, IconButton, Menu, Select, Spinner, Tabs, useTicker, type MenuEntry } from "../common"
+import { Button, CopyButton, cx, EmptyState, IconButton, Menu, ProjectBadge, Select, Spinner, Tabs, useTicker, type MenuEntry } from "../common"
 import { patchHeight, patchShape, PatchView, type PatchShape } from "../diff/DiffView"
 import { Markdown } from "../thread/Markdown"
 import { useListOffset } from "../virtual"
@@ -137,9 +137,11 @@ function ReviewList() {
           {busy ? <Spinner size={14} /> : <RefreshCw size={14} />}
         </IconButton>
       </div>
-      {(gitProjects.length > 0 || extraRepos.length > 0) && (
+      {(gitProjects.length > 0 || extraRepos.length > 0) && (() => {
+        const selectedProject = gitProjects.find((project) => project.id === projectFilterId)
+        return (
         <label className="agents-project-row" title="Filter pull requests by repository">
-          <FolderGit2 size={14} aria-hidden />
+          {selectedProject !== undefined ? <ProjectBadge id={selectedProject.id} name={selectedProject.name} size="sm" /> : <FolderGit2 size={14} aria-hidden />}
           <Select plain className="agents-project-select" label="Repository" value={projectFilterId} onChange={setProjectFilterId}>
             <option value="all">All repositories</option>
             {gitProjects.map((project) => (
@@ -155,7 +157,8 @@ function ReviewList() {
           </Select>
           <ChevronsUpDown size={12} className="agents-project-chevron" aria-hidden />
         </label>
-      )}
+        )
+      })()}
       <form
         className="reviews-search"
         onSubmit={(event) => {

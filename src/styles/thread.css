@@ -558,6 +558,15 @@
   flex-direction: column;
 }
 
+.timeline.is-empty {
+  justify-content: center;
+  align-items: center;
+}
+
+.timeline.is-empty > .empty {
+  padding: var(--sp-24);
+}
+
 .timeline-scroll {
   flex: 1;
   min-height: 0;
@@ -692,7 +701,7 @@
   background: var(--surface-3);
 }
 
-/* Message jump rail along the right edge of a thread. */
+/* Message jump rail along the right edge of long, scrollable threads. */
 .message-rail {
   position: absolute;
   top: 50%;
@@ -705,12 +714,13 @@
   gap: var(--sp-2);
   max-height: calc(100% - var(--sp-32));
   padding: var(--sp-4) 0;
-  overflow-y: auto;
-  scrollbar-width: none;
+  opacity: 0.65;
+  transition: opacity var(--t-fast) var(--ease);
 }
 
-.message-rail::-webkit-scrollbar {
-  display: none;
+.message-rail:hover,
+.message-rail:focus-within {
+  opacity: 1;
 }
 
 .message-rail-tick {
@@ -718,7 +728,7 @@
   align-items: center;
   justify-content: flex-end;
   width: 22px;
-  height: 12px;
+  height: 11px;
   padding: 0 var(--sp-2);
   background: transparent;
   cursor: pointer;
@@ -726,24 +736,32 @@
 
 .message-rail-bar {
   display: block;
-  width: 12px;
-  height: 3px;
+  width: 8px;
+  height: 2px;
   border-radius: var(--radius-hair);
-  background: color-mix(in srgb, var(--text-3) 55%, transparent);
+  background: color-mix(in srgb, var(--text-3) 50%, transparent);
   transition:
     background var(--t-fast) var(--ease),
     width var(--t-fast) var(--ease),
-    transform var(--t-fast) var(--ease);
+    height var(--t-fast) var(--ease);
+}
+
+.message-rail-tick.is-milestone .message-rail-bar {
+  width: 13px;
+  background: color-mix(in srgb, var(--text-2) 65%, transparent);
+}
+
+.message-rail-tick.is-active .message-rail-bar {
+  width: 16px;
+  height: 2px;
+  background: var(--text);
 }
 
 .message-rail-tick:hover .message-rail-bar,
 .message-rail-tick:focus-visible .message-rail-bar {
   width: 18px;
+  height: 3px;
   background: var(--accent);
-}
-
-.message-rail-tick.is-active .message-rail-bar {
-  background: var(--text);
 }
 
 .message-rail-tick:focus-visible {

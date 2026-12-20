@@ -8,7 +8,6 @@ import {
   CircleStop,
   CircleX,
   CornerDownRight,
-  FolderGit2,
   GitPullRequest,
   Link,
   LoaderCircle,
@@ -52,7 +51,7 @@ import {
 import { toHostError } from "../../host"
 import { duration, timeAgo } from "../../lib/format"
 import type { SetupInfo, SetupRole, WorkflowInfo, WorkflowRun, WorkflowRunRecord, WorkflowSchedule, WorkflowStep, WorkflowTrigger } from "../../protocol/schemas"
-import { Button, CopyButton, cx, EmptyState, IconButton, Menu, Segmented, Select, Spinner, Tabs, Toggle, useTicker } from "../common"
+import { Button, CopyButton, cx, EmptyState, IconButton, Menu, ProjectBadge, Segmented, Select, Spinner, Tabs, Toggle, useTicker } from "../common"
 import { templateDraft, WORKFLOW_TEMPLATES } from "../../app/workflowTemplates"
 import { RunsOnSelect } from "../RunsOnSelect"
 import { ProjectPicker } from "./ProjectPicker"
@@ -367,7 +366,7 @@ function WorkflowDetail({
           <input className="workflows-name" aria-label="Workflow name" value={draft.name} maxLength={80} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
           {project !== undefined && (
             <span className="workflows-project-badge">
-              <FolderGit2 size={12} aria-hidden />
+              <ProjectBadge id={project.id} name={project.name} size="sm" />
               {project.name}
             </span>
           )}

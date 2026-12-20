@@ -760,20 +760,32 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
   }
 
   const userRows = useMemo(() => {
-    const list: { readonly key: string; readonly index: number; readonly label: string }[] = []
+    const list: { readonly key: string; readonly index: number; readonly number: number; readonly label: string }[] = []
     for (let index = 0; index < rows.length; index += 1) {
       const row = rows[index]
       if (row?.type !== "item" || row.item.kind !== "user") continue
       const compactText = row.item.text.replace(/\s+/g, " ").trim()
       const label = compactText.length > 72 ? `${compactText.slice(0, 72)}…` : compactText || "Message"
-      list.push({ key: row.key, index, label })
+      list.push({ key: row.key, index, number: list.length + 1, label })
     }
     return list
   }, [rows])
 
+  const [viewportHeight, setViewportHeight] = useState(0)
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el === null) return
+    const update = (): void => setViewportHeight(el.clientHeight)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [scrollRef, rows.length > 0])
+
   const visibleItems = virtualizer.getVirtualItems()
   const scrollOffset = virtualizer.scrollOffset ?? 0
-  const scrollHeight = scrollRef.current?.clientHeight ?? 0
+  const scrollHeight = viewportHeight || scrollRef.current?.clientHeight || 0
+  const showMessageRail = userRows.length >= 4 && scrollHeight > 0 && total > scrollHeight + 120
   const activeUserKeys = useMemo(() => {
     const active = new Set<string>()
     if (userRows.length === 0) return active
@@ -796,17 +808,31 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
     return active
   }, [userRows, visibleItems, rows, scrollOffset, scrollHeight])
 
+  const railTicks = useMemo(() => {
+    if (!showMessageRail) return []
+    const MAX_TICKS = 20
+    if (userRows.length <= MAX_TICKS) return userRows
+    const stride = Math.ceil((userRows.length - 1) / (MAX_TICKS - 1))
+    return userRows.filter(
+      (entry, index) =>
+        index === 0 ||
+        index === userRows.length - 1 ||
+        index % stride === 0 ||
+        activeUserKeys.has(entry.key),
+    )
+  }, [showMessageRail, userRows, activeUserKeys])
+
   const timelineRef = useRef<HTMLDivElement | null>(null)
   const [hoveredRail, setHoveredRail] = useState<{ readonly key: string; readonly label: string; readonly number: number; readonly top: number } | undefined>(undefined)
 
-  const showRailPreview = (event: { readonly currentTarget: HTMLButtonElement }, entry: { readonly key: string; readonly label: string }, position: number): void => {
+  const showRailPreview = (event: { readonly currentTarget: HTMLButtonElement }, entry: { readonly key: string; readonly label: string; readonly number: number }): void => {
     const container = timelineRef.current
     if (container === null) return
     const box = container.getBoundingClientRect()
     const tick = event.currentTarget.getBoundingClientRect()
     const rawTop = tick.top - box.top + tick.height / 2
     const clampedTop = Math.max(28, Math.min(box.height - 28, rawTop))
-    setHoveredRail({ key: entry.key, label: entry.label, number: position + 1, top: clampedTop })
+    setHoveredRail({ key: entry.key, label: entry.label, number: entry.number, top: clampedTop })
   }
 
   const jumpToUserRow = (index: number): void => {
@@ -829,7 +855,7 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
 
   if (rows.length === 0)
     return (
-      <div className="timeline">
+      <div className="timeline is-empty">
         <EmptyState icon={<MessageSquare size={18} />} {...(palette === "default" ? {} : { art: <FlowerMark flower={palette} /> })} title="No messages yet">
           Describe the change below. Type @ to attach files or / for commands.
         </EmptyState>
@@ -863,19 +889,20 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
           })}
         </div>
       </div>
-      {userRows.length >= 2 && (
+      {showMessageRail && (
         <nav className="message-rail" aria-label="Jump to message" onMouseLeave={() => setHoveredRail(undefined)}>
-          {userRows.map((entry, position) => {
+          {railTicks.map((entry) => {
             const isActive = activeUserKeys.has(entry.key)
+            const isMilestone = entry.number === 1 || entry.number === userRows.length || entry.number % 5 === 0
             return (
               <button
                 key={entry.key}
                 type="button"
-                className={cx("message-rail-tick", isActive && "is-active")}
-                aria-label={`Jump to message ${String(position + 1)}: ${entry.label}`}
+                className={cx("message-rail-tick", isMilestone && "is-milestone", isActive && "is-active")}
+                aria-label={`Jump to message ${String(entry.number)}: ${entry.label}`}
                 aria-current={isActive ? "location" : undefined}
-                onMouseEnter={(event) => showRailPreview(event, entry, position)}
-                onFocus={(event) => showRailPreview(event, entry, position)}
+                onMouseEnter={(event) => showRailPreview(event, entry)}
+                onFocus={(event) => showRailPreview(event, entry)}
                 onBlur={() => setHoveredRail(undefined)}
                 onClick={() => jumpToUserRow(entry.index)}
               >
@@ -885,7 +912,7 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
           })}
         </nav>
       )}
-      {hoveredRail !== undefined && (
+      {showMessageRail && hoveredRail !== undefined && (
         <div className="message-rail-preview" role="tooltip" style={{ top: hoveredRail.top }}>
           <span className="message-rail-preview-index">Message {hoveredRail.number} of {userRows.length}</span>
           <span className="message-rail-preview-text">{hoveredRail.label}</span>

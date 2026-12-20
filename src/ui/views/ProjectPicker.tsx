@@ -1,7 +1,7 @@
-import { ChevronsUpDown, Folder, FolderGit2 } from "lucide-react"
+import { ChevronsUpDown } from "lucide-react"
 import { openDialog } from "../../app/actions"
 import type { Project } from "../../app/persist"
-import { Select } from "../common"
+import { ProjectBadge, Select } from "../common"
 
 const ADD_PROJECT = "__add_project__"
 
@@ -9,10 +9,9 @@ const ADD_PROJECT = "__add_project__"
 export function ProjectPicker({ projects, value, onChange, title }: { readonly projects: readonly Project[]; readonly value: string; readonly onChange: (projectId: string) => void; readonly title?: string }) {
   const current = projects.find((project) => project.id === value)
   if (current === undefined) return null
-  const Icon = current.git ? FolderGit2 : Folder
   return (
     <label className="agents-project-row" title={title}>
-      <Icon size={14} aria-hidden />
+      <ProjectBadge id={current.id} name={current.name} size="sm" />
       <Select
         plain
         className="agents-project-select"

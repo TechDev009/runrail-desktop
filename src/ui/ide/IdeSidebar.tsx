@@ -2,7 +2,7 @@ import { useVirtualizer } from "@tanstack/react-virtual"
 import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, FolderPlus, GitBranch, ListTree, Lock, RefreshCw, Search, ShieldCheck, SquarePen, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { pickProject, startNewThread } from "../../app/actions"
-import { loadDirectory, useFiles } from "../../app/catalog"
+import { useFiles } from "../../app/catalog"
 import { fcgFetchOutline, sanitizeFcgQuery } from "../../app/fcg"
 import { openIdeFile, resolveIdeThreadId, setIdeSidebarTab, useIde, type IdeSidebarTab } from "../../app/ide"
 import { buildAgentPresenceMap, ownerThreadsForPath, presenceSignature, runIdeAdversarialReview, useIdeSwarm, type AgentPresence } from "../../app/ideSwarm"
@@ -11,81 +11,16 @@ import { getHost } from "../../host"
 import type { FcgFindHit, FcgLspSymbol, FcgOutlineEntry } from "../../host/types"
 import { basename } from "../../lib/format"
 import { rank } from "../../lib/fuzzy"
-import type { GitEntry, WorkspaceEntry } from "../../protocol/schemas"
+import type { GitEntry } from "../../protocol/schemas"
 import { Button, cx, IconButton, Menu, ProjectBadge, Spinner, StatusIcon, statusLabel, type MenuEntry } from "../common"
 import { useDebounced, useGit, useProject, useThread } from "../hooks"
+import { flattenFileTree, useLazyFileTree, type FileTreeNode } from "../useFileTree"
 
 /**
  * IDE left sidebar body (swaps into the existing collapsible `<Sidebar />` slot when
  * `workspaceMode === "ide"`). Zero double-sidebar chrome: Project/Worktree picker +
  * 4-tab activity strip (Files · FCG Search · Git · Outline) + virtualized content.
  */
-
-interface TreeNode {
-  readonly name: string
-  readonly path: string
-  readonly type: "file" | "directory"
-  readonly children: TreeNode[]
-}
-
-function buildTree(entries: readonly WorkspaceEntry[]): TreeNode[] {
-  const root: TreeNode = { name: "", path: "", type: "directory", children: [] }
-  const dirs = new Map<string, TreeNode>([["", root]])
-  const ensure = (path: string): TreeNode => {
-    const existing = dirs.get(path)
-    if (existing !== undefined) return existing
-    const slash = path.lastIndexOf("/")
-    const parent = ensure(slash < 0 ? "" : path.slice(0, slash))
-    const node: TreeNode = { name: slash < 0 ? path : path.slice(slash + 1), path, type: "directory", children: [] }
-    parent.children.push(node)
-    dirs.set(path, node)
-    return node
-  }
-  for (const entry of entries) {
-    if (entry.type === "directory") {
-      ensure(entry.path)
-      continue
-    }
-    const slash = entry.path.lastIndexOf("/")
-    const parent = ensure(slash < 0 ? "" : entry.path.slice(0, slash))
-    parent.children.push({ name: slash < 0 ? entry.path : entry.path.slice(slash + 1), path: entry.path, type: "file", children: [] })
-  }
-  const sort = (node: TreeNode): void => {
-    node.children.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === "directory" ? -1 : 1))
-    for (const child of node.children) sort(child)
-  }
-  sort(root)
-  return root.children
-}
-
-type FlatRow =
-  | { readonly kind: "node"; readonly node: TreeNode; readonly depth: number; readonly key: string }
-  | { readonly kind: "status"; readonly parentPath: string; readonly depth: number; readonly status: "loading" | "empty"; readonly key: string }
-
-function flattenTree(
-  tree: readonly TreeNode[],
-  open: ReadonlySet<string>,
-  loadingDirs: ReadonlySet<string>,
-  loadedDirs: ReadonlySet<string>,
-): readonly FlatRow[] {
-  const rows: FlatRow[] = []
-  const walk = (nodes: readonly TreeNode[], depth: number): void => {
-    for (const node of nodes) {
-      rows.push({ kind: "node", node, depth, key: node.path })
-      if (node.type === "directory" && open.has(node.path)) {
-        if (node.children.length > 0) {
-          walk(node.children, depth + 1)
-        } else if (loadingDirs.has(node.path)) {
-          rows.push({ kind: "status", parentPath: node.path, depth: depth + 1, status: "loading", key: `loading:${node.path}` })
-        } else if (loadedDirs.has(node.path)) {
-          rows.push({ kind: "status", parentPath: node.path, depth: depth + 1, status: "empty", key: `empty:${node.path}` })
-        }
-      }
-    }
-  }
-  walk(tree, 0)
-  return rows
-}
 
 function gitLetter(entry: GitEntry | undefined): { readonly letter: string; readonly label: string } | undefined {
   if (entry === undefined) return undefined
@@ -281,18 +216,13 @@ function IdeFilesTab({
   const [query, setQuery] = useState("")
   const debounced = useDebounced(query, 80)
   const [openDirs, setOpenDirs] = useState<ReadonlySet<string>>(() => new Set(["src"]))
-  const [extraEntries, setExtraEntries] = useState<ReadonlyMap<string, WorkspaceEntry>>(() => new Map())
-  const [loadingDirs, setLoadingDirs] = useState<ReadonlySet<string>>(() => new Set())
-  const [loadedDirs, setLoadedDirs] = useState<ReadonlySet<string>>(() => new Set())
-  const genRef = useRef(0)
   const scrollRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    genRef.current += 1
-    setExtraEntries(new Map())
-    setLoadingDirs(new Set())
-    setLoadedDirs(new Set())
-  }, [threadId, projectId])
+  const { allEntries, tree, loadingDirs, loadedDirs, loadDir, resetAndReload } = useLazyFileTree({
+    threadId,
+    ...(projectId === undefined ? {} : { projectId }),
+    entries: files.entries,
+    reload: files.reload,
+  })
 
   useEffect(() => {
     const refresh = (): void => {
@@ -324,21 +254,12 @@ function IdeFilesTab({
     return dirs
   }, [statusMap])
 
-  const allEntries = useMemo(() => {
-    if (extraEntries.size === 0) return files.entries
-    const byPath = new Map<string, WorkspaceEntry>()
-    for (const entry of files.entries) byPath.set(entry.path, entry)
-    for (const entry of extraEntries.values()) byPath.set(entry.path, entry)
-    return [...byPath.values()]
-  }, [files.entries, extraEntries])
-
-  const tree = useMemo(() => buildTree(allEntries), [allEntries])
   const matches = useMemo(
     () => (debounced.trim().length === 0 ? undefined : rank(debounced.trim(), allEntries.filter((e) => e.type === "file"), (e) => e.path, 150)),
     [debounced, allEntries],
   )
   const rows = useMemo(
-    () => (matches === undefined ? flattenTree(tree, openDirs, loadingDirs, loadedDirs) : []),
+    () => (matches === undefined ? flattenFileTree(tree, openDirs, loadingDirs, loadedDirs) : []),
     [matches, tree, openDirs, loadingDirs, loadedDirs],
   )
 
@@ -350,38 +271,7 @@ function IdeFilesTab({
     overscan: 14,
   })
 
-  const fetchDir = (path: string): void => {
-    if (projectId === undefined || loadingDirs.has(path) || loadedDirs.has(path)) return
-    const gen = genRef.current
-    setLoadingDirs((prev) => new Set(prev).add(path))
-    void loadDirectory(threadId, projectId, path)
-      .then((res) => {
-        if (genRef.current !== gen) return
-        if (res.entries.length > 0) {
-          setExtraEntries((prev) => {
-            const next = new Map(prev)
-            for (const entry of res.entries) next.set(entry.path, entry)
-            return next
-          })
-        }
-        setLoadedDirs((prev) => new Set(prev).add(path))
-      })
-      .catch(() => {
-        if (genRef.current !== gen) return
-        setLoadedDirs((prev) => new Set(prev).add(path))
-      })
-      .finally(() => {
-        if (genRef.current !== gen) return
-        setLoadingDirs((prev) => {
-          if (!prev.has(path)) return prev
-          const next = new Set(prev)
-          next.delete(path)
-          return next
-        })
-      })
-  }
-
-  const toggleDir = (node: TreeNode): void => {
+  const toggleDir = (node: FileTreeNode): void => {
     const opening = !openDirs.has(node.path)
     setOpenDirs((prev) => {
       const next = new Set(prev)
@@ -390,17 +280,11 @@ function IdeFilesTab({
       return next
     })
     if (opening && node.children.length === 0 && !loadedDirs.has(node.path)) {
-      fetchDir(node.path)
+      loadDir(node.path)
     }
   }
 
-  const handleRefresh = (): void => {
-    genRef.current += 1
-    setExtraEntries(new Map())
-    setLoadingDirs(new Set())
-    setLoadedDirs(new Set())
-    files.reload()
-  }
+  const handleRefresh = resetAndReload
 
   return (
     <div className="ide-tab-panel">
