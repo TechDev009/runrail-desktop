@@ -380,9 +380,10 @@ jobs:
           fi
           granted() { plutil -convert json -o - - | jq -r 'to_entries | map(select(.value == true) | .key) | sort | join(", ")'; }
           check() {
-            local signed expected
-            signed="$(codesign -d --entitlements - --xml "$1" 2>/dev/null | granted)"
-            expected="$(granted < "$2")"
+            local raw signed expected
+            raw="$(codesign -d --entitlements - --xml "$1" 2>/dev/null || true)"
+            signed="$(if [ -n "$raw" ]; then printf '%s' "$raw" | granted; fi)"
+            if [ -n "$2" ]; then expected="$(granted < "$2")"; else expected=""; fi
             if [ "$signed" != "$expected" ]; then
               echo "::error::$(basename "$1") is signed with [$signed], expected [$expected]"
               exit 1
@@ -411,8 +412,9 @@ jobs:
             xattr -cr "$app"
             main="$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw -o - "$app/Contents/Info.plist")"
             engine="$app/Contents/MacOS/runrail"
+            daemon="$app/Contents/MacOS/runraild"
             while IFS= read -r -d '' file; do
-              case "$file" in "$main" | "$engine") continue ;; esac
+              case "$file" in "$main" | "$engine" | "$daemon") continue ;; esac
               case "$(file -b "$file")" in
                 Mach-O*)
                   echo "::error::the signing plan does not cover $file"
@@ -421,9 +423,11 @@ jobs:
               esac
             done < <(find "$app" -type f -print0)
             "${sign[@]}" --identifier "$identifier.engine" --entitlements "$config/Engine.entitlements.plist" "$engine"
+            "${sign[@]}" --identifier "$identifier.runraild" "$daemon"
             "${sign[@]}" --entitlements "$config/Entitlements.plist" "$app"
             codesign --verify --strict --deep --verbose=2 "$app"
             check "$engine" "$config/Engine.entitlements.plist"
+            check "$daemon" ""
             check "$main" "$config/Entitlements.plist"
             if [ "$IDENTITY" != "-" ]; then
               ditto -c -k --keepParent "$app" "$work/$product.zip"
