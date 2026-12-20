@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { loadDirectory } from "../app/catalog"
+import { loadDirectory, searchFiles } from "../app/catalog"
+import { rank } from "../lib/fuzzy"
 import type { WorkspaceEntry } from "../protocol/schemas"
 
 export interface FileTreeNode {
@@ -157,4 +158,64 @@ export function useLazyFileTree({
   }, [reload])
 
   return { allEntries, tree, loadingDirs, loadedDirs, loadDir, resetAndReload }
+}
+
+/**
+ * Ranks already-loaded files immediately, and when the workspace index was truncated, also
+ * queries the engine (`workspace.list` with `query`) so deep files beyond the initial walk are
+ * found by quick-filter inputs.
+ */
+export function useFileSearch({
+  threadId,
+  projectId,
+  folder,
+  query,
+  truncated,
+  localEntries,
+  limit,
+}: {
+  readonly threadId: string
+  readonly projectId?: string
+  readonly folder?: string
+  readonly query: string
+  readonly truncated: boolean
+  readonly localEntries: readonly WorkspaceEntry[]
+  readonly limit: number
+}): { readonly matches: readonly WorkspaceEntry[] | undefined; readonly searching: boolean } {
+  const trimmed = query.trim()
+  const [remote, setRemote] = useState<readonly WorkspaceEntry[]>([])
+  const [searching, setSearching] = useState(false)
+
+  useEffect(() => {
+    if (!truncated || projectId === undefined || trimmed.length === 0) {
+      setRemote([])
+      setSearching(false)
+      return
+    }
+    let live = true
+    setSearching(true)
+    void searchFiles(threadId, projectId, trimmed, folder)
+      .then((res) => {
+        if (live) setRemote(res.entries)
+      })
+      .catch(() => {
+        if (live) setRemote([])
+      })
+      .finally(() => {
+        if (live) setSearching(false)
+      })
+    return () => {
+      live = false
+    }
+  }, [threadId, projectId, folder, trimmed, truncated])
+
+  const matches = useMemo(() => {
+    if (trimmed.length === 0) return undefined
+    const byPath = new Map<string, WorkspaceEntry>()
+    for (const entry of localEntries) if (entry.type === "file") byPath.set(entry.path, entry)
+    for (const entry of remote) if (entry.type === "file") byPath.set(entry.path, entry)
+    return rank(trimmed, [...byPath.values()], (entry) => entry.path, limit)
+  }, [trimmed, localEntries, remote, limit])
+
+  return { matches, searching }
 }

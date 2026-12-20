@@ -1027,8 +1027,17 @@ select:focus-visible {
   gap: var(--sp-8);
   padding: var(--sp-48) var(--sp-24);
   max-width: 420px;
-  margin: 0 auto;
+  margin: auto;
   color: var(--text-2);
+}
+
+.view-body:has(> .empty:only-child),
+.file-list:has(> .empty:only-child),
+.file-preview-body:has(> .empty:only-child),
+.tasks-scroll:has(> .empty:only-child),
+.review-files:has(> .empty:only-child) {
+  display: flex;
+  flex-direction: column;
 }
 
 .empty-icon {

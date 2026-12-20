@@ -10,11 +10,10 @@ import { get, openThread, useApp } from "../../app/store"
 import { getHost } from "../../host"
 import type { FcgFindHit, FcgLspSymbol, FcgOutlineEntry } from "../../host/types"
 import { basename } from "../../lib/format"
-import { rank } from "../../lib/fuzzy"
 import type { GitEntry } from "../../protocol/schemas"
 import { Button, cx, IconButton, Menu, ProjectBadge, Spinner, StatusIcon, statusLabel, type MenuEntry } from "../common"
 import { useDebounced, useGit, useProject, useThread } from "../hooks"
-import { flattenFileTree, useLazyFileTree, type FileTreeNode } from "../useFileTree"
+import { flattenFileTree, useFileSearch, useLazyFileTree, type FileTreeNode } from "../useFileTree"
 
 /**
  * IDE left sidebar body (swaps into the existing collapsible `<Sidebar />` slot when
@@ -254,10 +253,14 @@ function IdeFilesTab({
     return dirs
   }, [statusMap])
 
-  const matches = useMemo(
-    () => (debounced.trim().length === 0 ? undefined : rank(debounced.trim(), allEntries.filter((e) => e.type === "file"), (e) => e.path, 150)),
-    [debounced, allEntries],
-  )
+  const { matches, searching } = useFileSearch({
+    threadId,
+    ...(projectId === undefined ? {} : { projectId }),
+    query: debounced,
+    truncated: files.truncated,
+    localEntries: allEntries,
+    limit: 150,
+  })
   const rows = useMemo(
     () => (matches === undefined ? flattenFileTree(tree, openDirs, loadingDirs, loadedDirs) : []),
     [matches, tree, openDirs, loadingDirs, loadedDirs],
@@ -328,7 +331,13 @@ function IdeFilesTab({
           </div>
         ) : matches !== undefined ? (
           matches.length === 0 ? (
-            <div className="sidebar-note">No files match “{debounced}”.</div>
+            searching ? (
+              <div className="pane-loading">
+                <Spinner size={12} /> Searching workspace…
+              </div>
+            ) : (
+              <div className="sidebar-note">No files match “{debounced}”.</div>
+            )
           ) : (
             matches.map((entry) => {
               const letter = gitLetter(statusMap.get(entry.path))

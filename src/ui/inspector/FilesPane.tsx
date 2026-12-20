@@ -15,7 +15,6 @@ import { set, toast, useApp } from "../../app/store"
 import { toHostError } from "../../host"
 import { openContextMenu, type ContextItem } from "../../lib/contextMenu"
 import { basename, bytes, dirname, pathCrumbs } from "../../lib/format"
-import { rank } from "../../lib/fuzzy"
 import { langFor } from "../../lib/highlight"
 import { hasCapability, parseOr, WorkspaceReadSchema, WorkspaceWriteSchema, type GitEntry } from "../../protocol/schemas"
 import { Button, CopyButton, cx, EmptyState, IconButton, Segmented, Spinner } from "../common"
@@ -23,7 +22,7 @@ import { FileChanges } from "./FileChanges"
 import type { CodeEditor } from "./codeEditor"
 import { useDebounced, useGit, useProject, useThread } from "../hooks"
 import { CodeBlock } from "../thread/Markdown"
-import { flattenFileTree, useLazyFileTree, type FileTreeNode } from "../useFileTree"
+import { flattenFileTree, useFileSearch, useLazyFileTree, type FileTreeNode } from "../useFileTree"
 import { useListOffset } from "../virtual"
 import { FolderSwitch } from "./FolderSwitch"
 
@@ -148,7 +147,15 @@ function FolderFiles({ threadId, folder }: { readonly threadId: string; readonly
     return dirs
   }, [status])
 
-  const matches = useMemo(() => (debounced.trim().length === 0 ? undefined : rank(debounced.trim(), allEntries.filter((entry) => entry.type === "file"), (entry) => entry.path, 200)), [debounced, allEntries])
+  const { matches, searching } = useFileSearch({
+    threadId,
+    ...(thread?.projectId === undefined ? {} : { projectId: thread.projectId }),
+    ...(folder === undefined ? {} : { folder }),
+    query: debounced,
+    truncated: files.truncated,
+    localEntries: allEntries,
+    limit: 200,
+  })
   const rows = useMemo(() => (matches === undefined ? flattenFileTree(tree, open, loadingDirs, loadedDirs) : []), [matches, tree, open, loadingDirs, loadedDirs])
   const treeRef = useRef<HTMLDivElement>(null)
   const offset = useListOffset(list, treeRef, rows.length > 0)
@@ -267,7 +274,13 @@ function FolderFiles({ threadId, folder }: { readonly threadId: string; readonly
           </div>
         ) : matches !== undefined ? (
           matches.length === 0 ? (
-            <div className="popup-empty">No files match “{debounced}”.</div>
+            searching ? (
+              <div className="pane-loading">
+                <Spinner size={14} /> Searching workspace…
+              </div>
+            ) : (
+              <div className="popup-empty">No files match “{debounced}”.</div>
+            )
           ) : (
             matches.map((entry, index) => {
               const letter = gitLetter(status.get(entry.path))

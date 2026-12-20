@@ -9,6 +9,10 @@
   background: var(--surface);
 }
 
+:root[data-glass="on"] .view {
+  background: transparent;
+}
+
 .view-header {
   display: flex;
   align-items: center;

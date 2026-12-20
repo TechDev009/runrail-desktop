@@ -292,6 +292,23 @@ export async function loadDirectory(
   return { entries, truncated: parsed?.truncated === true || rawEntries.length >= 2_048 }
 }
 
+/** Searches deeper workspace files on demand when the initial file index was truncated. */
+export async function searchFiles(
+  threadId: string | undefined,
+  projectId: string,
+  query: string,
+  folder?: string,
+): Promise<{ readonly entries: readonly WorkspaceEntry[]; readonly truncated: boolean }> {
+  const trimmed = query.trim()
+  if (trimmed.length === 0) return { entries: [], truncated: false }
+  const params = { query: trimmed, maxDepth: 12, maxEntries: 200, ...(folder === undefined ? {} : { folder }) }
+  const value = await (threadId === undefined ? projectRpc(projectId, "workspace.list", params) : threadRpc(threadId, "workspace.list", params))
+  const parsed = parseOr(WorkspaceListSchema, value)
+  const rawEntries = parsed?.entries ?? []
+  const entries = rawEntries.filter((entry) => entry.type === "file" && shownFile(entry.path))
+  return { entries, truncated: parsed?.truncated === true || rawEntries.length >= 200 }
+}
+
 export function useFiles(threadId: string | undefined, projectId: string | undefined, enabled = true, folder?: string): { readonly entries: readonly WorkspaceEntry[]; readonly truncated: boolean; readonly loading: boolean; readonly error?: string; readonly reload: () => void; readonly silentReload: () => void } {
   const [state, setState] = useState<{ entries: readonly WorkspaceEntry[]; truncated: boolean; loading: boolean; error?: string }>({ entries: [], truncated: false, loading: false })
   const [req, setReq] = useState<{ readonly n: number; readonly quiet: boolean }>({ n: 0, quiet: false })

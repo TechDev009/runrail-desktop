@@ -145,6 +145,36 @@
   color: var(--text);
 }
 
+:root[data-glass="on"] .ide-workspace,
+:root[data-glass="on"] .ide-buffer-bar,
+:root[data-glass="on"] .ide-dock,
+:root[data-glass="on"] .ide-swarm-board,
+:root[data-glass="on"] .ide-swarm-broadcast,
+:root[data-glass="on"] .ide-terminal-drawer {
+  background: transparent;
+}
+
+:root[data-glass="on"] .ide-topbar,
+:root[data-glass="on"] .ide-swarm-head,
+:root[data-glass="on"] .ide-statusbar {
+  background: color-mix(in srgb, var(--window-ink) 38%, transparent);
+  border-color: var(--window-line);
+}
+
+:root[data-glass="on"] .ide-dock {
+  border-left-color: var(--window-line);
+}
+
+:root[data-glass="on"] .ide-tab.is-active {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  box-shadow: inset 0 0 0 1px var(--window-line);
+}
+
+:root[data-glass="on"] .ide-tabs-scroll-btn {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  border-color: var(--window-line);
+}
+
 .ide-strip-badge {
   font-size: var(--fs-ide-2xs);
   font-weight: 600;
