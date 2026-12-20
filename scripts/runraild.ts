@@ -25,7 +25,7 @@ if (!triple) {
 }
 
 const ext = triple.includes("windows") ? ".exe" : ""
-const args = ["build", "--release", "--offline", "--manifest-path", join(root, "runraild", "Cargo.toml")]
+const args = ["build", "--release", "--offline", "-p", "runraild"]
 if (flag !== -1) {
   args.push("--target", triple)
 }
@@ -35,8 +35,8 @@ const status = await build.exited
 if (status !== 0) process.exit(status)
 
 const built = flag === -1
-  ? join(root, "runraild", "target", "release", `runraild${ext}`)
-  : join(root, "runraild", "target", triple, "release", `runraild${ext}`)
+  ? join(root, "target", "release", `runraild${ext}`)
+  : join(root, "target", triple, "release", `runraild${ext}`)
 if (!existsSync(built)) {
   throw new Error(`expected runraild binary at ${built}`)
 }

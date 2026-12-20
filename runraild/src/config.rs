@@ -469,25 +469,8 @@ pub(crate) fn load_mcp_section(path: &Path, workspace: &str) -> Option<Value> {
     (!entries.is_empty()).then(|| json!({ "servers": entries }))
 }
 
-fn valid_integration_key(key: &str) -> bool {
-    let name = key.strip_prefix("mcp:").unwrap_or(key);
-    let mut bytes = name.bytes();
-    name.len() <= 64
-        && bytes
-            .next()
-            .is_some_and(|first| first.is_ascii_alphanumeric())
-        && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-}
-
-pub fn valid_connection_id(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    !bytes.is_empty()
-        && bytes.len() <= 256
-        && bytes[0].is_ascii_alphabetic()
-        && bytes
-            .iter()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'))
-}
+pub use runrail_core::validate::{valid_connection_id, valid_method, valid_model_token, valid_token};
+use runrail_core::validate::{hides_text, valid_env_name, valid_integration_key};
 
 fn valid_shell_path(value: &str) -> bool {
     if value.is_empty()
@@ -517,22 +500,6 @@ fn valid_shell_path(value: &str) -> bool {
     }
 }
 
-fn hides_text(value: &str) -> bool {
-    value.chars().any(|ch| {
-        ch.is_control()
-            || matches!(
-                ch,
-                '\u{200B}'..='\u{200F}'
-                    | '\u{202A}'..='\u{202E}'
-                    | '\u{2060}'..='\u{2064}'
-                    | '\u{2066}'..='\u{2069}'
-                    | '\u{061C}'
-                    | '\u{FEFF}'
-                    | '\u{00AD}'
-            )
-    })
-}
-
 fn valid_mcp_name(name: &str) -> bool {
     let bytes = name.as_bytes();
     !bytes.is_empty()
@@ -541,16 +508,6 @@ fn valid_mcp_name(name: &str) -> bool {
         && bytes.iter().all(|byte| {
             byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-')
         })
-}
-
-fn valid_env_name(name: &str) -> bool {
-    let bytes = name.as_bytes();
-    !bytes.is_empty()
-        && bytes.len() <= 64
-        && (bytes[0].is_ascii_alphabetic() || bytes[0] == b'_')
-        && bytes
-            .iter()
-            .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
 }
 
 fn valid_mcp_url(value: &str) -> bool {
@@ -625,35 +582,6 @@ pub(crate) fn resolve_workspace(raw: &str) -> BridgeResult<PathBuf> {
     Ok(resolved)
 }
 
-pub fn valid_model_token(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 160
-        && !value.starts_with('-')
-        && value.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric()
-                || matches!(
-                    byte,
-                    b'.' | b'_' | b'-' | b':' | b'/' | b'@' | b'+' | b'[' | b']'
-                )
-        })
-}
-
-pub fn valid_token(token: &str) -> bool {
-    (16..=256).contains(&token.len())
-        && token
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'~' | b'-'))
-}
-
-pub fn valid_method(method: &str) -> bool {
-    let bytes = method.as_bytes();
-    !bytes.is_empty()
-        && bytes.len() <= 128
-        && bytes[0].is_ascii_alphabetic()
-        && bytes
-            .iter()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'))
-}
 
 #[cfg(test)]
 mod tests {

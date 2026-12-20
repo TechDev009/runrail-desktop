@@ -1,0 +1,13 @@
+[package]
+name = "runrail-core"
+version = "0.1.0"
+description = "Shared error, loopback HTTP/SSE, and validation primitives for Runrail"
+authors = ["Runrail"]
+license = "AGPL-3.0-only"
+edition = "2021"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[lints]
+workspace = true

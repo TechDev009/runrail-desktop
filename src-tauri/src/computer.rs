@@ -120,7 +120,7 @@ fn unavailable() -> BridgeError {
 }
 
 pub fn allowed() -> Vec<AllowedApp> {
-    ALLOWED.get().and_then(|allowed| allowed.apps.lock().ok().map(|apps| apps.clone())).unwrap_or_default()
+    ALLOWED.get().map(|allowed| allowed.apps.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()).unwrap_or_default()
 }
 
 fn save(change: impl FnOnce(&mut Vec<AllowedApp>)) -> BridgeResult<Vec<AllowedApp>> {
@@ -779,7 +779,7 @@ fn capture(window: &Window) -> Result<(String, u32, u32), String> {
     let mut chosen: Option<String> = None;
     if captured {
         for quality in ["70", "50", "35"] {
-            let converted = quiet(Command::new("/usr/bin/sips").args(["-s", "format", "jpeg", "-s", "formatOptions", quality, "-z", &size.1.to_string(), &size.0.to_string()]).arg(&png).arg("--out").arg(&jpeg));
+            let converted = quiet(Command::new("/usr/bin/sips").env_clear().args(["-s", "format", "jpeg", "-s", "formatOptions", quality, "-z", &size.1.to_string(), &size.0.to_string()]).arg(&png).arg("--out").arg(&jpeg));
             let Some(bytes) = converted.then(|| std::fs::read(&jpeg).ok()).flatten() else { break };
             let data = base64::engine::general_purpose::STANDARD.encode(bytes);
             let fits = data.len() <= MAX_IMAGE_BASE64;

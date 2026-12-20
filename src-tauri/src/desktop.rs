@@ -58,6 +58,7 @@ pub mod power {
         let pid = std::process::id().to_string();
         let flags: &[&str] = if display { &["-i", "-d"] } else { &["-i"] };
         Command::new("/usr/bin/caffeinate")
+            .env_clear()
             .args(flags)
             .args(["-w", &pid])
             .stdin(Stdio::null())
@@ -305,7 +306,7 @@ pub mod startup {
 
         /// Records the first call only; a reload of the window does not count as a launch.
         pub fn ready(&self) -> Option<StartupTiming> {
-            let mut timing = self.timing.lock().ok()?;
+            let mut timing = self.timing.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if timing.is_none() {
                 let now = SystemTime::now();
                 let elapsed = now.duration_since(self.started).ok().filter(|elapsed| *elapsed <= MAX_READY)?;

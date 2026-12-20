@@ -467,7 +467,7 @@ pub fn screenshot(webview: &Webview, points_wide: f64) -> BridgeResult<Picture> 
                         }
                         chosen
                     });
-                    if let Some(sender) = sender.lock().ok().and_then(|mut sender| sender.take()) {
+                    if let Some(sender) = sender.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
                         let _ = sender.send(bytes.filter(|bytes| !bytes.is_empty()));
                     }
                 });

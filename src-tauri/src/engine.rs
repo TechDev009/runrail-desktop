@@ -178,12 +178,7 @@ impl Behavior {
 
 const MAX_INTEGRATIONS: usize = 128;
 
-/// A connector id, or `mcp:` and a server name, as the engine's behavior file takes them.
-fn valid_integration_key(key: &str) -> bool {
-    let name = key.strip_prefix("mcp:").unwrap_or(key);
-    let mut bytes = name.bytes();
-    name.len() <= 64 && bytes.next().is_some_and(|first| first.is_ascii_alphanumeric()) && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-}
+use runrail_core::validate::{valid_integration_key, valid_method, valid_model_token, valid_token};
 
 #[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -327,17 +322,6 @@ impl EngineStartInput {
     }
 }
 
-/// A model id goes to the engine as one argument. It never starts with a hyphen, so it cannot be
-/// read as a flag by the engine or by a coding tool the engine starts. Brackets are allowed for
-/// Claude Code's context variants, such as `opus[1m]`.
-fn valid_model_token(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 160
-        && !value.starts_with('-')
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b':' | b'/' | b'@' | b'+' | b'[' | b']'))
-}
 
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -1387,7 +1371,7 @@ fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<
     });
     let fail = |child: &mut Child, code: &str, message: &str| {
         terminate_child(child);
-        let detail = stderr_tail.lock().ok().and_then(|tail| error_code_in(&tail));
+        let detail = error_code_in(&stderr_tail.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         let mut error = BridgeError::new(start_error_code(code, detail.as_deref()), message);
         if let Some(detail) = detail {
             error.message = format!("{message} ({detail})");
@@ -1465,22 +1449,6 @@ fn error_code_in(bytes: &[u8]) -> Option<String> {
         .map(str::to_string)
 }
 
-fn valid_token(token: &str) -> bool {
-    (16..=256).contains(&token.len())
-        && token
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'~' | b'-'))
-}
-
-fn valid_method(method: &str) -> bool {
-    let bytes = method.as_bytes();
-    !bytes.is_empty()
-        && bytes.len() <= 128
-        && bytes[0].is_ascii_alphabetic()
-        && bytes
-            .iter()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'))
-}
 
 fn bounded_code(value: Option<&str>) -> String {
     value

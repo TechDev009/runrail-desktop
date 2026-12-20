@@ -55,7 +55,7 @@ pub fn state() -> State {
 
 /// The share, unless the person or the desktop ended it.
 fn current() -> Option<Arc<Shared>> {
-    let mut shared = SHARED.lock().ok()?;
+    let mut shared = SHARED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if shared.as_ref().is_some_and(|each| each.frames.closed.load(Ordering::Relaxed)) {
         shared.take();
     }
@@ -127,7 +127,7 @@ async fn start() -> Result<Shared, String> {
 
 /// Ends the share; the desktop's dialog asks again next time.
 pub fn stop() {
-    let gone = SHARED.lock().ok().and_then(|mut slot| slot.take());
+    let gone = SHARED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
     if let Some(gone) = gone {
         let _ = block_on(gone.session.close());
     }
@@ -138,7 +138,7 @@ pub fn picture() -> Result<image::RgbImage, String> {
     let shared = current().ok_or(NOT_SHARED)?;
     let started = Instant::now();
     loop {
-        if let Some(image) = shared.frames.latest.lock().ok().and_then(|latest| latest.clone()) {
+        if let Some(image) = shared.frames.latest.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
             return Ok(image);
         }
         if started.elapsed() > WAIT || shared.frames.closed.load(Ordering::Relaxed) {

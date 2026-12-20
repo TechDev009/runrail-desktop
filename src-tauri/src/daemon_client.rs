@@ -421,7 +421,7 @@ fn route_frame(line: &str, pending: &PendingMap, emit: &Emitter, sinks: &SinkMap
         let Some(id) = frame.id.as_ref().and_then(Value::as_u64) else {
             return;
         };
-        let sender = pending.lock().ok().and_then(|mut map| map.remove(&id));
+        let sender = pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&id);
         if let Some(tx) = sender {
             let reply = if ok {
                 Ok(frame.result.unwrap_or(Value::Null))
@@ -444,7 +444,7 @@ fn route_frame(line: &str, pending: &PendingMap, emit: &Emitter, sinks: &SinkMap
         let Some(engine_id) = frame.engine_id.as_deref() else {
             return;
         };
-        let sink = sinks.lock().ok().and_then(|map| map.get(engine_id).cloned());
+        let sink = sinks.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(engine_id).cloned();
         if let Some(sink) = sink {
             sink(line.to_string());
         }
@@ -552,7 +552,7 @@ impl DaemonBridge {
     }
 
     fn connected_client(&self) -> Option<Arc<DaemonClient>> {
-        let mut guard = self.client.lock().ok()?;
+        let mut guard = self.client.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(client) = guard.as_ref() {
             if !client.is_closed() {
                 return Some(Arc::clone(client));
@@ -575,7 +575,7 @@ impl DaemonBridge {
             return Some(existing);
         }
         // Serialize attach/spawn attempts so concurrent engine starts never spawn two daemons.
-        let _guard = self.connect_lock.lock().ok()?;
+        let _guard = self.connect_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(existing) = self.connected_client() {
             return Some(existing);
         }
@@ -734,7 +734,7 @@ impl DaemonBridge {
     }
 
     pub fn shutdown_if_spawned(&self) {
-        let spawned = self.spawned.lock().ok().and_then(|mut guard| guard.take());
+        let spawned = self.spawned.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
         if spawned.is_none() {
             return;
         }

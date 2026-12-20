@@ -80,7 +80,7 @@ struct Download {
 static ACTIVE: Mutex<Option<Download>> = Mutex::new(None);
 
 fn downloading() -> Option<&'static str> {
-    ACTIVE.lock().ok().and_then(|active| active.as_ref().map(|download| download.id))
+    ACTIVE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|download| download.id)
 }
 
 pub fn list(app_data: &Path) -> Vec<ModelState> {

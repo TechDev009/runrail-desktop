@@ -144,6 +144,7 @@ pub fn build_scrubbed_test_command(command: &str, canonical_root: &Path) -> Comm
 fn terminate_process_group(child: &mut std::process::Child) {
     let pid = child.id();
     let _ = Command::new("/bin/kill")
+        .env_clear()
         .args(["-9", &format!("-{pid}")])
         .stdin(Stdio::null())
         .stdout(Stdio::null())

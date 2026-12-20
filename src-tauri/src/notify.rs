@@ -75,7 +75,7 @@ pub fn check(note: &Note) -> BridgeResult<(String, String)> {
 
 /// The thread a click opened, once.
 pub fn take_opened() -> Option<String> {
-    OPENED.lock().ok().and_then(|mut opened| opened.take())
+    OPENED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()
 }
 
 fn opened(thread: String) {
@@ -266,10 +266,11 @@ mod freedesktop {
             let Ok(handle) = note.show() else { return };
             let id = handle.id();
             posted(id);
-            let oldest = LIVE.lock().ok().and_then(|mut live| {
+            let oldest = {
+                let mut live = LIVE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 live.push(id);
                 (live.len() > MAX_LIVE).then(|| live.remove(0))
-            });
+            };
             if let Some(oldest) = oldest {
                 close(&[oldest.to_string()]);
             }

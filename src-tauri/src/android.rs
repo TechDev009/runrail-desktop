@@ -88,7 +88,7 @@ pub fn init(app_data: &Path) {
 }
 
 pub fn agents_on() -> bool {
-    SETTINGS.get().and_then(|settings| settings.agents.lock().ok().map(|agents| *agents)).unwrap_or(false)
+    SETTINGS.get().map(|settings| *settings.agents.lock().unwrap_or_else(std::sync::PoisonError::into_inner)).unwrap_or(false)
 }
 
 /// Turning it on asks the person in a dialog the page cannot draw; turning it off does not.
@@ -386,7 +386,7 @@ pub fn boot(avd: &str) -> BridgeResult<String> {
         });
     }
     let serial = format!("emulator-{port}");
-    let stopped: &dyn Fn() -> bool = &|| exited.lock().ok().and_then(|exited| *exited).is_some();
+    let stopped: &dyn Fn() -> bool = &|| exited.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some();
     wait_booted(&sdk, &serial, Some(stopped)).map_err(|error| {
         if stopped() {
             let log = log.lock().map(|log| String::from_utf8_lossy(&log).into_owned()).unwrap_or_default();
@@ -563,11 +563,11 @@ pub fn encode(png: &[u8], max_side: u32) -> BridgeResult<Screen> {
 
 /// The screen's size in pixels, from the last capture or a new one.
 pub fn size(serial: &str) -> BridgeResult<(f64, f64)> {
-    if let Some(known) = sizes().lock().ok().and_then(|sizes| sizes.get(serial).copied()) {
+    if let Some(known) = sizes().lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(serial).copied() {
         return Ok(known);
     }
     screenshot(serial, 64)?;
-    sizes().lock().ok().and_then(|sizes| sizes.get(serial).copied()).ok_or_else(|| BridgeError::new("ANDROID_FAILED", "the screen size is unknown"))
+    sizes().lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(serial).copied().ok_or_else(|| BridgeError::new("ANDROID_FAILED", "the screen size is unknown"))
 }
 
 /// A point in a capture scaled to `max_side`, in the screen's pixels, which input takes; none
