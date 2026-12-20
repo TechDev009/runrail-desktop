@@ -1948,3 +1948,617 @@ button.ide-sb-btn:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--text);
 }
+
+/* ---------- Phase 1: Swarm Air-Traffic Control (Attention, Mission Control, Presence) ---------- */
+
+.ide-sb-attention.is-urgent {
+  color: var(--red);
+  font-weight: 600;
+}
+
+.ide-sb-attention.is-urgent:hover,
+.ide-sb-attention.is-urgent.is-active {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.ide-sb-attention.is-calm {
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.ide-sb-attention.is-calm:hover,
+.ide-sb-attention.is-calm.is-active {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.ide-attention-popover {
+  width: 380px;
+  outline: none;
+}
+
+.ide-attention-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+}
+
+.ide-attention-item.is-selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 35%, var(--surface));
+}
+
+.ide-attention-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ide-attention-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  flex: none;
+}
+
+.ide-attention-badge.is-approval,
+.ide-attention-badge.is-failed {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.ide-attention-badge.is-quiet {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.ide-attention-badge.is-finished {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.ide-attention-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.ide-attention-detail {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ide-attention-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.ide-swarm-board {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: var(--surface);
+}
+
+.ide-swarm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-10);
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-2);
+  flex: none;
+}
+
+.ide-swarm-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  min-width: 0;
+}
+
+.ide-swarm-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.ide-swarm-broadcast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface);
+  flex: none;
+}
+
+.ide-swarm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.ide-swarm-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-2);
+}
+
+.ide-swarm-row.is-current {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent-soft) 25%, var(--surface-2));
+}
+
+.ide-swarm-check {
+  flex: none;
+  accent-color: var(--accent);
+}
+
+.ide-swarm-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.ide-swarm-row-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ide-swarm-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ide-swarm-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--accent);
+  flex: none;
+}
+
+.ide-swarm-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.ide-swarm-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ide-swarm-tool {
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-2);
+}
+
+.ide-swarm-approval {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--red);
+  font-weight: 600;
+}
+
+.ide-swarm-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.ide-tree-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  flex: none;
+}
+
+.ide-presence-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.ide-presence-dot.is-c0 { background: #3b82f6; }
+.ide-presence-dot.is-c1 { background: #10b981; }
+.ide-presence-dot.is-c2 { background: #f59e0b; }
+.ide-presence-dot.is-c3 { background: #ec4899; }
+.ide-presence-dot.is-c4 { background: #8b5cf6; }
+.ide-presence-dot.is-c5 { background: #06b6d4; }
+
+.ide-bc-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+}
+
+.ide-bc-presence-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 10.5px;
+  max-width: 150px;
+}
+
+.ide-bc-presence-pill span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ide-bc-presence-pill:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/* ---------- Phase 2: Worktree Scopes, Semantic Conflict Radar & Resolver ---------- */
+
+.ide-swarm-scopes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.ide-scope-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  padding: 0 4px 0 6px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-2);
+}
+
+.ide-scope-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--text-3);
+  font-size: 10px;
+}
+
+.ide-scope-add:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.ide-scope-editor {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ide-scope-input {
+  width: 140px;
+  height: 21px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--accent);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  outline: none;
+}
+
+.ide-tree-lock {
+  display: inline-flex;
+  align-items: center;
+  color: var(--amber);
+  margin-left: 4px;
+  flex: none;
+}
+
+.ide-overlap-sib-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ide-overlap-sib-row .ide-overlap-sib {
+  flex: 1;
+  min-width: 0;
+}
+
+.ide-overlap-resolve {
+  flex: none;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.ide-overlap-resolve:hover {
+  border-color: var(--accent);
+}
+
+.ide-overlap-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ide-overlap-sec-title {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+/* ---------- Phase 3: Auto-Verify Gate & Adversarial Review ---------- */
+
+.ide-sb-verify.is-on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ide-sb-verify.is-pass,
+.ide-pin-btn.is-verify-pass {
+  border-color: color-mix(in srgb, var(--green) 40%, var(--border));
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.ide-sb-verify.is-fail,
+.ide-pin-btn.is-verify-fail {
+  border-color: color-mix(in srgb, var(--red) 40%, var(--border));
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.ide-sb-verify.is-running {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.ide-verify-popover {
+  width: 320px;
+}
+
+.ide-verify-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.ide-verify-toggle input {
+  accent-color: var(--accent);
+}
+
+.ide-verify-halt {
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--red-soft);
+  color: var(--red);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.ide-verify-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* ---------- Phase 4: Guardrails, Turn Checkpoints & FCG Split-into-Swarm Planner ---------- */
+
+.ide-sb-guardrail {
+  color: var(--red);
+  font-weight: 600;
+}
+
+.ide-sb-guardrail:hover {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.ide-rewind-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+}
+
+.ide-rewind-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text);
+}
+
+.ide-rewind-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.ide-guardrails-bar,
+.ide-planner-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-2) 65%, var(--surface));
+  flex: none;
+}
+
+.ide-guardrails-grid {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.ide-guardrail-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+.ide-guardrail-field input {
+  width: 56px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.ide-planner-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ide-planner-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ide-planner-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px;
+}
+
+.ide-planner-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.ide-planner-card.is-selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 25%, var(--surface));
+}
+
+.ide-planner-card-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ide-planner-files {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ide-planner-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}

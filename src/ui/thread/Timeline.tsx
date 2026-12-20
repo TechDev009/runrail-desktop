@@ -1,13 +1,13 @@
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { ArrowDown, ChevronDown, ChevronRight, History, MessageSquare } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { create } from "zustand"
 import { pinsFor, useLessonPins } from "../../app/learning"
 import { learnLevel, placeLessons, type Lesson } from "../../app/lessons"
 import { paneFocused, useApp, type ThreadRuntime } from "../../app/store"
 import { findMatches, stepMatch } from "../../thread/find"
 import { API_RETRY, isBusy, type ApprovalItem, type PlanItem, type TimelineItem, type ToolItem } from "../../thread/reducer"
-import { duration, plural } from "../../lib/format"
+import { compact, duration, plural } from "../../lib/format"
 import { cx, EmptyState, Spinner, useTicker } from "../common"
 import { FlowerMark } from "../seasonal"
 import { useTimelineScroll } from "./useTimelineScroll"
@@ -464,26 +464,110 @@ function estimate(row: Row | undefined): number {
   }
 }
 
+interface WorkingActivity {
+  readonly phase: string
+  readonly tokens: number
+  readonly chars: number
+  readonly hasRunningTool: boolean
+}
+
+function describeWorkingActivity(items: readonly TimelineItem[], activeTurnId: string | undefined): WorkingActivity {
+  let chars = 0
+  let runningAgents = 0
+  let activeAgentTitle: string | undefined
+  let activeToolTitle: string | undefined
+  let streamingReasoning = false
+  let streamingAssistant = false
+  let reviewing = false
+  let retrying = false
+
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index]!
+    if (item.kind === "turn-end") break
+    if (activeTurnId !== undefined && "turnId" in item && item.turnId !== undefined && item.turnId !== activeTurnId) break
+    if (item.kind === "user") break
+    if (item.kind === "reasoning") {
+      chars += item.text.length
+      if (item.streaming) streamingReasoning = true
+    } else if (item.kind === "assistant") {
+      chars += item.text.length
+      if (item.streaming) streamingAssistant = true
+    } else if (item.kind === "tool" && item.status === "running") {
+      if (item.agent !== undefined || item.presentation.kind === "agent") {
+        runningAgents += 1
+        if (activeAgentTitle === undefined) activeAgentTitle = item.agent?.title ?? item.presentation.title
+      } else if (activeToolTitle === undefined) {
+        activeToolTitle = item.presentation.title
+      }
+    } else if (item.kind === "review" && item.decision === "reviewing") {
+      reviewing = true
+    } else if (item.kind === "notice" && item.code === API_RETRY && index === items.length - 1) {
+      retrying = true
+    }
+  }
+
+  const hasRunningTool = runningAgents > 0 || activeToolTitle !== undefined
+  let phase = "Thinking"
+  if (retrying) phase = "Retrying"
+  else if (runningAgents > 1) phase = `${String(runningAgents)} subagents`
+  else if (runningAgents === 1) phase = activeAgentTitle ?? "Running subagent"
+  else if (activeToolTitle !== undefined) phase = activeToolTitle
+  else if (reviewing) phase = "Reviewing"
+  else if (streamingReasoning) phase = "Thinking"
+  else if (streamingAssistant) phase = "Writing"
+
+  return { phase, tokens: chars > 0 ? Math.max(1, Math.round(chars / 4)) : 0, chars, hasRunningTool }
+}
+
 export function WorkingFooter({ threadId, runtime }: { readonly threadId: string; readonly runtime: ThreadRuntime }) {
   const timeline = runtime.timeline
   const busy = isBusy(timeline)
   const now = useTicker(busy || runtime.engine === "starting")
   const thread = useApp((state) => state.threads.find((item) => item.id === threadId))
+  const activity = useMemo(() => describeWorkingActivity(timeline.items, timeline.activeTurnId), [timeline.items, timeline.activeTurnId])
+  const lastActivity = useRef({ sig: "", at: Date.now() })
+  const sig = `${timeline.activeTurnId ?? ""}:${String(timeline.counters.events)}:${String(timeline.counters.live)}:${String(activity.chars)}`
+  if (lastActivity.current.sig !== sig) {
+    lastActivity.current = { sig, at: Date.now() }
+  }
+
   if (runtime.engine === "starting")
     return (
       <div className="row-working">
-        <span className="shimmer">Starting agent…</span>
         <Spinner size={14} />
+        <span className="working-phase shimmer">Starting agent…</span>
       </div>
     )
+
   const since = timeline.turnStartedAt
+  const elapsedMs = since === undefined ? 0 : Math.max(0, now - since)
+  const stalled = busy && !activity.hasRunningTool && now - lastActivity.current.at > 15_000
+  const phase = stalled ? "Waiting on model…" : activity.phase
   const run = timeline.activeRun ?? (thread === undefined ? undefined : { backend: thread.backend, model: thread.model, connectionId: thread.connectionId })
+
+  const tooltipParts: string[] = []
+  if (run !== undefined) tooltipParts.push(runLabel(run))
+  if (activity.tokens > 0 && elapsedMs >= 1_000) {
+    const rate = Math.round(activity.tokens / (elapsedMs / 1_000))
+    if (rate > 0) tooltipParts.push(`~${String(rate)} tok/s`)
+  }
+  if (timeline.context !== undefined) {
+    const ctx = timeline.context
+    tooltipParts.push(ctx.windowTokens !== undefined ? `Context: ${compact(ctx.usedTokens)} / ${compact(ctx.windowTokens)}` : `Context: ${compact(ctx.usedTokens)}`)
+  }
+
   return (
-    <div className="row-working">
-      <span className="shimmer">Working</span>
+    <div className={cx("row-working", stalled && "is-stalled")} title={tooltipParts.length > 0 ? tooltipParts.join(" · ") : undefined}>
       <Spinner size={14} />
-      {since !== undefined && <span className="muted">· {duration(now - since)}</span>}
-      {run !== undefined && <span className="muted working-model">· {runLabel(run)}</span>}
+      {since !== undefined && <span className="working-meta">{duration(elapsedMs)}</span>}
+      {activity.tokens > 0 && (
+        <>
+          {since !== undefined && <span className="working-sep" aria-hidden="true">·</span>}
+          <span className="working-meta">{compact(activity.tokens)} tokens</span>
+        </>
+      )}
+      {(since !== undefined || activity.tokens > 0) && <span className="working-sep" aria-hidden="true">·</span>}
+      <span className={cx("working-phase", !stalled && "shimmer")}>{phase}</span>
       <span className="muted working-hint">Esc to stop</span>
     </div>
   )
@@ -521,7 +605,7 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
     }
     return undefined
   }, [timeline.items])
-  const { scrollRef, detached, readingTurn, pause, jump } = useTimelineScroll(threadId, runtime.historyLoaded, lastUser, activeTurnId, timeline.items.length > 0 || footer)
+  const { scrollRef, detached, readingTurn, followingRef, ready, syncToBottom, pause, jump } = useTimelineScroll(threadId, runtime.historyLoaded, lastUser, activeTurnId, timeline.items.length > 0 || footer)
   const rows = useMemo(() => {
     const built = withPullRequestCards(buildRows(timeline.items, showReasoning, timeline.historyTruncated, footer, activeTurnId, lessons, readingTurn), cards)
     return remember ? [...built, { type: "memory" as const, key: "memory" }] : built
@@ -538,8 +622,13 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
     paddingStart: 20,
     paddingEnd: 24,
   })
+  // Keep scroll anchored only when the user is detached; never let item re-measurements fight live bottom-pinning.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = () => !followingRef.current
 
   const total = virtualizer.getTotalSize()
+  useLayoutEffect(() => {
+    syncToBottom()
+  }, [total, syncToBottom])
 
   // The latest reply of a thread at rest keeps its actions in view.
   const lastAnswer = useMemo(() => {
@@ -707,7 +796,7 @@ export function Timeline({ threadId, runtime, workspace }: { readonly threadId: 
         />
       )}
       <div ref={scrollRef} className="timeline-scroll" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation">
-        <div className="timeline-canvas" style={{ height: total }}>
+        <div className={cx("timeline-canvas", !ready && "is-settling")} style={{ height: total }}>
           {virtualizer.getVirtualItems().map((virtual) => {
             const row = rows[virtual.index]
             if (row === undefined) return null

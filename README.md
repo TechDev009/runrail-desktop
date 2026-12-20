@@ -50,6 +50,11 @@ model you connect, or on Claude Code, Codex, GitHub Copilot, Pi, OpenCode, Gemin
   tools, compare the diffs and check results side by side, and keep the winner.
 - **Review and ship.** Stage, comment, and commit from the diff view. See every pull request
   waiting on you, its checks and reviews, and post or merge after you confirm.
+- **Edit in the same workspace.** Open the IDE for project files, split editors, terminals,
+  Git views, and language-aware navigation. Keep agent work, diagnostics, and review close
+  to the code.
+- **Keep work moving.** Manage local background agents and Bots, and read or update GitHub
+  Issues from the project that owns them.
 - **Works while you're away.** Workflows on a schedule or a pull request event, notifications
   when a thread needs you, and a menu bar item that keeps work running after the window closes.
 - **Local and private.** No account or network telemetry. Optional usage history is off by

@@ -1,4 +1,4 @@
-import { Check, ChevronDown, CircleAlert, CircleCheck, CircleX, LoaderCircle, Pause, X } from "lucide-react"
+import { Check, ChevronDown, CircleAlert, CircleCheck, CircleX, Pause, X } from "lucide-react"
 import { Children, isValidElement, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref, type RefObject } from "react"
 import { createPortal } from "react-dom"
 import { create } from "zustand"
@@ -22,7 +22,7 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 export function Button({ variant = "secondary", size = "md", loading, icon, kbd, children, className, disabled, ...rest }: ButtonProps) {
   return (
     <button {...rest} type={rest.type ?? "button"} className={cx("btn", `btn-${variant}`, `btn-${size}`, className)} disabled={disabled === true || loading === true} aria-busy={loading === true}>
-      {loading === true ? <LoaderCircle className="spin" size={14} aria-hidden /> : icon}
+      {loading === true ? <Spinner size={14} /> : icon}
       {children !== undefined && <span className="btn-label">{children}</span>}
       {kbd !== undefined && <Kbd keys={kbd} />}
     </button>
@@ -56,8 +56,21 @@ export function Kbd({ keys, className }: { readonly keys: string; readonly class
   return <kbd className={cx("kbd", className)}>{shortcut(keys)}</kbd>
 }
 
-export function Spinner({ size = 14, className }: { readonly size?: number; readonly className?: string }) {
-  return <LoaderCircle size={size} className={cx("spin", className)} aria-hidden />
+/** Calm Micro-Rail Glide loader: a bounded horizontal track with a soft accent pulse, sized to align with Lucide icons. */
+export function Spinner({ size = 14, className, label }: { readonly size?: number; readonly className?: string; readonly label?: string }) {
+  return (
+    <span
+      className={cx("rail-loader", className)}
+      style={{ width: size, height: size }}
+      role={label === undefined ? undefined : "img"}
+      aria-label={label}
+      aria-hidden={label === undefined ? true : undefined}
+    >
+      <span className="rail-loader-track">
+        <span className="rail-loader-pulse" />
+      </span>
+    </span>
+  )
 }
 
 const STATUS_LABEL: Record<ThreadStatus, string> = {
@@ -78,7 +91,7 @@ export function StatusIcon({ status, size = 14 }: { readonly status: ThreadStatu
   const label = STATUS_LABEL[status]
   switch (status) {
     case "running":
-      return <LoaderCircle size={size} className="spin status-running" aria-label={label} />
+      return <Spinner size={size} className="status-running" label={label} />
     case "waiting":
       return <CircleAlert size={size} className="status-waiting" aria-label={label} />
     case "completed":

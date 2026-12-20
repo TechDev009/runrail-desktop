@@ -256,8 +256,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-8);
-  min-height: 32px;
-  padding: 0 var(--sp-16) var(--sp-6);
+  height: 32px;
+  padding: 0 var(--sp-16);
   border-bottom: 1px solid var(--border-subtle);
   background: transparent;
   color: var(--text-2);
@@ -552,6 +552,23 @@
 .timeline-canvas {
   position: relative;
   width: 100%;
+  opacity: 1;
+  transition: opacity 110ms var(--ease);
+}
+
+.timeline-canvas.is-settling {
+  opacity: 0;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timeline-canvas {
+    transition: none;
+  }
+}
+
+:root[data-motion="reduce"] .timeline-canvas {
+  transition: none;
 }
 
 .timeline-row {
@@ -559,6 +576,7 @@
   top: 0;
   left: 0;
   width: 100%;
+  contain: layout style;
 }
 
 /* Spacing lives inside the measured row so the virtualizer sees it. */
@@ -712,7 +730,7 @@
 .row-working {
   display: flex;
   align-items: center;
-  gap: var(--sp-8);
+  gap: var(--sp-6);
   padding: var(--sp-6) var(--sp-2);
   color: var(--text-2);
   font-size: var(--fs-ui);
@@ -721,15 +739,37 @@
   overflow: hidden;
 }
 
-.working-model {
+.working-meta {
+  flex: none;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.working-sep {
+  flex: none;
+  color: var(--text-4);
+}
+
+.working-phase {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  color: var(--text-2);
 }
 
-.row-working .spin {
+.row-working.is-stalled .rail-loader {
+  opacity: 0.45;
+}
+
+.row-working.is-stalled .working-phase {
+  color: var(--text-3);
+}
+
+.row-working .spin,
+.row-working .rail-loader {
   color: var(--blue);
   flex: none;
+  margin-right: var(--sp-2);
 }
 
 .row-working.is-waiting {
@@ -738,6 +778,8 @@
 
 .working-hint {
   margin-left: auto;
+  padding-left: var(--sp-8);
+  flex: none;
   font-size: var(--fs-xs);
 }
 

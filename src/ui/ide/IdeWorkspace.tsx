@@ -1,4 +1,4 @@
-import { AlertCircle, AlertTriangle, AlignLeft, Check, ChevronLeft, ChevronRight, Code2, Columns2, Eye, FileText, GitBranch, GitFork, Lightbulb, MessageSquarePlus, PencilLine, Pin, ScrollText, Search, SearchCode, Send, Sparkles, SquareTerminal, TriangleAlert, X } from "lucide-react"
+import { AlertCircle, AlertTriangle, AlignLeft, Check, ChevronLeft, ChevronRight, Code2, Columns2, Eye, FileText, GitBranch, GitFork, History, Layers, Lightbulb, MessageSquarePlus, PencilLine, Pin, Play, RotateCcw, ScrollText, Search, SearchCode, Send, ShieldAlert, ShieldCheck, Sparkles, SquareTerminal, TriangleAlert, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { confirmAction, focusComposer, startNewThread } from "../../app/actions"
 import { fcgGoToDefinition } from "../../app/fcg"
@@ -33,20 +33,25 @@ import {
   type IdeTab,
 } from "../../app/ide"
 import { logIde, useIdeLogs } from "../../app/ideLogs"
+import { installIdeAutoVerifyHook, listRewindCheckpoints, openResolverDraft, protectedPathHits, runIdeAdversarialReview, runIdeVerification, scanSemanticConflicts, toggleIdeSwarmBoard, useIdeSwarm, type SemanticConflict } from "../../app/ideSwarm"
+import { openRewind } from "../../app/rewind"
 import { get, openThread, set, toast, useApp } from "../../app/store"
+import { resetVerificationRetries, setVerifyBeforeDone, useTestingMode } from "../../app/testingMode"
 import { getHost, toHostError } from "../../host"
 import type { FcgLspCodeAction, FcgLspDiagnostic, FcgLspStatus, FcgLspSymbol } from "../../host/types"
 import { basename, shortcut } from "../../lib/format"
 import { hasCapability, parseOr, WorkspaceReadSchema, WorkspaceWriteSchema, type GitEntry } from "../../protocol/schemas"
-import { Button, cx, EmptyState, IconButton, Resizer, Spinner, StatusIcon, statusLabel } from "../common"
+import { Button, cx, EmptyState, IconButton, Resizer, Spinner, StatusIcon } from "../common"
 import { useGit, useProject, useThread } from "../hooks"
 import { diffBufferLines, parsePatchChangedLines, parsePatchHunks, sanitizeLspText, type CodeEditor, type CursorSelectionInfo, type GitDiffHunk, type GitLineChangeKind } from "../inspector/codeEditor"
 import { readTerminalText } from "../inspector/TerminalPane"
 import { ThreadView } from "../thread/ThreadView"
+import { IdeAttentionPopover } from "./IdeAttentionPopover"
 import { IdeBottomPanel, type IdeCallsState, type IdeReferencesState } from "./IdeBottomPanel"
 import { IdeBreadcrumb } from "./IdeBreadcrumb"
 import { IdeQuickOpen } from "./IdeQuickOpen"
 import { IdeRenameBar, type RenameTarget } from "./IdeRenameBar"
+import { IdeSwarmBoard } from "./IdeSwarmBoard"
 
 /**
  * Full IDE workspace surface: multi-tab CodeMirror 6 editor with FCG LSP hover,
@@ -110,6 +115,7 @@ export function IdeWorkspace() {
   const terminalHeight = useIde((state) => state.terminalHeight)
   const quickOpen = useIde((state) => state.quickOpen)
   const followAgent = useIde((state) => state.followAgent)
+  const swarmBoardOpen = useIdeSwarm((state) => state.boardOpen)
   const reviewComments = useIde((state) => (threadId === undefined ? EMPTY_REVIEW_COMMENTS : state.reviewCommentsByThread[threadId] ?? EMPTY_REVIEW_COMMENTS))
   const pinnedContext = useIde((state) => (threadId === undefined ? EMPTY_PINNED_CONTEXT : state.pinnedContextByThread[threadId] ?? EMPTY_PINNED_CONTEXT))
   const allThreads = useApp((state) => state.threads)
@@ -140,11 +146,61 @@ export function IdeWorkspace() {
   const [outlineOpenNonce, setOutlineOpenNonce] = useState(0)
   const [tabsCanScrollLeft, setTabsCanScrollLeft] = useState(false)
   const [tabsCanScrollRight, setTabsCanScrollRight] = useState(false)
+  const testingState = useTestingMode((state) => (threadId === undefined ? undefined : state.byThread[threadId]))
+  const guardrails = useIdeSwarm((state) => state.guardrails)
   const [overlapOpen, setOverlapOpen] = useState(false)
+  const [verifyOpen, setVerifyOpen] = useState(false)
+  const [rewindOpen, setRewindOpen] = useState(false)
+  const [reviewing, setReviewing] = useState(false)
+  const [semanticConflicts, setSemanticConflicts] = useState<readonly SemanticConflict[]>([])
+  const [semanticLoading, setSemanticLoading] = useState(false)
+  const [semanticScanned, setSemanticScanned] = useState(false)
   const [followPulseNonce, setFollowPulseNonce] = useState(0)
 
   const tabsScrollRef = useRef<HTMLDivElement>(null)
   const overlapBoxRef = useRef<HTMLDivElement>(null)
+  const verifyBoxRef = useRef<HTMLDivElement>(null)
+  const rewindBoxRef = useRef<HTMLDivElement>(null)
+  const semanticSeqRef = useRef(0)
+
+  useEffect(() => installIdeAutoVerifyHook(), [])
+
+  useEffect(() => {
+    setVerifyOpen(false)
+    setRewindOpen(false)
+  }, [threadId])
+
+  useEffect(() => {
+    if (!verifyOpen) return
+    const onDown = (event: MouseEvent): void => {
+      if (verifyBoxRef.current !== null && !verifyBoxRef.current.contains(event.target as Node)) setVerifyOpen(false)
+    }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") setVerifyOpen(false)
+    }
+    document.addEventListener("mousedown", onDown)
+    window.addEventListener("keydown", onKey)
+    return () => {
+      document.removeEventListener("mousedown", onDown)
+      window.removeEventListener("keydown", onKey)
+    }
+  }, [verifyOpen])
+
+  useEffect(() => {
+    if (!rewindOpen) return
+    const onDown = (event: MouseEvent): void => {
+      if (rewindBoxRef.current !== null && !rewindBoxRef.current.contains(event.target as Node)) setRewindOpen(false)
+    }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") setRewindOpen(false)
+    }
+    document.addEventListener("mousedown", onDown)
+    window.addEventListener("keydown", onKey)
+    return () => {
+      document.removeEventListener("mousedown", onDown)
+      window.removeEventListener("keydown", onKey)
+    }
+  }, [rewindOpen])
   const prevFollowRef = useRef<{ threadId?: string; paths: Set<string>; changeCount: number }>({ paths: new Set(), changeCount: 0 })
   const refsSeqRef = useRef(0)
   const callsSeqRef = useRef(0)
@@ -169,15 +225,25 @@ export function IdeWorkspace() {
     () => (git.status?.entries ?? []).filter((e) => e.index !== "D" && e.worktree !== "D" && !isSensitiveIdePath(e.path)).map((e) => e.path),
     [git.status?.entries],
   )
+  const protectedHits = useMemo(
+    () => protectedPathHits(changedPaths, guardrails.protectedPaths),
+    [changedPaths, guardrails.protectedPaths],
+  )
+  const overFileLimit = changedPaths.length > guardrails.maxFilesPerTurn
 
-  // Section 2: Worktree Collision Radar — detect overlapping modified files across sibling threads in the same project.
-  const worktreeOverlaps = useMemo(() => {
-    if (threadId === undefined || thread === undefined || changedPaths.length === 0) return []
-    const mySet = new Set(changedPaths)
+  // Section 2 + Phase 2: Worktree Collision Radar — track sibling changed paths for both direct overlaps and lazy FCG semantic scans.
+  const siblingChanges = useMemo(() => {
+    if (threadId === undefined || thread === undefined) return []
     const siblings = allThreads.filter((t) => t.id !== threadId && t.projectId === thread.projectId && t.archived !== true)
     if (siblings.length === 0) return []
     const runtimeSnapshot = get().runtime
-    const byFile = new Map<string, { readonly threadId: string; readonly title: string; readonly branch: string; readonly status: ReturnType<typeof useApp.getState>["runtime"][string]["timeline"]["status"] }[]>()
+    const out: {
+      readonly threadId: string
+      readonly title: string
+      readonly branch: string
+      readonly status: ReturnType<typeof useApp.getState>["runtime"][string]["timeline"]["status"]
+      readonly paths: readonly string[]
+    }[] = []
     for (const sib of siblings) {
       const sibPaths = new Set<string>()
       for (const entry of allGit[sib.id]?.status?.entries ?? []) {
@@ -191,17 +257,58 @@ export function IdeWorkspace() {
           }
         }
       }
-      const sibStatus = runtimeSnapshot[sib.id]?.timeline.status ?? "idle"
-      const sibBranch = sib.worktree?.branch ?? allGit[sib.id]?.status?.branch ?? "HEAD"
-      for (const path of sibPaths) {
+      if (sibPaths.size === 0) continue
+      out.push({
+        threadId: sib.id,
+        title: sib.titled ? sib.title : "New thread",
+        branch: sib.worktree?.branch ?? allGit[sib.id]?.status?.branch ?? "HEAD",
+        status: runtimeSnapshot[sib.id]?.timeline.status ?? "idle",
+        paths: [...sibPaths],
+      })
+    }
+    return out
+  }, [threadId, thread, allThreads, allGit, siblingRuntimeSig])
+
+  const worktreeOverlaps = useMemo(() => {
+    if (changedPaths.length === 0 || siblingChanges.length === 0) return []
+    const mySet = new Set(changedPaths)
+    const byFile = new Map<string, { readonly threadId: string; readonly title: string; readonly branch: string; readonly status: ReturnType<typeof useApp.getState>["runtime"][string]["timeline"]["status"] }[]>()
+    for (const sib of siblingChanges) {
+      for (const path of sib.paths) {
         if (!mySet.has(path)) continue
         const list = byFile.get(path) ?? []
-        list.push({ threadId: sib.id, title: sib.titled ? sib.title : "New thread", branch: sibBranch, status: sibStatus })
+        list.push({ threadId: sib.threadId, title: sib.title, branch: sib.branch, status: sib.status })
         byFile.set(path, list)
       }
     }
     return [...byFile.entries()].map(([path, threads]) => ({ path, threads })).slice(0, 30)
-  }, [threadId, thread, changedPaths, allThreads, allGit, siblingRuntimeSig])
+  }, [changedPaths, siblingChanges])
+
+  useEffect(() => {
+    semanticSeqRef.current += 1
+    setSemanticConflicts([])
+    setSemanticScanned(false)
+    setSemanticLoading(false)
+  }, [threadId, workspaceRoot, changedPaths.length, siblingChanges.length])
+
+  const runSemanticScan = (): void => {
+    if (workspaceRoot === undefined || changedPaths.length === 0 || siblingChanges.length === 0) return
+    const seq = ++semanticSeqRef.current
+    setSemanticLoading(true)
+    void scanSemanticConflicts(workspaceRoot, changedPaths, siblingChanges)
+      .then((hits) => {
+        if (semanticSeqRef.current !== seq) return
+        setSemanticConflicts(hits)
+        setSemanticScanned(true)
+        setSemanticLoading(false)
+      })
+      .catch(() => {
+        if (semanticSeqRef.current !== seq) return
+        setSemanticConflicts([])
+        setSemanticScanned(true)
+        setSemanticLoading(false)
+      })
+  }
 
   useEffect(() => {
     if (!overlapOpen) return
@@ -595,6 +702,15 @@ export function IdeWorkspace() {
 
         <div className="ide-topbar-actions">
           <IconButton
+            label={swarmBoardOpen ? "Back to Editor" : "Swarm Mission Control"}
+            size="sm"
+            active={swarmBoardOpen}
+            disabled={project === undefined}
+            onClick={toggleIdeSwarmBoard}
+          >
+            <Layers size={14} />
+          </IconButton>
+          <IconButton
             label="Quick Open files & symbols"
             kbd="mod+p"
             size="sm"
@@ -679,7 +795,9 @@ export function IdeWorkspace() {
           )}
 
           <div className="ide-editor-main">
-            {activeTab === undefined ? (
+            {swarmBoardOpen ? (
+              <IdeSwarmBoard projectId={project?.id} activeThreadId={threadId} />
+            ) : activeTab === undefined ? (
               <EmptyState icon={<Code2 size={22} />} title="Runrail IDE">
                 Pick a file from the left tree, press {shortcut("mod+p")} to quick-open files or @symbols, or keep editing alongside your active Agent thread on the right.
                 {threadId === undefined && project !== undefined && (
@@ -873,27 +991,44 @@ export function IdeWorkspace() {
             <span className="ide-status-dot" />
             <span>{lspStatus?.available ? "FCG LSP" : "FCG Graph"}</span>
           </span>
-          {worktreeOverlaps.length > 0 && (
+          {(worktreeOverlaps.length > 0 || (changedPaths.length > 0 && siblingChanges.length > 0)) && (
             <div ref={overlapBoxRef} className="ide-overlap-wrap">
               <button
                 type="button"
-                className={cx("ide-sb-btn", "ide-sb-overlap", overlapOpen && "is-active")}
-                title="Sibling worktrees modified the same files"
+                className={cx("ide-sb-btn", (worktreeOverlaps.length > 0 || semanticConflicts.length > 0) && "ide-sb-overlap", overlapOpen && "is-active")}
+                title="Worktree Collision Radar & FCG Semantic Conflict Scan"
                 aria-expanded={overlapOpen}
                 onClick={() => setOverlapOpen((v) => !v)}
               >
                 <AlertTriangle size={12} />
                 <span>
-                  {worktreeOverlaps.length} overlap{worktreeOverlaps.length === 1 ? "" : "s"}
+                  {worktreeOverlaps.length > 0
+                    ? `${String(worktreeOverlaps.length)} overlap${worktreeOverlaps.length === 1 ? "" : "s"}`
+                    : semanticConflicts.length > 0
+                      ? `${String(semanticConflicts.length)} semantic`
+                      : "Radar"}
                 </span>
               </button>
               {overlapOpen && (
                 <div className="ide-overlap-popover" role="dialog" aria-label="Worktree file overlaps">
                   <div className="ide-overlap-head">
                     <span>Worktree Collision Radar</span>
-                    <span className="muted">{worktreeOverlaps.length} file{worktreeOverlaps.length === 1 ? "" : "s"}</span>
+                    {workspaceRoot !== undefined && (
+                      <button
+                        type="button"
+                        className="ide-pin-btn"
+                        disabled={semanticLoading}
+                        onClick={runSemanticScan}
+                      >
+                        {semanticLoading ? <Spinner size={10} /> : <Sparkles size={10} />}
+                        <span>FCG Scan</span>
+                      </button>
+                    )}
                   </div>
                   <div className="ide-overlap-list">
+                    {worktreeOverlaps.length === 0 && (
+                      <div className="sidebar-note">No direct file overlaps with sibling worktrees.</div>
+                    )}
                     {worktreeOverlaps.map((ov) => (
                       <div key={ov.path} className="ide-overlap-item">
                         <button
@@ -909,25 +1044,91 @@ export function IdeWorkspace() {
                         </button>
                         <div className="ide-overlap-siblings">
                           {ov.threads.map((sib) => (
-                            <button
-                              key={sib.threadId}
-                              type="button"
-                              className="ide-overlap-sib"
-                              title={`Switch to ${sib.title} (${sib.branch})`}
-                              onClick={() => {
-                                setOverlapOpen(false)
-                                openThread(sib.threadId)
-                              }}
-                            >
-                              {sib.status !== "idle" && <StatusIcon status={sib.status} size={11} />}
-                              <span className="ide-overlap-sib-name">{sib.title}</span>
-                              <span className="ide-overlap-sib-branch">{sib.branch}</span>
-                              {sib.status !== "idle" && <span className="muted">{statusLabel(sib.status)}</span>}
-                            </button>
+                            <div key={sib.threadId} className="ide-overlap-sib-row">
+                              <button
+                                type="button"
+                                className="ide-overlap-sib"
+                                title={`Switch to ${sib.title} (${sib.branch})`}
+                                onClick={() => {
+                                  setOverlapOpen(false)
+                                  openThread(sib.threadId)
+                                }}
+                              >
+                                {sib.status !== "idle" && <StatusIcon status={sib.status} size={11} />}
+                                <span className="ide-overlap-sib-name">{sib.title}</span>
+                                <span className="ide-overlap-sib-branch">{sib.branch}</span>
+                              </button>
+                              {threadId !== undefined && (
+                                <button
+                                  type="button"
+                                  className="ide-overlap-resolve"
+                                  title="Draft reconciliation prompt comparing both diffs"
+                                  onClick={() => {
+                                    setOverlapOpen(false)
+                                    void openResolverDraft(threadId, ov.path, sib.threadId)
+                                  }}
+                                >
+                                  Resolve
+                                </button>
+                              )}
+                            </div>
                           ))}
                         </div>
                       </div>
                     ))}
+                    {semanticScanned && (
+                      <div className="ide-overlap-sec">
+                        <div className="ide-overlap-sec-title">FCG Semantic Blast-Radius ({semanticConflicts.length})</div>
+                        {semanticConflicts.length === 0 ? (
+                          <div className="sidebar-note">No transitive cross-worktree conflicts detected.</div>
+                        ) : (
+                          semanticConflicts.map((sc) => (
+                            <div key={sc.path} className="ide-overlap-item">
+                              <button
+                                type="button"
+                                className="ide-overlap-file"
+                                onClick={() => {
+                                  if (threadId !== undefined) openIdeFile(threadId, sc.path)
+                                  setOverlapOpen(false)
+                                }}
+                              >
+                                <FileText size={12} />
+                                <span>{sc.path}</span>
+                              </button>
+                              <div className="ide-overlap-siblings">
+                                {sc.siblings.map((sib) => (
+                                  <div key={sib.threadId} className="ide-overlap-sib-row">
+                                    <button
+                                      type="button"
+                                      className="ide-overlap-sib"
+                                      onClick={() => {
+                                        setOverlapOpen(false)
+                                        openThread(sib.threadId)
+                                      }}
+                                    >
+                                      <span className="ide-overlap-sib-name">{sib.title}</span>
+                                      <span className="ide-overlap-sib-branch">{sib.branch}</span>
+                                    </button>
+                                    {threadId !== undefined && (
+                                      <button
+                                        type="button"
+                                        className="ide-overlap-resolve"
+                                        onClick={() => {
+                                          setOverlapOpen(false)
+                                          void openResolverDraft(threadId, sc.path, sib.threadId)
+                                        }}
+                                      >
+                                        Resolve
+                                      </button>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -944,6 +1145,162 @@ export function IdeWorkspace() {
             <Eye size={12} />
             <span>Follow</span>
           </button>
+          {threadId !== undefined && workspaceRoot !== undefined && (
+            <div ref={verifyBoxRef} className="ide-overlap-wrap">
+              <button
+                type="button"
+                className={cx(
+                  "ide-sb-btn",
+                  "ide-sb-verify",
+                  testingState?.status === "passed" && "is-pass",
+                  (testingState?.status === "failed" || testingState?.status === "halted") && "is-fail",
+                  testingState?.status === "running" && "is-running",
+                  testingState?.verifyBeforeDone && testingState.status === "idle" && "is-on",
+                  verifyOpen && "is-active",
+                )}
+                title="Per-worktree Auto-Verify Gate & Adversarial Review"
+                aria-expanded={verifyOpen}
+                onClick={() => setVerifyOpen((v) => !v)}
+              >
+                {testingState?.status === "running" ? <Spinner size={11} /> : <ShieldCheck size={12} />}
+                <span>
+                  {testingState?.status === "running"
+                    ? "Verifying…"
+                    : testingState?.status === "passed"
+                      ? "Verified"
+                      : testingState?.status === "halted"
+                        ? "Halted"
+                        : testingState?.status === "failed"
+                          ? `Fail ${String(testingState.retriesUsed)}/${String(testingState.maxRetries)}`
+                          : testingState?.verifyBeforeDone
+                            ? "Auto-Verify"
+                            : "Verify"}
+                </span>
+              </button>
+              {verifyOpen && (
+                <div className="ide-overlap-popover ide-verify-popover" role="dialog" aria-label="Verification and review controls">
+                  <div className="ide-overlap-head">
+                    <span>Verification Gate</span>
+                    <span className="muted">{testingState?.status ?? "idle"}</span>
+                  </div>
+                  <div className="ide-overlap-list">
+                    <label className="ide-verify-toggle">
+                      <input
+                        type="checkbox"
+                        checked={testingState?.verifyBeforeDone === true}
+                        onChange={(e) => setVerifyBeforeDone(threadId, e.target.checked)}
+                      />
+                      <span>Auto-verify after every agent turn (max {String(testingState?.maxRetries ?? 3)} retries)</span>
+                    </label>
+                    {testingState?.haltedReason !== undefined && (
+                      <div className="ide-verify-halt">{testingState.haltedReason}</div>
+                    )}
+                    <div className="ide-verify-actions">
+                      <button
+                        type="button"
+                        className="ide-agent-action"
+                        disabled={testingState?.status === "running"}
+                        onClick={() => {
+                          setVerifyOpen(false)
+                          void runIdeVerification(threadId, workspaceRoot, "suite", false)
+                        }}
+                      >
+                        <Play size={11} /> Run Verify
+                      </button>
+                      <button
+                        type="button"
+                        className="ide-pin-btn"
+                        disabled={reviewing}
+                        onClick={() => {
+                          setReviewing(true)
+                          setVerifyOpen(false)
+                          void runIdeAdversarialReview(threadId, workspaceRoot).finally(() => setReviewing(false))
+                        }}
+                      >
+                        <Sparkles size={11} /> Adversarial Review
+                      </button>
+                      {((testingState?.retriesUsed ?? 0) > 0 || testingState?.status === "halted") && (
+                        <button
+                          type="button"
+                          className="ide-pin-btn"
+                          onClick={() => resetVerificationRetries(threadId)}
+                        >
+                          <RotateCcw size={10} /> Reset
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          {(protectedHits.length > 0 || overFileLimit) && (
+            <button
+              type="button"
+              className="ide-sb-btn ide-sb-guardrail"
+              title={[
+                protectedHits.length > 0 ? `Protected paths modified: ${protectedHits.slice(0, 5).join(", ")}` : "",
+                overFileLimit ? `${String(changedPaths.length)} files changed (limit ${String(guardrails.maxFilesPerTurn)})` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              onClick={() => {
+                if (!swarmBoardOpen) toggleIdeSwarmBoard()
+              }}
+            >
+              <ShieldAlert size={12} />
+              <span>
+                {protectedHits.length > 0
+                  ? `${String(protectedHits.length)} protected`
+                  : `${String(changedPaths.length)}/${String(guardrails.maxFilesPerTurn)} files`}
+              </span>
+            </button>
+          )}
+          {threadId !== undefined && (
+            <div ref={rewindBoxRef} className="ide-overlap-wrap">
+              <button
+                type="button"
+                className={cx("ide-sb-btn", rewindOpen && "is-active")}
+                title="Turn Checkpoints & Instant Rewind"
+                aria-expanded={rewindOpen}
+                onClick={() => setRewindOpen((v) => !v)}
+              >
+                <History size={12} />
+                <span>Rewind</span>
+              </button>
+              {rewindOpen && (
+                <div className="ide-overlap-popover" role="dialog" aria-label="Turn checkpoints">
+                  <div className="ide-overlap-head">
+                    <span>Turn Checkpoints</span>
+                    <span className="muted">Rewind</span>
+                  </div>
+                  <div className="ide-overlap-list">
+                    {(() => {
+                      const checkpoints = listRewindCheckpoints(threadId)
+                      if (checkpoints.length === 0) {
+                        return <div className="sidebar-note">No turn checkpoints recorded for this thread yet.</div>
+                      }
+                      return checkpoints.map((cp, idx) => (
+                        <button
+                          key={cp.key}
+                          type="button"
+                          className="ide-rewind-item"
+                          onClick={() => {
+                            setRewindOpen(false)
+                            void openRewind(threadId, cp.key, false)
+                          }}
+                        >
+                          <span className="ide-rewind-turn">#{String(checkpoints.length - idx)}</span>
+                          <span className="ide-rewind-prompt">{cp.preview}</span>
+                        </button>
+                      ))
+                    })()}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          <IdeAttentionPopover />
         </div>
 
         <div className="ide-sb-group">

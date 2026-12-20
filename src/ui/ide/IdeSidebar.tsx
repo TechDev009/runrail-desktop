@@ -1,10 +1,11 @@
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, FolderPlus, GitBranch, ListTree, RefreshCw, Search, SquarePen, X } from "lucide-react"
+import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, FolderPlus, GitBranch, ListTree, Lock, RefreshCw, Search, ShieldCheck, SquarePen, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { pickProject, startNewThread } from "../../app/actions"
 import { useFiles } from "../../app/catalog"
 import { fcgFetchOutline, sanitizeFcgQuery } from "../../app/fcg"
 import { openIdeFile, resolveIdeThreadId, setIdeSidebarTab, useIde, type IdeSidebarTab } from "../../app/ide"
+import { buildAgentPresenceMap, ownerThreadsForPath, presenceSignature, runIdeAdversarialReview, useIdeSwarm, type AgentPresence } from "../../app/ideSwarm"
 import { get, openThread, useApp } from "../../app/store"
 import { getHost } from "../../host"
 import type { FcgFindHit, FcgLspSymbol, FcgOutlineEntry } from "../../host/types"
@@ -211,11 +212,11 @@ export function IdeSidebar() {
           )}
         </div>
       ) : sidebarTab === "files" ? (
-        <IdeFilesTab threadId={threadId} projectId={thread?.projectId} gitEntries={git.status?.entries ?? []} />
+        <IdeFilesTab threadId={threadId} projectId={thread?.projectId} projectRoot={project?.path} gitEntries={git.status?.entries ?? []} />
       ) : sidebarTab === "search" ? (
         <IdeSearchTab threadId={threadId} workspaceRoot={workspaceRoot} />
       ) : sidebarTab === "git" ? (
-        <IdeGitTab threadId={threadId} entries={git.status?.entries ?? []} />
+        <IdeGitTab threadId={threadId} workspaceRoot={workspaceRoot} entries={git.status?.entries ?? []} />
       ) : (
         <IdeOutlineTab threadId={threadId} workspaceRoot={workspaceRoot} />
       )}
@@ -226,13 +227,38 @@ export function IdeSidebar() {
 function IdeFilesTab({
   threadId,
   projectId,
+  projectRoot,
   gitEntries,
 }: {
   readonly threadId: string
   readonly projectId?: string
+  readonly projectRoot?: string
   readonly gitEntries: readonly GitEntry[]
 }) {
   const files = useFiles(threadId, projectId, true)
+  const allThreads = useApp((state) => state.threads)
+  const scopesByThread = useIdeSwarm((state) => state.scopesByThread)
+  const hasAnyScopes = useMemo(() => Object.values(scopesByThread).some((s) => s.length > 0), [scopesByThread])
+  const presenceSig = useApp((state) => presenceSignature(projectId, threadId, state.threads, state.runtime))
+  const presenceMap = useMemo(() => {
+    const state = get()
+    return buildAgentPresenceMap(projectId, threadId, state.threads, state.runtime, projectRoot)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, threadId, projectRoot, presenceSig])
+  const presenceDirs = useMemo(() => {
+    const dirs = new Map<string, AgentPresence>()
+    for (const [path, agents] of presenceMap.entries()) {
+      const first = agents[0]
+      if (first === undefined) continue
+      let slash = path.lastIndexOf("/")
+      while (slash > 0) {
+        const dir = path.slice(0, slash)
+        if (!dirs.has(dir)) dirs.set(dir, first)
+        slash = path.lastIndexOf("/", slash - 1)
+      }
+    }
+    return dirs
+  }, [presenceMap])
   const activeTabKey = useIde((state) => state.activeTabKey)
   const activePath = useIde((state) => state.openTabs.find((t) => t.key === state.activeTabKey)?.path)
   const [query, setQuery] = useState("")
@@ -341,10 +367,26 @@ function IdeFilesTab({
             matches.map((entry) => {
               const letter = gitLetter(statusMap.get(entry.path))
               const active = activeTabKey !== undefined && activePath === entry.path
+              const activeAgents = presenceMap.get(entry.path)
+              const siblingOwners = hasAnyScopes
+                ? ownerThreadsForPath(projectId, entry.path, allThreads, scopesByThread).filter((o) => o.threadId !== threadId)
+                : []
               return (
                 <button key={entry.path} type="button" className={cx("ide-tree-row", active && "is-active")} onClick={() => openIdeFile(threadId, entry.path)} title={entry.path}>
                   <FileText size={13} className="ide-tree-icon" />
                   <span className={cx("ide-tree-name", letter !== undefined && `change-${letter.letter}`)}>{basename(entry.path)}</span>
+                  {siblingOwners.length > 0 && (
+                    <span className="ide-tree-lock" title={`Soft-locked by ${siblingOwners.map((o) => `${o.title} (${o.pattern})`).join(", ")}`}>
+                      <Lock size={10} />
+                    </span>
+                  )}
+                  {activeAgents !== undefined && activeAgents.length > 0 && (
+                    <span className="ide-tree-presence" title={activeAgents.map((a) => `${a.title} (${a.toolName})`).join(", ")}>
+                      {activeAgents.map((a) => (
+                        <span key={a.threadId} className={cx("ide-presence-dot", `is-c${String(a.colorIndex)}`)} />
+                      ))}
+                    </span>
+                  )}
                   <span className="ide-tree-dir">{entry.path.slice(0, Math.max(0, entry.path.length - basename(entry.path).length - 1))}</span>
                 </button>
               )
@@ -362,6 +404,11 @@ function IdeFilesTab({
               const letter = node.type === "file" ? gitLetter(statusMap.get(node.path)) : undefined
               const dirty = node.type === "directory" && dirtyDirs.has(node.path)
               const active = node.type === "file" && activeTabKey !== undefined && activePath === node.path
+              const fileAgents = node.type === "file" ? presenceMap.get(node.path) : undefined
+              const dirAgent = node.type === "directory" ? presenceDirs.get(node.path) : undefined
+              const siblingOwners = hasAnyScopes
+                ? ownerThreadsForPath(projectId, node.path, allThreads, scopesByThread).filter((o) => o.threadId !== threadId)
+                : []
               return (
                 <button
                   key={item.key}
@@ -386,6 +433,22 @@ function IdeFilesTab({
                     </>
                   )}
                   <span className={cx("ide-tree-name", dirty && "is-dirty", letter !== undefined && `change-${letter.letter}`)}>{node.name}</span>
+                  {siblingOwners.length > 0 && (
+                    <span className="ide-tree-lock" title={`Soft-locked by ${siblingOwners.map((o) => `${o.title} (${o.pattern})`).join(", ")}`}>
+                      <Lock size={10} />
+                    </span>
+                  )}
+                  {fileAgents !== undefined && fileAgents.length > 0 ? (
+                    <span className="ide-tree-presence" title={fileAgents.map((a) => `${a.title} (${a.toolName})`).join(", ")}>
+                      {fileAgents.map((a) => (
+                        <span key={a.threadId} className={cx("ide-presence-dot", `is-c${String(a.colorIndex)}`)} />
+                      ))}
+                    </span>
+                  ) : dirAgent !== undefined ? (
+                    <span className="ide-tree-presence" title={`Active agent in folder: ${dirAgent.title}`}>
+                      <span className={cx("ide-presence-dot", `is-c${String(dirAgent.colorIndex)}`)} />
+                    </span>
+                  ) : null}
                 </button>
               )
             })}
@@ -494,12 +557,27 @@ function IdeSearchTab({ threadId, workspaceRoot }: { readonly threadId: string; 
   )
 }
 
-function IdeGitTab({ threadId, entries }: { readonly threadId: string; readonly entries: readonly GitEntry[] }) {
+function IdeGitTab({ threadId, workspaceRoot, entries }: { readonly threadId: string; readonly workspaceRoot?: string; readonly entries: readonly GitEntry[] }) {
+  const [reviewing, setReviewing] = useState(false)
   return (
     <div className="ide-tab-panel">
       <div className="ide-panel-head">
-        <span>Worktree changes</span>
-        <span className="muted">{entries.length}</span>
+        <span>Worktree changes ({entries.length})</span>
+        {workspaceRoot !== undefined && entries.length > 0 && (
+          <button
+            type="button"
+            className="ide-pin-btn"
+            disabled={reviewing}
+            title="Run FCG blast-radius review and draft read-only adversarial review"
+            onClick={() => {
+              setReviewing(true)
+              void runIdeAdversarialReview(threadId, workspaceRoot).finally(() => setReviewing(false))
+            }}
+          >
+            {reviewing ? <Spinner size={10} /> : <ShieldCheck size={11} />}
+            <span>Review</span>
+          </button>
+        )}
       </div>
       <div className="sidebar-scroll">
         {entries.length === 0 ? (

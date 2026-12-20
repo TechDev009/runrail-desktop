@@ -2,7 +2,8 @@ import { ChevronDown, ChevronRight, Copy, FileText, Folder, Pin } from "lucide-r
 import { useEffect, useMemo, useRef, useState } from "react"
 import { loadFiles } from "../../app/catalog"
 import { isSensitiveIdePath, openIdeFile, toggleIdePinnedContext, useIde } from "../../app/ide"
-import { toast } from "../../app/store"
+import { buildAgentPresenceMap, presenceSignature } from "../../app/ideSwarm"
+import { get, openThread, toast, useApp } from "../../app/store"
 import type { FcgLspSymbol } from "../../host/types"
 import { basename, shortcut } from "../../lib/format"
 import type { WorkspaceEntry } from "../../protocol/schemas"
@@ -72,6 +73,13 @@ export function IdeBreadcrumb({
   const rootRef = useRef<HTMLDivElement>(null)
   const outlineInputRef = useRef<HTMLInputElement>(null)
   const pinnedItems = useIde((state) => state.pinnedContextByThread[threadId])
+  const presenceSig = useApp((state) => presenceSignature(projectId, threadId, state.threads, state.runtime))
+  const activeFileAgents = useMemo(() => {
+    const state = get()
+    const map = buildAgentPresenceMap(projectId, threadId, state.threads, state.runtime, workspaceRoot)
+    return map.get(path) ?? []
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, threadId, workspaceRoot, path, presenceSig])
 
   useEffect(() => {
     setOpenKey(null)
@@ -350,6 +358,22 @@ export function IdeBreadcrumb({
               </div>
             </div>
           )}
+        </span>
+      )}
+      {activeFileAgents.length > 0 && (
+        <span className="ide-bc-presence">
+          {activeFileAgents.slice(0, 2).map((agent) => (
+            <button
+              key={agent.threadId}
+              type="button"
+              className="ide-bc-presence-pill"
+              title={`${agent.title} is running ${agent.toolName} on this file — click to switch`}
+              onClick={() => openThread(agent.threadId)}
+            >
+              <span className={cx("ide-presence-dot", `is-c${String(agent.colorIndex)}`)} />
+              <span>{agent.title}</span>
+            </button>
+          ))}
         </span>
       )}
     </nav>
