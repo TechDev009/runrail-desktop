@@ -166,7 +166,7 @@ fn scale_point(point: (f64, f64), pixels: (u32, u32), size: (f64, f64)) -> (f64,
 /// Runs input calls on the share; a failed call means the desktop ended it.
 fn send<F>(input: impl FnOnce(Arc<Shared>) -> F) -> Result<(), String>
 where
-    F: std::future::Future<Output = Result<(), ashpd::Error>>,
+    F: Future<Output = Result<(), ashpd::Error>>,
 {
     let shared = current().ok_or(NOT_SHARED)?;
     let closed = shared.frames.closed.clone();

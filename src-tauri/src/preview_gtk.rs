@@ -294,6 +294,7 @@ fn matches(pressed: &Pressed, keys: &str) -> bool {
 /// WebKitGTK's DMA-BUF renderer shows blank or broken pages with NVIDIA's own driver and in VMware
 /// and VirtualBox guests; there it falls back to its older path. A value the person set wins.
 /// Call before any thread starts and before GTK does.
+#[allow(unsafe_code)]
 pub fn renderer_fallback() {
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_some() || std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_some() {
         return;
@@ -302,7 +303,10 @@ pub fn renderer_fallback() {
         .map(|cards| cards.flatten().filter_map(|card| std::fs::read_link(card.path().join("device/driver")).ok()).filter_map(|driver| driver.file_name().map(|name| name.to_string_lossy().into_owned())).collect())
         .unwrap_or_default();
     if needs_fallback(std::path::Path::new("/proc/driver/nvidia/version").exists(), &drivers) {
-        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        // SAFETY: Called at startup before any worker thread spawns or GTK reads the environment.
+        unsafe {
+            std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        }
     }
 }
 

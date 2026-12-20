@@ -980,7 +980,7 @@ mod win_pipe {
         }
 
         let sa = SECURITY_ATTRIBUTES {
-            nLength: u32::try_from(std::mem::size_of::<SECURITY_ATTRIBUTES>()).unwrap_or(0),
+            nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>()).unwrap_or(0),
             lpSecurityDescriptor: sd,
             bInheritHandle: 0,
         };
