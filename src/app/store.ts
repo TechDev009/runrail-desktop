@@ -118,10 +118,10 @@ export type View =
   | { readonly kind: "thread" }
   | { readonly kind: "reviews" }
   | { readonly kind: "issues" }
-  /** Setups and their runs; `runId` opens one run. */
-  | { readonly kind: "agents"; readonly runId?: string }
-  | { readonly kind: "evals"; readonly runId?: string }
-  | { readonly kind: "memory" }
+  /** Setups and their runs; `runId` opens one run, `setupId` opens one setup. */
+  | { readonly kind: "agents"; readonly projectId?: string; readonly setupId?: string; readonly runId?: string }
+  | { readonly kind: "evals"; readonly projectId?: string; readonly runId?: string }
+  | { readonly kind: "memory"; readonly projectId?: string; readonly scope?: "project" | "person" | "external"; readonly memoryScope?: string }
   | { readonly kind: "usage" }
   /** A day's threads; `day` is a local "YYYY-MM-DD", today when absent. */
   | { readonly kind: "today"; readonly day?: string }
@@ -129,8 +129,8 @@ export type View =
   | { readonly kind: "machines" }
   /** Workflows: a project's, one workflow, one of its runs. */
   | { readonly kind: "workflows"; readonly projectId?: string; readonly workflowId?: string; readonly runId?: string }
-  /** Local-first persistent bots; `botId` opens one bot. */
-  | { readonly kind: "bots"; readonly botId?: string }
+  /** Local-first persistent bots; `botId` opens one bot, `botTemplate` opens create mode prefilled. */
+  | { readonly kind: "bots"; readonly projectId?: string; readonly botId?: string; readonly botTemplate?: string }
   /** Integrations: connectors, MCP servers, who may use what, plugins and skills. */
   | { readonly kind: "integrations"; readonly section?: "connectors" | "mcp" | "grants" | "extensions" }
   | { readonly kind: "compare"; readonly groupId: string }
@@ -172,7 +172,25 @@ export interface Toast {
 }
 
 /** Settings sections; "connections" opens the Models section at its connections. */
-export type SettingsSection = "general" | "ai" | "voice" | "instructions" | "models" | "connections" | "permissions" | "skills" | "mcp" | "agents" | "projects" | "import" | "shortcuts" | "developer"
+export type SettingsSection =
+  | "general"
+  | "notifications"
+  | "background"
+  | "updates"
+  | "ai"
+  | "voice"
+  | "instructions"
+  | "memory"
+  | "models"
+  | "connections"
+  | "permissions"
+  | "skills"
+  | "mcp"
+  | "agents"
+  | "projects"
+  | "import"
+  | "shortcuts"
+  | "developer"
 
 export interface AppState extends DesktopState {
   readonly loaded: boolean

@@ -7,7 +7,7 @@ import { clearPageComments, pageCommentsBlock, removePageComment, usePageComment
 import { getThreadBuffers } from "../../app/contextBuffers"
 import { ContextGroupBar } from "./ContextGroupBar"
 import { useCatalog, useFiles } from "../../app/catalog"
-import { commandName, runSetupOn, runWorkflowNow, useRunnables } from "../../app/composerRuns"
+import { commandName, runSetupOn, runWorkflowNow, runWorkflowOn, useRunnables } from "../../app/composerRuns"
 import { threadContext } from "../../app/threadMention"
 import type { ThreadMeta } from "../../app/persist"
 import { cancel, compactThread, editQueued, send, setAccess, setMode, setModel, setFastMode, setSelection, steer } from "../../app/engines"
@@ -34,7 +34,7 @@ import { isImage, prepareImage, type PreparedImage } from "../../lib/images"
 import { isBusy } from "../../thread/reducer"
 import { Button, cx, IconButton, Spinner } from "../common"
 import { useProject, useRuntime, useThread } from "../hooks"
-import { AccessMenu, AddMenu, GoalChip, SetupMenu, TokenChip, WorktreeMenu, type ComposerToken } from "./ComposerMenus"
+import { AccessMenu, AddMenu, GoalChip, SetupMenu, TokenChip, WorktreeMenu, type ComposerRunner, type ComposerToken } from "./ComposerMenus"
 import { ContextRing } from "./ContextRing"
 import { ModelPicker } from "./ModelPicker"
 import { MicButton, TalkButton, useTalkAvailable } from "./Voice"
@@ -276,11 +276,12 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
   const chooseMode = (value: ThreadMode): void => (threadId === undefined ? setConfig((current) => ({ ...current, mode: value })) : setMode(threadId, value))
   const chooseAccess = (value: Access): void => (threadId === undefined ? setConfig((current) => ({ ...current, ...withAccess(current, value) })) : setAccess(threadId, value))
   const chooseGoal = (on: boolean): void => chooseMode(on ? "goal" : "agent")
-  const setupChosen = tokens.find((token) => token.kind === "setup")
-  // The footer's setup chip shows the chosen setup where it is offered.
-  const chipTokens = project?.git === true ? tokens.filter((token) => token.kind !== "setup") : tokens
-  const chooseSetup = (setup: { readonly id: string; readonly name: string } | undefined): void => {
-    setTokens((current) => [...current.filter((token) => token.kind !== "setup"), ...(setup === undefined ? [] : [{ kind: "setup" as const, ...setup }])])
+  const runnerChosenToken = tokens.find((token): token is ComposerToken & { readonly kind: "setup" | "workflow" } => token.kind === "setup" || token.kind === "workflow")
+  const setupChosen: ComposerRunner | undefined = runnerChosenToken === undefined ? undefined : { kind: runnerChosenToken.kind, id: runnerChosenToken.id, name: runnerChosenToken.name }
+  // The footer's workflow/setup chip shows the chosen runner where it is offered.
+  const chipTokens = project?.git === true ? tokens.filter((token) => token.kind !== "setup" && token.kind !== "workflow") : tokens
+  const chooseSetup = (runner: ComposerRunner | undefined): void => {
+    setTokens((current) => [...current.filter((token) => token.kind !== "setup" && token.kind !== "workflow"), ...(runner === undefined ? [] : [runner])])
     inputRef.current?.focus()
   }
   const addToken = (token: ComposerToken): void => {
@@ -400,15 +401,26 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
       if (canCompact) list.push({ id: "compact", label: "/compact", detail: "Summarize context to free up room", icon: <Slash size={14} />, run: () => void compactThread(threadId) })
       if (shareOffered(prefs.developer)) list.push({ id: "share", label: "/share", detail: "Make a content-free share record of this thread", icon: <Slash size={14} />, run: () => openDialog({ kind: "share", threadId }) })
     }
-    // Saved setups run on the message; saved workflows start at once. Both come before skills.
+    // Saved workflows (task-input workflows bind to the message; others start at once) and legacy setups come before skills.
     const free = (label: string): boolean => !list.some((item) => item.label === label)
-    for (const setup of runnables.setups) {
-      const label = `/${commandName(setup.name)}`
-      if (free(label)) list.push({ id: `setup:${setup.id}`, label, detail: `Run the ${setup.name} setup on your message`, icon: <Bot size={14} />, run: () => setTokens((current) => [...current.filter((token) => token.kind !== "setup"), { kind: "setup", id: setup.id, name: setup.name }]) })
-    }
     for (const workflow of runnables.workflows) {
       const label = `/${commandName(workflow.name)}`
-      if (free(label)) list.push({ id: `workflow:${workflow.id}`, label, detail: `Run the ${workflow.name} workflow now`, icon: <Workflow size={14} />, run: () => void runWorkflowNow(projectId, workflow) })
+      if (!free(label)) continue
+      if (workflow.input === "task") {
+        list.push({
+          id: `workflow:${workflow.id}`,
+          label,
+          detail: `Run ${workflow.name} on your message`,
+          icon: <Workflow size={14} />,
+          run: () => setTokens((current) => [...current.filter((token) => token.kind !== "setup" && token.kind !== "workflow"), { kind: "workflow", id: workflow.id, name: workflow.name }]),
+        })
+      } else {
+        list.push({ id: `workflow:${workflow.id}`, label, detail: `Run the ${workflow.name} workflow now`, icon: <Workflow size={14} />, run: () => void runWorkflowNow(projectId, workflow) })
+      }
+    }
+    for (const setup of runnables.setups) {
+      const label = `/${commandName(setup.name)}`
+      if (free(label)) list.push({ id: `setup:${setup.id}`, label, detail: `Run the ${setup.name} setup on your message`, icon: <Bot size={14} />, run: () => setTokens((current) => [...current.filter((token) => token.kind !== "setup" && token.kind !== "workflow"), { kind: "setup", id: setup.id, name: setup.name }]) })
     }
     for (const skill of catalog.skills) {
       if (skill.enabled === false) continue
@@ -508,17 +520,19 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
       exact.run()
       return
     }
-    const setupToken = tokens.find((token) => token.kind === "setup")
-    if (setupToken !== undefined) {
+    const runnerToken = tokens.find((token) => token.kind === "setup" || token.kind === "workflow")
+    if (runnerToken !== undefined) {
       if (value.length === 0 || project === undefined) {
-        toast("info", `Describe the task for ${setupToken.name}, then send it`)
+        toast("info", `Describe the task for ${runnerToken.name}, then send it`)
         return
       }
       setText("")
       clearPastes()
       setTokens([])
       // A new thread's Local checkout choice holds for the run; from a thread it gets its own worktree.
-      void runSetupOn(project, setupToken, value, threadId === undefined && !config.worktree)
+      const checkout = threadId === undefined && !config.worktree
+      if (runnerToken.kind === "workflow") void runWorkflowOn(project, runnerToken, value, checkout)
+      else void runSetupOn(project, runnerToken, value, checkout)
       return
     }
     if (problem !== undefined) {

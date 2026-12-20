@@ -30,6 +30,7 @@ import { BACKEND_LABELS, PERMISSION_LABELS, type PermissionPreset } from "../../
 import type { Selection } from "../../app/picker"
 import { loadSetups, roleSelection, useSetups } from "../../app/setups"
 import { useWords } from "../../app/platformWords"
+import { openUrl } from "../../app/actions"
 import { activeProject, openThread, projectById, set, startSelection, toast, useApp } from "../../app/store"
 import {
   active,
@@ -41,6 +42,7 @@ import {
   draftOf,
   enableWorkflow,
   loadWorkflows,
+  loadWorkflowTemplates,
   runWorkflow,
   saveWorkflow,
   stopWorkflowRun,
@@ -50,7 +52,7 @@ import {
 } from "../../app/workflowRuns"
 import { toHostError } from "../../host"
 import { duration, timeAgo } from "../../lib/format"
-import type { SetupInfo, SetupRole, WorkflowInfo, WorkflowRun, WorkflowRunRecord, WorkflowSchedule, WorkflowStep, WorkflowTrigger } from "../../protocol/schemas"
+import { isWorkflowEvalEligible, type SetupInfo, type SetupRole, type WorkflowInfo, type WorkflowRun, type WorkflowRunRecord, type WorkflowSchedule, type WorkflowStep, type WorkflowTemplate, type WorkflowTrigger } from "../../protocol/schemas"
 import { Button, CopyButton, cx, EmptyState, IconButton, Menu, ProjectBadge, Segmented, Select, Spinner, Tabs, Toggle, useTicker } from "../common"
 import { templateDraft, WORKFLOW_TEMPLATES } from "../../app/workflowTemplates"
 import { RunsOnSelect } from "../RunsOnSelect"
@@ -63,13 +65,38 @@ import { ProjectPicker } from "./ProjectPicker"
  */
 
 const NEW = "new"
+const MEMORY_SCOPE_RE = /^bot:[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
 
-export function WorkflowsView({ projectId: wantedProject, workflowId, runId }: { readonly projectId?: string | undefined; readonly workflowId?: string | undefined; readonly runId?: string | undefined }) {
+export type WorkflowFilter = "all" | "task" | "always-on" | "scheduled" | "proposed"
+
+function matchesFilter(workflow: WorkflowInfo, filter: WorkflowFilter): boolean {
+  if (filter === "all") return true
+  if (filter === "proposed") return workflow.state === "proposed"
+  if (filter === "task") return workflow.input === "task" || workflow.kind === "setup"
+  if (filter === "always-on") return workflow.kind === "bot" || workflow.persona !== undefined || workflow.trigger.kind === "pr-review-requested" || workflow.trigger.kind === "pr-opened" || workflow.trigger.kind === "github-issue-opened" || workflow.trigger.kind === "webhook"
+  return workflow.trigger.kind === "schedule"
+}
+
+export function WorkflowsView({
+  projectId: wantedProject,
+  workflowId,
+  runId,
+  initialFilter,
+  initialTemplate,
+}: {
+  readonly projectId?: string | undefined
+  readonly workflowId?: string | undefined
+  readonly runId?: string | undefined
+  readonly initialFilter?: WorkflowFilter | undefined
+  readonly initialTemplate?: string | undefined
+}) {
   const projects = useApp((state) => state.projects)
   const words = useWords()
   const [projectId, setProjectId] = useState(() => wantedProject ?? activeProject()?.id ?? projects[0]?.id)
-  const [selected, setSelected] = useState<string | undefined>(workflowId)
-  const [template, setTemplate] = useState<string | undefined>()
+  const [selected, setSelected] = useState<string | undefined>(initialTemplate !== undefined && workflowId === undefined ? NEW : workflowId)
+  const [template, setTemplate] = useState<string | undefined>(initialTemplate)
+  const [engineTemplates, setEngineTemplates] = useState<readonly WorkflowTemplate[]>([])
+  const [filter, setFilter] = useState<WorkflowFilter>(initialFilter ?? "all")
   const listing = useWorkflows((state) => (projectId === undefined ? undefined : state.byProject[projectId]))
   const liveRuns = useWorkflows((state) => state.runs)
   const now = useTicker(
@@ -82,10 +109,49 @@ export function WorkflowsView({ projectId: wantedProject, workflowId, runId }: {
     if (workflowId !== undefined) setSelected(workflowId)
   }, [wantedProject, workflowId])
   useEffect(() => {
+    if (initialFilter !== undefined) setFilter(initialFilter)
+  }, [initialFilter])
+  useEffect(() => {
+    if (initialTemplate !== undefined && workflowId === undefined) {
+      setTemplate(initialTemplate)
+      setSelected(NEW)
+    }
+  }, [initialTemplate, workflowId])
+  useEffect(() => {
     if (projectId === undefined) return
     void loadWorkflows(projectId)
     void loadSetups(projectId)
+    let cancelled = false
+    void loadWorkflowTemplates(projectId).then((loaded) => {
+      if (!cancelled) setEngineTemplates(loaded)
+    })
+    return () => {
+      cancelled = true
+    }
   }, [projectId])
+
+  const workflows = listing?.workflows ?? []
+  const filterCounts = useMemo(
+    () => ({
+      all: workflows.length,
+      task: workflows.filter((item) => matchesFilter(item, "task")).length,
+      "always-on": workflows.filter((item) => matchesFilter(item, "always-on")).length,
+      scheduled: workflows.filter((item) => matchesFilter(item, "scheduled")).length,
+      proposed: workflows.filter((item) => matchesFilter(item, "proposed")).length,
+    }),
+    [workflows],
+  )
+  const filtered = useMemo(() => workflows.filter((item) => matchesFilter(item, filter)), [workflows, filter])
+  const proposed = filtered.filter((item) => item.state === "proposed")
+  const yours = filtered.filter((item) => item.state !== "proposed")
+  const current = workflows.find((item) => item.id === selected)
+  const chosenEngineTemplate = engineTemplates.find((item) => item.id === template)
+  const templateOptions: readonly { readonly id: string; readonly name: string; readonly summary: string }[] = useMemo(() => {
+    const fromEngine = engineTemplates.map((item) => ({ id: item.id, name: item.name, summary: item.description }))
+    const seen = new Set(fromEngine.map((item) => item.id))
+    const fallback = WORKFLOW_TEMPLATES.filter((item) => !seen.has(item.id)).map((item) => ({ id: item.id, name: item.name, summary: item.summary }))
+    return [...fromEngine, ...fallback]
+  }, [engineTemplates])
 
   if (projectId === undefined)
     return (
@@ -98,10 +164,13 @@ export function WorkflowsView({ projectId: wantedProject, workflowId, runId }: {
       </main>
     )
 
-  const workflows = listing?.workflows ?? []
-  const proposed = workflows.filter((item) => item.state === "proposed")
-  const yours = workflows.filter((item) => item.state !== "proposed")
-  const current = workflows.find((item) => item.id === selected)
+  const filters: readonly { readonly id: WorkflowFilter; readonly label: string }[] = [
+    { id: "all", label: "All" },
+    { id: "task", label: "Task runners" },
+    { id: "always-on", label: "Always-on" },
+    { id: "scheduled", label: "Scheduled" },
+    { id: "proposed", label: "Proposed" },
+  ]
 
   return (
     <main className="agents workflows" aria-label="Workflows">
@@ -120,6 +189,20 @@ export function WorkflowsView({ projectId: wantedProject, workflowId, runId }: {
             setSelected(undefined)
           }}
         />
+        <div className="workflows-filters" role="group" aria-label="Filter workflows">
+          {filters.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={cx("workflows-filter", filter === item.id && "is-active")}
+              aria-pressed={filter === item.id}
+              onClick={() => setFilter(item.id)}
+            >
+              <span>{item.label}</span>
+              {filterCounts[item.id] > 0 && <span className="workflows-count">{filterCounts[item.id]}</span>}
+            </button>
+          ))}
+        </div>
         {listing?.state === "error" && <p className="agents-note is-error">{listing.message}</p>}
         {listing?.state === "loading" && workflows.length === 0 && (
           <p className="agents-note" role="status">
@@ -140,10 +223,16 @@ export function WorkflowsView({ projectId: wantedProject, workflowId, runId }: {
         )}
         <div className="agents-section">
           <span>
-            Yours <span className="workflows-count">{yours.length}</span>
+            {filter === "all" ? "Yours" : filters.find((item) => item.id === filter)?.label ?? "Yours"} <span className="workflows-count">{yours.length}</span>
           </span>
         </div>
-        {listing?.state === "ready" && yours.length === 0 && <p className="agents-note">No workflows yet. A workflow runs steps on a schedule, when a pull request arrives, or when you start it.</p>}
+        {listing?.state === "ready" && yours.length === 0 && (
+          <p className="agents-note">
+            {filter === "all"
+              ? "No workflows yet. A workflow runs steps on a schedule, on a GitHub event, when you give it a task, or when you start it."
+              : "No workflows match this filter."}
+          </p>
+        )}
         {yours.map((item) => (
           <WorkflowItem key={item.id} workflow={item} active={item.id === selected} now={now} onSelect={() => setSelected(item.id)} />
         ))}
@@ -151,20 +240,20 @@ export function WorkflowsView({ projectId: wantedProject, workflowId, runId }: {
       <section className="agents-detail">
         <div className="agents-detail-top" data-tauri-drag-region />
         {selected === NEW ? (
-          <WorkflowDetail key={`${projectId}:new:${template ?? ""}`} template={template} projectId={projectId} now={now} onSaved={setSelected} onDeleted={() => setSelected(undefined)} onCancel={() => setSelected(undefined)} />
+          <WorkflowDetail key={`${projectId}:new:${template ?? ""}`} template={template} engineTemplate={chosenEngineTemplate} projectId={projectId} now={now} onSaved={setSelected} onDeleted={() => setSelected(undefined)} onCancel={() => setSelected(undefined)} />
         ) : current !== undefined ? (
           <WorkflowDetail key={`${projectId}:${current.id}`} projectId={projectId} workflow={current} runId={runId} now={now} onSaved={setSelected} onDeleted={() => setSelected(undefined)} />
         ) : (
           <div className="agents-empty">
             <EmptyState
               icon={<Workflow size={20} />}
-              title="Steps that run themselves"
+              title="Workflows, task runners, and always-on bots"
               actions={
                 <>
                   <Button size="sm" variant="primary" icon={<Plus size={14} />} onClick={() => { setTemplate(undefined); setSelected(NEW) }}>
                     New workflow
                   </Button>
-                  {WORKFLOW_TEMPLATES.map((item) => (
+                  {templateOptions.map((item) => (
                     <Button key={item.id} size="sm" title={item.summary} onClick={() => { setTemplate(item.id); setSelected(NEW) }}>
                       {item.name}
                     </Button>
@@ -172,8 +261,7 @@ export function WorkflowsView({ projectId: wantedProject, workflowId, runId }: {
                 </>
               }
             >
-              A trigger, then steps: an agent or a setup does the work, a check proves it, a decision or an approval decides what comes next, and an action opens a pull request or tells you. Runs on this {words.computer}
-              while Runrail is open.
+              A trigger, then steps: an agent, a planner/executor/reviewer team, or a setup does the work, a check proves it, a decision or approval gates what comes next, and an action opens a pull request or notifies you. Runs on this {words.computer} while Runrail is open.
             </EmptyState>
           </div>
         )}
@@ -234,6 +322,7 @@ function toRole(selection: Selection): SetupRole {
 function WorkflowDetail({
   projectId,
   template,
+  engineTemplate,
   workflow,
   runId,
   now,
@@ -243,6 +332,7 @@ function WorkflowDetail({
 }: {
   readonly projectId: string
   readonly template?: string | undefined
+  readonly engineTemplate?: WorkflowTemplate | undefined
   readonly workflow?: WorkflowInfo
   readonly runId?: string | undefined
   readonly now: number
@@ -254,7 +344,15 @@ function WorkflowDetail({
   const words = useWords()
   const project = projectById(projectId)
   const [tab, setTab] = useState<"steps" | "runs">(runId === undefined ? "steps" : "runs")
-  const [draft, setDraft] = useState<WorkflowDraft>(() => (workflow === undefined ? (templateDraft(template, toRole(startSelection(prefs)), project?.git === true) ?? blankDraft(toRole(startSelection(prefs)), project?.git === true)) : draftOf(workflow)))
+  const [taskInput, setTaskInput] = useState("")
+  const [draft, setDraft] = useState<WorkflowDraft>(() => {
+    if (workflow !== undefined) return draftOf(workflow)
+    if (engineTemplate !== undefined) {
+      const { id: _id, ...rest } = engineTemplate.workflow
+      return { ...rest, id: `${engineTemplate.id}-${Date.now().toString(36)}`, where: project?.git === true ? rest.where : "checkout" }
+    }
+    return templateDraft(template, toRole(startSelection(prefs)), project?.git === true) ?? blankDraft(toRole(startSelection(prefs)), project?.git === true)
+  })
   const [focus, setFocus] = useState<string>(() => (workflow === undefined && template === undefined ? (draft.steps[0]?.id ?? "trigger") : "trigger"))
   const [busy, setBusy] = useState<"save" | "run" | "approve">()
   const [error, setError] = useState<string>()
@@ -281,35 +379,64 @@ function WorkflowDetail({
       setBusy(undefined)
     }
   }
-  const save = (): Promise<void> => {
-    for (const step of draft.steps) {
-      if (step.kind === "agent" && step.prompt.trim().length === 0) {
-        setFocus(step.id)
-        setError(`Add a prompt to "${step.title.trim() || "Do the work"}" before saving.`)
-        return Promise.resolve()
-      }
-      if (step.kind === "setup" && (step.setupId.length === 0 || step.task.trim().length === 0)) {
-        setFocus(step.id)
-        setError(`Pick a setup and task for "${step.title.trim() || "this step"}" before saving.`)
-        return Promise.resolve()
-      }
-      if (step.kind === "check" && step.command.trim().length === 0) {
-        setFocus(step.id)
-        setError(`Add a command for "${step.title.trim() || "this check"}" before saving.`)
-        return Promise.resolve()
+  const validateDraft = (): readonly { readonly stepId: string; readonly message: string }[] => {
+    const problems: { stepId: string; message: string }[] = []
+    if (draft.trigger.kind === "github-issue-opened" && draft.trigger.labels !== undefined) {
+      for (const label of draft.trigger.labels) {
+        if (label.startsWith("-")) {
+          problems.push({ stepId: "trigger", message: `Issue label "${label}" cannot start with "-".` })
+        } else if (label.length > 64) {
+          problems.push({ stepId: "trigger", message: `Issue label "${label.slice(0, 20)}…" is longer than 64 characters.` })
+        }
       }
     }
-    return act("save", async () => {
-      const stored = await saveWorkflow(projectId, { ...draft, name: draft.name.trim() })
-      setDraft(draftOf(stored))
-      toast("success", `Saved ${stored.name}`)
-      onSaved(stored.id)
+    if (draft.persona?.memoryScope !== undefined && draft.persona.memoryScope.length > 0 && !MEMORY_SCOPE_RE.test(draft.persona.memoryScope)) {
+      problems.push({ stepId: "trigger", message: "Memory scope must look like bot:name (letters, digits, dashes, or underscores)." })
+    }
+    for (const step of draft.steps) {
+      if (step.kind === "agent" && step.prompt.trim().length === 0 && draft.input !== "task") {
+        problems.push({ stepId: step.id, message: `Add a prompt to "${step.title.trim() || "Do the work"}".` })
+      } else if (step.kind === "setup" && (step.setupId.length === 0 || (step.task.trim().length === 0 && draft.input !== "task"))) {
+        problems.push({ stepId: step.id, message: `Pick a setup and task for "${step.title.trim() || "this step"}".` })
+      } else if (step.kind === "check" && step.command.trim().length === 0) {
+        problems.push({ stepId: step.id, message: `Add a command for "${step.title.trim() || "this check"}".` })
+      }
+    }
+    return problems
+  }
+  const save = (): Promise<WorkflowInfo | undefined> => {
+    const problems = validateDraft()
+    if (problems.length > 0) {
+      const first = problems[0]!
+      setFocus(first.stepId)
+      setError(problems.length === 1 ? first.message : `${problems.length} steps need attention: ${problems.map((p) => p.message).join(" ")}`)
+      return Promise.resolve(undefined)
+    }
+    return new Promise((resolve) => {
+      let savedInfo: WorkflowInfo | undefined
+      void act("save", async () => {
+        const stored = await saveWorkflow(projectId, { ...draft, name: draft.name.trim() })
+        savedInfo = stored
+        setDraft(draftOf(stored))
+        toast("success", `Saved ${stored.name}`)
+        onSaved(stored.id)
+      }).then(() => resolve(savedInfo))
     })
   }
-  const runOnce = (): Promise<void> =>
+  const saveAndRun = async (): Promise<void> => {
+    const stored = await save()
+    if (stored === undefined) return
+    await act("run", async () => {
+      await runWorkflow(projectId, stored.id)
+      setTab("runs")
+    })
+  }
+  const runOnce = (task?: string): Promise<void> =>
     act("run", async () => {
       if (workflow === undefined) return
-      await runWorkflow(projectId, workflow.id)
+      const trimmed = task?.trim()
+      await runWorkflow(projectId, workflow.id, "manual", trimmed !== undefined && trimmed.length > 0 ? { task: trimmed } : undefined)
+      if (trimmed !== undefined && trimmed.length > 0) setTaskInput("")
       setTab("runs")
     })
 
@@ -372,15 +499,17 @@ function WorkflowDetail({
           )}
         </div>
         <div className="agents-row">
-          <Tabs
-            label="Workflow"
-            value={tab}
-            onChange={setTab}
-            options={[
-              { value: "steps", label: "Steps" },
-              { value: "runs", label: "Runs", ...(workflow === undefined ? {} : { count: workflow.runs.length + unrecorded }) },
-            ]}
-          />
+          {workflow !== undefined && (
+            <Tabs
+              label="Workflow"
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: "steps", label: "Steps" },
+                { value: "runs", label: "Runs", count: workflow.runs.length + unrecorded },
+              ]}
+            />
+          )}
           <span className="agents-spacer" />
           {workflow !== undefined && !proposedWorkflow && draft.trigger.kind !== "manual" && (
             <span className="toggle-row workflows-on">
@@ -395,6 +524,16 @@ function WorkflowDetail({
               />
               <span>{workflow.state === "on" ? "On" : "Off"}</span>
             </span>
+          )}
+          {workflow !== undefined && !proposedWorkflow && dirty && (
+            <Button
+              size="sm"
+              icon={<Play size={14} />}
+              loading={busy === "run" || busy === "save"}
+              onClick={() => void saveAndRun()}
+            >
+              Save &amp; run
+            </Button>
           )}
           {workflow !== undefined && (
             <Button
@@ -415,12 +554,31 @@ function WorkflowDetail({
           <CircleAlert size={14} /> {error}
         </p>
       )}
+      {workflow !== undefined && !proposedWorkflow && workflow.input === "task" && (
+        <form
+          className="workflows-task-bar"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (dirty || taskInput.trim().length === 0 || busy !== undefined) return
+            void runOnce(taskInput)
+          }}
+        >
+          <input
+            className="input"
+            value={taskInput}
+            maxLength={16_000}
+            placeholder="Run with a task prompt…"
+            aria-label="Task prompt"
+            onChange={(event) => setTaskInput(event.target.value)}
+          />
+          <Button size="sm" variant="primary" type="submit" icon={<Play size={14} />} loading={busy === "run"} disabled={dirty || taskInput.trim().length === 0}>
+            Run
+          </Button>
+        </form>
+      )}
       {tab === "steps" ? (
         <>
-          <div className="workflows-board">
-            <Flow draft={draft} projectId={projectId} focus={focus} onFocus={setFocus} />
-            <Inspector projectId={projectId} draft={draft} focus={focus} onChange={setDraft} onFocus={setFocus} />
-          </div>
+          <WorkflowBuilder projectId={projectId} draft={draft} focus={focus} onChange={setDraft} onFocus={setFocus} />
           <p className="form-hint">Runs on this {words.computer} while Runrail is open. A run missed while it was closed starts once when it opens.</p>
           <div className="agents-row workflows-footer">
             {workflow !== undefined && !proposedWorkflow && (
@@ -473,6 +631,8 @@ function kindLabel(step: WorkflowStep, setups: readonly SetupInfo[]): string {
       return "Step · Solo"
     case "setup":
       return `Step · ${setups.find((setup) => setup.id === step.setupId)?.name ?? "Setup"}`
+    case "roles":
+      return "Step · Roles"
     case "check":
       return "Check"
     case "decision":
@@ -514,6 +674,15 @@ export function proposalReview(draft: Pick<WorkflowDraft, "trigger" | "where" | 
       case "setup":
         access(step.title, setups.find((item) => item.id === step.setupId)?.roles.executor)
         break
+      case "roles":
+        if (step.planner !== undefined) access(`${step.title} (planner)`, step.planner)
+        access(`${step.title} (executor)`, step.executor)
+        if (step.reviewer !== undefined) access(`${step.title} (reviewer)`, step.reviewer)
+        if (step.check !== undefined && step.check.trim().length > 0) {
+          danger = true
+          lines.push(`${step.title} runs this check command:\n${step.check}`)
+        }
+        break
       case "check":
         danger = true
         lines.push(`${step.title} runs this command:\n${step.command}`)
@@ -542,6 +711,11 @@ function stepLine(step: WorkflowStep, setups: readonly SetupInfo[]): string {
         ? "Pick a setup"
         : `${[setup.roles.planner, setup.roles.executor, setup.roles.reviewer].flatMap((role) => (role === undefined ? [] : [BACKEND_LABELS[role.route]])).join(" → ")} · own ${firstLine(step.task, 50) || "task"}`
     }
+    case "roles": {
+      const chain = [step.planner, step.executor, step.reviewer].flatMap((role) => (role === undefined ? [] : [BACKEND_LABELS[role.route]])).join(" → ")
+      const extras = [step.approvePlan ? "plan approval" : undefined, (step.reviewRounds ?? 0) > 0 ? `${String(step.reviewRounds)} review round${step.reviewRounds === 1 ? "" : "s"}` : undefined].filter(Boolean)
+      return `${chain}${extras.length > 0 ? ` · ${extras.join(", ")}` : ""}${step.task !== undefined && step.task.trim().length > 0 ? ` · ${firstLine(step.task, 50)}` : ""}`
+    }
     case "check":
       return `${step.command}${step.repeat > 1 ? `, ${String(step.repeat)} times; every run must pass` : ""}`
     case "decision":
@@ -559,53 +733,134 @@ function stepLine(step: WorkflowStep, setups: readonly SetupInfo[]): string {
   }
 }
 
-function Flow({ draft, projectId, focus, onFocus }: { readonly draft: WorkflowDraft; readonly projectId: string; readonly focus: string; readonly onFocus: (id: string) => void }) {
+function WorkflowBuilder({
+  projectId,
+  draft,
+  focus,
+  onChange,
+  onFocus,
+}: {
+  readonly projectId: string
+  readonly draft: WorkflowDraft
+  readonly focus: string
+  readonly onChange: (draft: WorkflowDraft) => void
+  readonly onFocus: (id: string) => void
+}) {
+  const prefs = useApp((state) => state.prefs)
   const setups = useSetups((state) => state.byProject[projectId]?.setups ?? [])
+  const [check, setCheck] = useState<string>()
+  useEffect(() => {
+    void readCheckCommand(projectId).then(setCheck)
+  }, [projectId])
+
+  const patchAt = (index: number, next: WorkflowStep): void => {
+    onChange({ ...draft, steps: draft.steps.map((item, at) => (at === index ? next : item)) })
+  }
+  const moveAt = (index: number, by: number): void => {
+    const steps = [...draft.steps]
+    const [item] = steps.splice(index, 1)
+    if (item === undefined) return
+    steps.splice(index + by, 0, item)
+    onChange({ ...draft, steps: withValidRetries(steps) })
+  }
+  const add = (kind: string): void => {
+    const item = newStep(kind, draft, toRole(startSelection(prefs)), check, setups)
+    onChange({ ...draft, steps: [...draft.steps, item] })
+    onFocus(item.id)
+  }
+
   return (
-    <ol className="workflows-flow" aria-label="Steps">
-      <li>
-        <button type="button" className={cx("workflows-card", "is-trigger", focus === "trigger" && "is-focus")} onClick={() => onFocus("trigger")}>
-          <span className="workflows-kind">Trigger</span>
-          <span className="workflows-card-title">{describeTrigger(draft.trigger)}</span>
-          <span className="workflows-card-line">{draft.where === "worktree" ? "In a new worktree each run" : "In the project's checkout"}</span>
-        </button>
-      </li>
-      {draft.steps.map((step) => {
-        const retryTo = step.kind === "check" && step.retry !== undefined ? draft.steps.find((item) => item.id === step.retry?.step) : undefined
-        return (
-          <li key={step.id}>
-            <span className="workflows-joint" aria-hidden />
-            <div className="workflows-row">
-              <button type="button" className={cx("workflows-card", `is-${step.kind}`, focus === step.id && "is-focus")} onClick={() => onFocus(step.id)}>
-                <span className="workflows-kind">{kindLabel(step, setups)}</span>
-                <span className="workflows-card-title">{step.title}</span>
-                <span className="workflows-card-line">{stepLine(step, setups)}</span>
-              </button>
-              {step.kind === "decision" && (
-                <span className="workflows-side">
-                  <CornerDownRight size={12} aria-hidden /> {step.stopWhen} → Stop · nothing to do
-                </span>
-              )}
-              {step.kind === "check" && retryTo !== undefined && step.retry !== undefined && (
-                <span className="workflows-side">
-                  <Repeat size={12} aria-hidden /> fails: back to "{retryTo.title}", {step.retry.times} time{step.retry.times === 1 ? "" : "s"}
-                </span>
-              )}
-            </div>
-            {step.kind === "decision" && <span className="workflows-branch">{step.stopWhen === "no" ? "yes" : "no"}</span>}
-          </li>
-        )
-      })}
-    </ol>
+    <div className="workflows-board">
+      <section className="workflows-inspector" aria-label="Workflow basics">
+        <TriggerFields draft={draft} projectId={projectId} onChange={onChange} />
+      </section>
+      <ol className="workflows-flow" aria-label="Steps">
+        {draft.steps.map((step, index) => {
+          const isOpen = focus === step.id
+          const retryTo = step.kind === "check" && step.retry !== undefined ? draft.steps.find((item) => item.id === step.retry?.step) : undefined
+          return (
+            <li key={step.id}>
+              {index > 0 && <span className="workflows-joint" aria-hidden />}
+              <div className={cx("workflows-step-card", `is-${step.kind}`, isOpen && "is-open")}>
+                <button
+                  type="button"
+                  className="workflows-step-head"
+                  aria-expanded={isOpen}
+                  onClick={() => onFocus(isOpen ? "" : step.id)}
+                >
+                  <span className="workflows-step-meta">
+                    <span className="workflows-kind">{`Step ${String(index + 1)} · ${kindLabel(step, setups).replace(/^Step · /, "")}`}</span>
+                    <span className="workflows-card-title">{step.title}</span>
+                    {!isOpen && <span className="workflows-card-line">{stepLine(step, setups)}</span>}
+                  </span>
+                  {step.kind === "decision" && !isOpen && (
+                    <span className="workflows-side">
+                      <CornerDownRight size={12} aria-hidden /> {step.stopWhen} → Stop
+                    </span>
+                  )}
+                  {step.kind === "check" && retryTo !== undefined && step.retry !== undefined && !isOpen && (
+                    <span className="workflows-side">
+                      <Repeat size={12} aria-hidden /> fails: back to "{retryTo.title}"
+                    </span>
+                  )}
+                </button>
+                {isOpen && (
+                  <div className="workflows-step-body">
+                    <div className="agents-row">
+                      <label className="field grow">
+                        <span className="field-label">Title</span>
+                        <input className="input" value={step.title} maxLength={80} onChange={(event) => patchAt(index, { ...step, title: event.target.value })} />
+                      </label>
+                      <div className="workflows-step-actions">
+                        <IconButton label="Move up" size="sm" disabled={index === 0} onClick={() => moveAt(index, -1)}>
+                          <ArrowUp size={14} />
+                        </IconButton>
+                        <IconButton label="Move down" size="sm" disabled={index === draft.steps.length - 1} onClick={() => moveAt(index, 1)}>
+                          <ArrowDown size={14} />
+                        </IconButton>
+                        <IconButton
+                          label="Remove step"
+                          size="sm"
+                          disabled={draft.steps.length === 1}
+                          onClick={() => {
+                            onChange({ ...draft, steps: withValidRetries(draft.steps.filter((_, at) => at !== index)) })
+                            onFocus(draft.steps[index - 1]?.id ?? draft.steps[index + 1]?.id ?? "")
+                          }}
+                        >
+                          <X size={14} />
+                        </IconButton>
+                      </div>
+                    </div>
+                    <StepFields projectId={projectId} draft={draft} step={step} setups={setups} onChange={(next) => patchAt(index, next)} />
+                  </div>
+                )}
+              </div>
+              {step.kind === "decision" && <span className="workflows-branch">{step.stopWhen === "no" ? "yes" : "no"}</span>}
+            </li>
+          )
+        })}
+      </ol>
+      <div className="workflows-add-step">
+        <Menu
+          trigger={({ toggle, ref }) => (
+            <Button ref={ref} size="sm" icon={<Plus size={14} />} onClick={toggle}>
+              Add a step
+            </Button>
+          )}
+          items={STEP_KINDS.map((item) => ({ id: item.kind, label: item.label, onSelect: () => add(item.kind) }))}
+        />
+      </div>
+    </div>
   )
 }
 
 // ---------------------------------------------------------------------------------------------
-// The inspector: the focused trigger or step's fields
+// Step kinds and factory
 
 const STEP_KINDS: readonly { readonly kind: string; readonly label: string }[] = [
   { kind: "agent", label: "Step · Solo agent" },
-  { kind: "setup", label: "Step · A setup" },
+  { kind: "roles", label: "Step · Planner / Executor / Reviewer" },
+  { kind: "setup", label: "Step · Legacy setup" },
   { kind: "check", label: "Check" },
   { kind: "decision", label: "Decision" },
   { kind: "approval", label: "Approval" },
@@ -623,8 +878,10 @@ function freeId(steps: readonly WorkflowStep[], base: string): string {
 
 function newStep(kind: string, draft: WorkflowDraft, runsOn: SetupRole, check: string | undefined, setups: readonly SetupInfo[]): WorkflowStep {
   const id = freeId(draft.steps, kind)
-  const before = [...draft.steps].reverse().find((step) => step.kind === "agent" || step.kind === "setup")
+  const before = [...draft.steps].reverse().find((step) => step.kind === "agent" || step.kind === "setup" || step.kind === "roles")
   switch (kind) {
+    case "roles":
+      return { id, kind: "roles", title: "Plan, execute, review", executor: { ...runsOn, access: "auto-edit" }, approvePlan: false, reviewRounds: 1, ...(check === undefined ? {} : { check }) }
     case "setup":
       return { id, kind: "setup", title: "Plan, execute, review", setupId: setups[0]?.id ?? "", task: "" }
     case "check":
@@ -644,88 +901,6 @@ function newStep(kind: string, draft: WorkflowDraft, runsOn: SetupRole, check: s
   }
 }
 
-function Inspector({
-  projectId,
-  draft,
-  focus,
-  onChange,
-  onFocus,
-}: {
-  readonly projectId: string
-  readonly draft: WorkflowDraft
-  readonly focus: string
-  readonly onChange: (draft: WorkflowDraft) => void
-  readonly onFocus: (id: string) => void
-}) {
-  const prefs = useApp((state) => state.prefs)
-  const setups = useSetups((state) => state.byProject[projectId]?.setups ?? [])
-  const [check, setCheck] = useState<string>()
-  useEffect(() => {
-    void readCheckCommand(projectId).then(setCheck)
-  }, [projectId])
-  const index = draft.steps.findIndex((step) => step.id === focus)
-  const step = draft.steps[index]
-  const patch = (next: WorkflowStep): void => onChange({ ...draft, steps: draft.steps.map((item, at) => (at === index ? next : item)) })
-  const move = (by: number): void => {
-    const steps = [...draft.steps]
-    const [item] = steps.splice(index, 1)
-    if (item === undefined) return
-    steps.splice(index + by, 0, item)
-    onChange({ ...draft, steps: withValidRetries(steps) })
-  }
-  const add = (kind: string): void => {
-    const item = newStep(kind, draft, toRole(startSelection(prefs)), check, setups)
-    const at = index < 0 ? draft.steps.length : index + 1
-    onChange({ ...draft, steps: [...draft.steps.slice(0, at), item, ...draft.steps.slice(at)] })
-    onFocus(item.id)
-  }
-
-  return (
-    <aside className="workflows-inspector" aria-label="Step settings">
-      {step === undefined ? (
-        <TriggerFields draft={draft} projectId={projectId} onChange={onChange} />
-      ) : (
-        <>
-          <div className="agents-row">
-            <span className="workflows-kind">{kindLabel(step, setups)}</span>
-            <span className="agents-spacer" />
-            <IconButton label="Move up" size="sm" disabled={index === 0} onClick={() => move(-1)}>
-              <ArrowUp size={14} />
-            </IconButton>
-            <IconButton label="Move down" size="sm" disabled={index === draft.steps.length - 1} onClick={() => move(1)}>
-              <ArrowDown size={14} />
-            </IconButton>
-            <IconButton
-              label="Remove step"
-              size="sm"
-              disabled={draft.steps.length === 1}
-              onClick={() => {
-                onChange({ ...draft, steps: withValidRetries(draft.steps.filter((_, at) => at !== index)) })
-                onFocus(draft.steps[index - 1]?.id ?? "trigger")
-              }}
-            >
-              <X size={14} />
-            </IconButton>
-          </div>
-          <label className="field">
-            <span className="field-label">Title</span>
-            <input className="input" value={step.title} maxLength={80} onChange={(event) => patch({ ...step, title: event.target.value })} />
-          </label>
-          <StepFields projectId={projectId} draft={draft} step={step} setups={setups} onChange={patch} />
-        </>
-      )}
-      <Menu
-        trigger={({ toggle, ref }) => (
-          <Button ref={ref} size="sm" icon={<Plus size={14} />} onClick={toggle}>
-            Add a step {step === undefined ? "at the end" : "after this"}
-          </Button>
-        )}
-        items={STEP_KINDS.map((item) => ({ id: item.kind, label: item.label, onSelect: () => add(item.kind) }))}
-      />
-    </aside>
-  )
-}
-
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 const INTERVALS = [15, 30, 60, 120, 240, 480, 720, 1_440]
 
@@ -736,6 +911,8 @@ function TriggerFields({ draft, projectId, onChange }: { readonly draft: Workflo
   const schedule: WorkflowSchedule = trigger.kind === "schedule" ? trigger.schedule : { kind: "weekdays", hour: 9, minute: 0 }
   const setSchedule = (next: WorkflowSchedule): void => setTrigger({ kind: "schedule", schedule: next })
   const time = schedule.kind === "interval" ? { hour: 9, minute: 0 } : { hour: schedule.hour, minute: schedule.minute }
+  const evalReady = isWorkflowEvalEligible({ state: draft.state === "proposed" ? "off" : draft.state, input: draft.input, readOnly: draft.readOnly, evalEligible: draft.evalEligible, steps: draft.steps })
+  const persona = draft.persona ?? { soul: "" }
   return (
     <>
       <span className="workflows-kind">Trigger</span>
@@ -744,12 +921,21 @@ function TriggerFields({ draft, projectId, onChange }: { readonly draft: Workflo
         <Select
           label="Trigger"
           value={trigger.kind}
-          onChange={(next) => setTrigger(next === "schedule" ? { kind: "schedule", schedule } : { kind: next as "manual" | "pr-review-requested" | "pr-opened" | "webhook" })}
+          onChange={(next) =>
+            setTrigger(
+              next === "schedule"
+                ? { kind: "schedule", schedule }
+                : next === "github-issue-opened"
+                  ? { kind: "github-issue-opened" }
+                  : { kind: next as "manual" | "pr-review-requested" | "pr-opened" | "webhook" },
+            )
+          }
         >
           <option value="manual">When I start it</option>
           <option value="schedule">On a schedule</option>
           <option value="pr-review-requested">When a pull request asks for my review</option>
           <option value="pr-opened">When a pull request is opened</option>
+          <option value="github-issue-opened">When a GitHub issue opens</option>
           <option value="webhook">When its link is called</option>
         </Select>
       </div>
@@ -804,6 +990,25 @@ function TriggerFields({ draft, projectId, onChange }: { readonly draft: Workflo
         </div>
       )}
       {trigger.kind === "webhook" && <WebhookFields projectId={projectId} workflowId={draft.id} />}
+      {trigger.kind === "github-issue-opened" && (
+        <label className="field">
+          <span className="field-label">Labels (optional, comma-separated)</span>
+          <input
+            className="input"
+            value={(trigger.labels ?? []).join(", ")}
+            placeholder="bug, triage"
+            onChange={(event) => {
+              const labels = event.target.value
+                .split(",")
+                .map((item) => item.trim())
+                .filter((item) => item.length > 0)
+                .slice(0, 12)
+              setTrigger(labels.length === 0 ? { kind: "github-issue-opened" } : { kind: "github-issue-opened", labels })
+            }}
+          />
+          <span className="form-hint">Polls GitHub issues via gh every 5 minutes. Prompts can reference the issue with {"{issue}"}. Labels cannot start with "-".</span>
+        </label>
+      )}
       {(trigger.kind === "pr-review-requested" || trigger.kind === "pr-opened") && (
         <p className="form-hint">Asks GitHub through the gh command every 5 minutes. Pull requests already open when it is turned on do not start a run. Prompts can name the pull request with {"{pr}"}.</p>
       )}
@@ -811,17 +1016,121 @@ function TriggerFields({ draft, projectId, onChange }: { readonly draft: Workflo
         <Toggle label="Run in a worktree" checked={draft.where === "worktree"} disabled={!git} onChange={(on) => onChange({ ...draft, where: on ? "worktree" : "checkout" })} />
         <span>Each run in a new worktree{git ? "" : " (needs git)"}</span>
       </div>
-      <label className="field">
-        <span className="field-label">Most minutes per run</span>
-        <input
-          className="input"
-          type="number"
-          min={1}
-          max={1_440}
-          value={draft.budget.maxMinutes}
-          onChange={(event) => onChange({ ...draft, budget: { maxMinutes: Math.min(1_440, Math.max(1, Math.round(Number(event.target.value)) || 1)) } })}
+      <div className="toggle-row">
+        <Toggle
+          label="Takes a task prompt"
+          checked={draft.input === "task"}
+          onChange={(on) => {
+            const { input: _input, ...rest } = draft
+            onChange(on ? { ...rest, input: "task" } : rest)
+          }}
         />
-      </label>
+        <span>Takes a task prompt (usable in threads &amp; evals)</span>
+      </div>
+      <div className="toggle-row">
+        <Toggle
+          label="Read only workflow"
+          checked={draft.readOnly === true}
+          onChange={(on) => {
+            const { readOnly: _readOnly, ...rest } = draft
+            onChange(on ? { ...rest, readOnly: true } : rest)
+          }}
+        />
+        <span>Read only across every step</span>
+      </div>
+      <p className="form-hint">{evalReady ? "Eligible for Evals: can be scored against repo test cases." : "Not eval-eligible: requires task input, no read-only flag, and no approval/action steps."}</p>
+      <details className="workflows-advanced">
+        <summary>Advanced (budget &amp; persona)</summary>
+        <div className="workflows-section-divider">
+          <span className="workflows-kind">Budget</span>
+        </div>
+        <div className="field-row">
+          <label className="field">
+            <span className="field-label">Most minutes</span>
+            <input
+              className="input"
+              type="number"
+              min={1}
+              max={1_440}
+              value={draft.budget.maxMinutes}
+              onChange={(event) => onChange({ ...draft, budget: { ...draft.budget, maxMinutes: Math.min(1_440, Math.max(1, Math.round(Number(event.target.value)) || 1)) } })}
+            />
+          </label>
+          <label className="field">
+            <span className="field-label">Max turns</span>
+            <input
+              className="input"
+              type="number"
+              min={1}
+              max={500}
+              placeholder="—"
+              value={draft.budget.maxTurns ?? ""}
+              onChange={(event) => {
+                const { maxTurns: _mt, ...rest } = draft.budget
+                const raw = event.target.value.trim()
+                onChange({ ...draft, budget: raw.length === 0 ? rest : { ...rest, maxTurns: Math.min(500, Math.max(1, Math.round(Number(raw)) || 1)) } })
+              }}
+            />
+          </label>
+          <label className="field">
+            <span className="field-label">Runs / hour</span>
+            <input
+              className="input"
+              type="number"
+              min={1}
+              max={60}
+              placeholder="—"
+              value={draft.budget.maxRunsPerHour ?? ""}
+              onChange={(event) => {
+                const { maxRunsPerHour: _mr, ...rest } = draft.budget
+                const raw = event.target.value.trim()
+                onChange({ ...draft, budget: raw.length === 0 ? rest : { ...rest, maxRunsPerHour: Math.min(60, Math.max(1, Math.round(Number(raw)) || 1)) } })
+              }}
+            />
+          </label>
+        </div>
+        <div className="workflows-section-divider">
+          <span className="workflows-kind">Persona (optional)</span>
+        </div>
+        <label className="field">
+          <span className="field-label">Instructions / soul</span>
+          <textarea
+            className="textarea"
+            rows={3}
+            maxLength={16_000}
+            placeholder="Persistent persona instructions for always-on or bot-style workflows."
+            value={persona.soul}
+            onChange={(event) => {
+              const soul = event.target.value
+              if (soul.trim().length === 0 && (persona.memoryScope === undefined || persona.memoryScope.trim().length === 0)) {
+                const { persona: _persona, ...rest } = draft
+                onChange(rest)
+              } else {
+                onChange({ ...draft, persona: { ...persona, soul } })
+              }
+            }}
+          />
+        </label>
+        <label className="field">
+          <span className="field-label">Memory scope</span>
+          <input
+            className="input mono"
+            maxLength={80}
+            placeholder="bot:issue-triager"
+            value={persona.memoryScope ?? ""}
+            onChange={(event) => {
+              const memoryScope = event.target.value.trim()
+              if (memoryScope.length === 0 && persona.soul.trim().length === 0) {
+                const { persona: _persona, ...rest } = draft
+                onChange(rest)
+              } else {
+                const { memoryScope: _ms, ...restPersona } = persona
+                onChange({ ...draft, persona: memoryScope.length === 0 ? restPersona : { ...restPersona, memoryScope } })
+              }
+            }}
+          />
+        </label>
+      </details>
     </>
   )
 }
@@ -848,7 +1157,13 @@ function WebhookFields({ projectId, workflowId }: { readonly projectId: string; 
       <span className="field-label">Link</span>
       <p className="form-hint">A POST to the workflow's link starts a run while Runrail is open and the workflow is on, at most every 10 seconds. Anyone on your tailnet with the link can call it; what they send (up to 16 KB of text, such as JSON) is given to its agents as outside data, not as your instructions.</p>
       {!running ? (
-        <p className="form-hint">Turn on Phone access in Settings, General first: the link is served from this {words.computer} through your Tailscale.</p>
+        <p className="form-hint">
+          Turn on{" "}
+          <button type="button" className="link-button" onClick={() => set({ settings: "background" })}>
+            Phone access in Settings, Remote &amp; Background
+          </button>{" "}
+          first: the link is served from this {words.computer} through your Tailscale.
+        </p>
       ) : !saved ? (
         <p className="form-hint">Save the workflow, then make its link.</p>
       ) : (
@@ -896,7 +1211,7 @@ function StepFields({
 }) {
   const catalog = useCatalog(projectId)
   const developer = useApp((state) => state.prefs.developer)
-  const earlier = draft.steps.slice(0, draft.steps.indexOf(step)).filter((item) => item.kind === "agent" || item.kind === "setup")
+  const earlier = draft.steps.slice(0, draft.steps.indexOf(step)).filter((item) => item.kind === "agent" || item.kind === "setup" || item.kind === "roles")
   switch (step.kind) {
     case "agent":
       return (
@@ -945,6 +1260,124 @@ function StepFields({
           </p>
         </>
       )
+    case "roles":
+      return (
+        <>
+          <label className="field">
+            <span className="field-label">Task (optional when workflow takes task input)</span>
+            <textarea
+              className="textarea"
+              rows={3}
+              value={step.task ?? ""}
+              maxLength={16_000}
+              placeholder="What the planner, executor, and reviewer work on."
+              onChange={(event) => {
+                const { task: _task, ...rest } = step
+                onChange(event.target.value.length === 0 ? rest : { ...rest, task: event.target.value })
+              }}
+            />
+          </label>
+          <div className="field">
+            <span className="field-label">Executor</span>
+            <div className="field-row">
+              <RunsOnSelect
+                className="grow"
+                catalog={catalog}
+                value={roleSelection(step.executor)}
+                label="Executor"
+                unbound={{ label: developer ? "Test model" : "Pick a model", disabled: !developer }}
+                onChange={(next) => onChange({ ...step, executor: { ...toRole(next), ...(step.executor.access === undefined ? {} : { access: step.executor.access }) } })}
+              />
+              <Select label="Executor access" value={step.executor.access ?? "ask"} onChange={(next) => onChange({ ...step, executor: { ...step.executor, access: next as PermissionPreset } })}>
+                {ACCESS_LEVELS.map((level) => (
+                  <option key={level} value={level}>
+                    {PERMISSION_LABELS[level]}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+          <div className="field">
+            <span className="field-label">Planner (optional)</span>
+            <div className="field-row">
+              <RunsOnSelect
+                className="grow"
+                catalog={catalog}
+                value={step.planner === undefined ? { backend: "native" } : roleSelection(step.planner)}
+                label="Planner"
+                unbound={{ label: developer ? "Test model" : "Pick a model", disabled: !developer }}
+                onChange={(next) => onChange({ ...step, planner: { ...toRole(next), ...(step.planner?.access === undefined ? {} : { access: step.planner.access }) } })}
+              />
+              {step.planner !== undefined && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    const { planner: _planner, ...rest } = step
+                    onChange(rest)
+                  }}
+                >
+                  Clear
+                </Button>
+              )}
+            </div>
+          </div>
+          <div className="field">
+            <span className="field-label">Reviewer (optional)</span>
+            <div className="field-row">
+              <RunsOnSelect
+                className="grow"
+                catalog={catalog}
+                value={step.reviewer === undefined ? { backend: "native" } : roleSelection(step.reviewer)}
+                label="Reviewer"
+                unbound={{ label: developer ? "Test model" : "Pick a model", disabled: !developer }}
+                onChange={(next) => onChange({ ...step, reviewer: { ...toRole(next), ...(step.reviewer?.access === undefined ? {} : { access: step.reviewer.access }) } })}
+              />
+              {step.reviewer !== undefined && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    const { reviewer: _reviewer, ...rest } = step
+                    onChange(rest)
+                  }}
+                >
+                  Clear
+                </Button>
+              )}
+            </div>
+          </div>
+          <div className="field-row">
+            <label className="field">
+              <span className="field-label">Review rounds</span>
+              <input
+                className="input"
+                type="number"
+                min={0}
+                max={5}
+                value={step.reviewRounds ?? 0}
+                onChange={(event) => onChange({ ...step, reviewRounds: Math.min(5, Math.max(0, Math.round(Number(event.target.value)) || 0)) })}
+              />
+            </label>
+            <label className="field grow">
+              <span className="field-label">Check command (optional)</span>
+              <input
+                className="input mono"
+                value={step.check ?? ""}
+                maxLength={4_000}
+                spellCheck={false}
+                placeholder="bun test"
+                onChange={(event) => {
+                  const { check: _check, ...rest } = step
+                  onChange(event.target.value.trim().length === 0 ? rest : { ...rest, check: event.target.value })
+                }}
+              />
+            </label>
+          </div>
+          <div className="toggle-row">
+            <Toggle label="Approve plan first" checked={step.approvePlan === true} onChange={(on) => onChange({ ...step, approvePlan: on })} />
+            <span>Pause for plan approval before executing</span>
+          </div>
+        </>
+      )
     case "setup":
       return (
         <>
@@ -959,7 +1392,25 @@ function StepFields({
               ))}
             </Select>
           </label>
-          {setups.length === 0 && <p className="form-hint">Make a setup on Agents first.</p>}
+          {setups.length === 0 ? (
+            <p className="form-hint">
+              Make a setup on{" "}
+              <button type="button" className="link-button" onClick={() => set({ view: { kind: "agents", projectId } })}>
+                Setups
+              </button>{" "}
+              first.
+            </p>
+          ) : (
+            <p className="form-hint">
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => set({ view: { kind: "agents", projectId, ...(step.setupId.length > 0 ? { setupId: step.setupId } : {}) } })}
+              >
+                Open in Setups
+              </button>
+            </p>
+          )}
           <label className="field">
             <span className="field-label">Task</span>
             <textarea className="textarea" rows={4} value={step.task} maxLength={16_000} placeholder="What the setup plans, executes and reviews." onChange={(event) => onChange({ ...step, task: event.target.value })} />
@@ -1170,7 +1621,17 @@ interface RunEntry {
 }
 
 function triggerWord(trigger: WorkflowRun["trigger"]): string {
-  return trigger === "schedule" ? "On schedule" : trigger === "pr-review-requested" ? "Review requested" : trigger === "pr-opened" ? "Pull request opened" : trigger === "webhook" ? "Webhook" : "By hand"
+  return trigger === "schedule"
+    ? "On schedule"
+    : trigger === "pr-review-requested"
+      ? "Review requested"
+      : trigger === "pr-opened"
+        ? "Pull request opened"
+        : trigger === "github-issue-opened"
+          ? "Issue opened"
+          : trigger === "webhook"
+            ? "Webhook"
+            : "By hand"
 }
 
 function StateIcon({ state, waiting }: { readonly state: WorkflowRun["state"]; readonly waiting: boolean }): ReactNode {
@@ -1219,7 +1680,8 @@ function LiveRun({ run, workflow, now }: { readonly run: WorkflowRun; readonly w
         </div>
         <p className="muted">
           {triggerWord(run.trigger)}
-          {run.pr === undefined ? "" : ` · #${String(run.pr.number)}${run.pr.title === undefined ? "" : ` ${run.pr.title}`}`} · {duration((run.endedAt ?? now) - run.startedAt)}
+          {run.pr === undefined ? "" : ` · PR #${String(run.pr.number)}${run.pr.title === undefined ? "" : ` ${run.pr.title}`}`}
+          {run.issue === undefined ? "" : ` · Issue #${String(run.issue.number)}${run.issue.title === undefined ? "" : ` ${run.issue.title}`}`} · {duration((run.endedAt ?? now) - run.startedAt)}
           {run.worktree === undefined ? "" : ` · worktree ${run.worktree}`}
         </p>
         {active(run) && (
@@ -1285,7 +1747,14 @@ function LiveRun({ run, workflow, now }: { readonly run: WorkflowRun; readonly w
       {run.openedPr !== undefined && (
         <p className="workflows-opened">
           <GitPullRequest size={14} aria-hidden /> Opened #{run.openedPr.number}
-          {run.openedPr.url === undefined ? "" : ` · ${run.openedPr.url}`}
+          {run.openedPr.url !== undefined && (
+            <>
+              {" · "}
+              <button type="button" className="link-button" onClick={() => run.openedPr?.url !== undefined && void openUrl(run.openedPr.url)}>
+                {run.openedPr.url}
+              </button>
+            </>
+          )}
         </p>
       )}
       <p className="form-hint">{workflow.where === "worktree" ? "Each run works in a worktree of its own; Apply it from a step's thread." : "Runs in the project's checkout."}</p>
@@ -1309,7 +1778,8 @@ function PastRun({ record, workflow, now }: { readonly record: WorkflowRunRecord
         </div>
         <p className="muted">
           {triggerWord(record.trigger)}
-          {record.pr === undefined ? "" : ` · #${String(record.pr)}`} · {duration((record.endedAt ?? record.startedAt) - record.startedAt)}
+          {record.pr === undefined ? "" : ` · PR #${String(record.pr)}`}
+          {record.issue === undefined ? "" : ` · Issue #${String(record.issue)}`} · {duration((record.endedAt ?? record.startedAt) - record.startedAt)}
         </p>
       </header>
       <section className="agents-steps">

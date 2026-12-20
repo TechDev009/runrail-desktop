@@ -5,6 +5,15 @@ use serde::Serialize;
 use crate::error::{BridgeError, BridgeResult};
 
 pub const MAX_ATTACHMENT_BYTES: usize = 256 * 1024;
+pub const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
+
+#[derive(Debug, Serialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceImage {
+    pub data_url: String,
+    pub mime: &'static str,
+    pub bytes: u64,
+}
 
 #[derive(Debug, Serialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -81,7 +90,7 @@ fn inside_git(path: &Path) -> bool {
     }
     // A folder the person picked under Desktop, Documents or Downloads is open to the app, but the
     // folders above it are not: looking in them makes macOS ask for the whole folder.
-    !in_private_folder(path, std::env::var_os("HOME").as_deref().map(Path::new)) && path.ancestors().skip(1).any(|dir| dir.join(".git").exists())
+    !in_private_folder(path, crate::platform::home_dir().as_deref()) && path.ancestors().skip(1).any(|dir| dir.join(".git").exists())
 }
 
 /// Whether macOS guards `path` behind its own per-folder permission (Desktop, Documents, Downloads).
@@ -180,7 +189,48 @@ pub fn open_in_editor(editor: &str, target: &Path) -> BridgeResult<()> {
     crate::open_in::open(editor, target)
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(target_os = "windows")]
+pub fn open_in_editor(editor: &str, target: &Path) -> BridgeResult<()> {
+    match editor {
+        "finder" | "files" => {
+            std::process::Command::new("explorer.exe")
+                .arg(target)
+                .spawn()
+                .map(|_| ())
+                .map_err(|_| BridgeError::new("EDITOR_UNAVAILABLE", "File Explorer could not be opened"))
+        }
+        "terminal" => {
+            let dir = if target.is_dir() { target } else { target.parent().unwrap_or(target) };
+            let opened = crate::engine::find_on_path("wt")
+                .and_then(|wt| std::process::Command::new(wt).arg("-d").arg(dir).spawn().ok());
+            if opened.is_some() {
+                return Ok(());
+            }
+            std::process::Command::new("cmd.exe")
+                .args(["/C", "start", "", "cmd.exe"])
+                .current_dir(dir)
+                .spawn()
+                .map(|_| ())
+                .map_err(|_| BridgeError::new("EDITOR_UNAVAILABLE", "terminal could not be opened"))
+        }
+        _ => {
+            let program = match editor {
+                "vscode" => "code",
+                "cursor" => "cursor",
+                "zed" => "zed",
+                _ => return Err(BridgeError::new("EDITOR_UNSUPPORTED", "editor is not supported")),
+            };
+            let exe = crate::engine::find_on_path(program).unwrap_or_else(|| PathBuf::from(program));
+            std::process::Command::new(exe)
+                .arg(target)
+                .spawn()
+                .map(|_| ())
+                .map_err(|_| BridgeError::new("EDITOR_UNAVAILABLE", "editor is not installed"))
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub fn open_in_editor(editor: &str, target: &Path) -> BridgeResult<()> {
     let program = match editor {
         "vscode" => "code",
@@ -235,6 +285,56 @@ fn detect_image(bytes: &[u8]) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+pub fn image_mime_for_path(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "svg" => Some("image/svg+xml"),
+        "ico" => Some("image/x-icon"),
+        "bmp" => Some("image/bmp"),
+        "avif" => Some("image/avif"),
+        "tif" | "tiff" => Some("image/tiff"),
+        "heic" => Some("image/heic"),
+        "heif" => Some("image/heif"),
+        _ => None,
+    }
+}
+
+pub fn read_image(workspace: &str, relative: &str) -> BridgeResult<WorkspaceImage> {
+    use base64::Engine;
+    use std::io::Read;
+
+    let target = contained_path(workspace, Some(relative))?;
+    let mime = image_mime_for_path(&target)
+        .ok_or_else(|| BridgeError::new("IMAGE_UNSUPPORTED", "this file extension is not a supported image type"))?;
+    let meta = std::fs::metadata(&target)
+        .map_err(|_| BridgeError::new("IMAGE_READ_FAILED", "could not inspect image file"))?;
+    if !meta.is_file() {
+        return Err(BridgeError::new("IMAGE_INVALID", "path is not a regular file"));
+    }
+    if meta.len() > MAX_IMAGE_BYTES as u64 {
+        return Err(BridgeError::new("IMAGE_TOO_LARGE", "image exceeds the 10 MB preview limit"));
+    }
+    let file = std::fs::File::open(&target)
+        .map_err(|_| BridgeError::new("IMAGE_READ_FAILED", "could not open image file"))?;
+    let mut bytes = Vec::with_capacity(meta.len().min(MAX_IMAGE_BYTES as u64) as usize);
+    file.take((MAX_IMAGE_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| BridgeError::new("IMAGE_READ_FAILED", "could not read image file"))?;
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err(BridgeError::new("IMAGE_TOO_LARGE", "image exceeds the 10 MB preview limit"));
+    }
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok(WorkspaceImage {
+        data_url: format!("data:{mime};base64,{encoded}"),
+        mime,
+        bytes: bytes.len() as u64,
+    })
 }
 
 pub fn check_context_ignore(workspace: &Path, path: &str) -> BridgeResult<bool> {
@@ -298,7 +398,7 @@ pub mod approvals {
 
     impl Approvals {
         pub fn open(app_data: &Path) -> Approvals {
-            Approvals::open_for(app_data, std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_absolute()).as_deref())
+            Approvals::open_for(app_data, crate::platform::home_dir().as_deref())
         }
 
         /// `home` is the engines' home folder, where an eval checks out each case (engine `evals/run.ts`).
@@ -836,6 +936,36 @@ mod tests {
         assert!(save_attachment(&workspace, "image/jpeg", &png).is_err());
         assert!(save_attachment(&workspace, "image/png", b"not an image").is_err());
         assert!(save_attachment(&workspace, "image/png", &vec![0x89; MAX_ATTACHMENT_BYTES + 1]).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn read_image_is_typed_bounded_and_contained() {
+        let root = std::env::temp_dir().join(format!("runrail-desktop-read-image-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        let png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0];
+        std::fs::write(root.join("assets/logo.png"), png).unwrap();
+        std::fs::write(root.join("assets/icon.SVG"), b"<svg xmlns='http://www.w3.org/2000/svg'></svg>").unwrap();
+        std::fs::write(root.join("assets/note.txt"), b"not an image").unwrap();
+        let workspace = root.to_string_lossy().into_owned();
+
+        let img = read_image(&workspace, "assets/logo.png").unwrap();
+        assert_eq!(img.mime, "image/png");
+        assert_eq!(img.bytes, png.len() as u64);
+        assert!(img.data_url.starts_with("data:image/png;base64,"));
+
+        let svg = read_image(&workspace, "assets/icon.SVG").unwrap();
+        assert_eq!(svg.mime, "image/svg+xml");
+        assert!(svg.data_url.starts_with("data:image/svg+xml;base64,"));
+
+        assert_eq!(read_image(&workspace, "assets/note.txt").unwrap_err().code, "IMAGE_UNSUPPORTED");
+        assert_eq!(read_image(&workspace, "../outside.png").unwrap_err().code, "WORKSPACE_PATH_INVALID");
+        assert_eq!(read_image(&workspace, "assets").unwrap_err().code, "IMAGE_UNSUPPORTED");
+
+        let huge_path = root.join("assets/huge.png");
+        std::fs::File::create(&huge_path).unwrap().set_len((MAX_IMAGE_BYTES + 1) as u64).unwrap();
+        assert_eq!(read_image(&workspace, "assets/huge.png").unwrap_err().code, "IMAGE_TOO_LARGE");
+
         let _ = std::fs::remove_dir_all(&root);
     }
 }

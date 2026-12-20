@@ -36,6 +36,7 @@ mod pages;
 mod phone;
 mod preview;
 mod preview_agent;
+mod platform;
 #[cfg(target_os = "linux")]
 mod preview_gtk;
 mod process;
@@ -54,7 +55,7 @@ mod test_runner;
 #[cfg(target_os = "macos")]
 mod titlebar;
 mod update;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 mod voice;
 mod wake;
 mod workspace;
@@ -664,12 +665,14 @@ async fn workspace_reveal(workspace: String, relative: Option<String>) -> Bridge
     .await
 }
 
-/// The "Open in" choices this computer has: macOS's fixed list, or what is installed on Linux.
+/// The "Open in" choices this computer has: macOS's fixed list, Windows's supported list, or what is installed on Linux.
 #[tauri::command]
 async fn open_in_apps() -> Vec<&'static str> {
     #[cfg(target_os = "linux")]
     return tauri::async_runtime::spawn_blocking(open_in::available).await.unwrap_or_default();
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    return vec!["vscode", "cursor", "zed", "finder", "terminal"];
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     vec!["vscode", "cursor", "zed", "xcode", "finder", "terminal", "iterm", "ghostty"]
 }
 
@@ -682,6 +685,12 @@ async fn workspace_open_in(workspace: String, relative: Option<String>, editor: 
         workspace::open_in_editor(&editor, &target)
     })
     .await
+}
+
+/// Reads a workspace image as a bounded base64 data URL for the IDE image viewer.
+#[tauri::command]
+async fn workspace_read_image(workspace: String, relative: String) -> BridgeResult<workspace::WorkspaceImage> {
+    blocking(move || workspace::read_image(&workspace, &relative)).await
 }
 
 /// Saves a pasted or dropped image inside the workspace so the engine can attach it. Core only
@@ -1094,12 +1103,12 @@ fn notify_take_opened() -> Option<String> {
     notify::take_opened()
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 fn voice_unavailable() -> BridgeError {
-    BridgeError::new("VOICE_UNAVAILABLE", "voice input on the host needs macOS or Linux")
+    BridgeError::new("VOICE_UNAVAILABLE", "voice input on the host needs macOS, Linux, or Windows")
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn voice_emit(app: &tauri::AppHandle) -> voice::Emit {
     let handle = app.clone();
     Arc::new(move |name, payload| {
@@ -1109,20 +1118,20 @@ fn voice_emit(app: &tauri::AppHandle) -> voice::Emit {
 
 #[tauri::command]
 async fn voice_devices() -> BridgeResult<Value> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     return blocking(|| serde_json::to_value(voice::devices()).map_err(|_| BridgeError::new("VOICE_FAILED", "could not list microphones"))).await;
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     Err(voice_unavailable())
 }
 
 #[tauri::command]
 async fn voice_models(state: State<'_, HostState>) -> BridgeResult<Value> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     {
         let app_data = state.supervisor.app_data().to_path_buf();
         blocking(move || serde_json::to_value(voice::models::list(&app_data)).map_err(|_| BridgeError::new("VOICE_FAILED", "could not list models"))).await
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = state;
         Err(voice_unavailable())
@@ -1132,13 +1141,13 @@ async fn voice_models(state: State<'_, HostState>) -> BridgeResult<Value> {
 /// Starts a download of one model from the fixed list; progress comes as `voice:model` events.
 #[tauri::command]
 async fn voice_model_download(app: tauri::AppHandle, state: State<'_, HostState>, id: String) -> BridgeResult<()> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     {
         let app_data = state.supervisor.app_data().to_path_buf();
         let emit = voice_emit(&app);
         return blocking(move || voice::models::download(&app_data, &id, emit)).await;
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = (app, state, id);
         Err(voice_unavailable())
@@ -1147,20 +1156,20 @@ async fn voice_model_download(app: tauri::AppHandle, state: State<'_, HostState>
 
 #[tauri::command]
 async fn voice_model_cancel(id: String) {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     let _ = tauri::async_runtime::spawn_blocking(move || voice::models::cancel(&id)).await;
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     let _ = id;
 }
 
 #[tauri::command]
 async fn voice_model_remove(state: State<'_, HostState>, id: String) -> BridgeResult<Value> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     {
         let app_data = state.supervisor.app_data().to_path_buf();
         blocking(move || voice::models::remove(&app_data, &id).and_then(|()| serde_json::to_value(voice::models::list(&app_data)).map_err(|_| BridgeError::new("VOICE_FAILED", "could not list models")))).await
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = (state, id);
         Err(voice_unavailable())
@@ -1170,14 +1179,14 @@ async fn voice_model_remove(state: State<'_, HostState>, id: String) -> BridgeRe
 /// Starts listening; returns the session id once the microphone and recognizer run.
 #[tauri::command]
 async fn voice_start(app: tauri::AppHandle, state: State<'_, HostState>, input: Value) -> BridgeResult<u64> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     {
         let input: voice::ListenInput = serde_json::from_value(input).map_err(|_| BridgeError::new("VOICE_INVALID", "listening request is invalid"))?;
         let app_data = state.supervisor.app_data().to_path_buf();
         let emit = voice_emit(&app);
         return blocking(move || voice::start(&app_data, input, emit)).await;
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = (app, state, input);
         Err(voice_unavailable())
@@ -1186,17 +1195,17 @@ async fn voice_start(app: tauri::AppHandle, state: State<'_, HostState>, input: 
 
 #[tauri::command]
 fn voice_stop(session: u64) {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     voice::stop(session);
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     let _ = session;
 }
 
 #[tauri::command]
 fn voice_cancel(session: u64) {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
     voice::cancel(session);
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     let _ = session;
 }
 
@@ -1225,7 +1234,7 @@ async fn skill_import(app: tauri::AppHandle, workspace: String) -> BridgeResult<
 }
 
 fn home_dir() -> BridgeResult<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from).filter(|path| path.is_absolute()).ok_or_else(|| BridgeError::new("IMPORT_UNAVAILABLE", "the home folder is unknown"))
+    platform::home_dir().ok_or_else(|| BridgeError::new("IMPORT_UNAVAILABLE", "the home folder is unknown"))
 }
 
 /// What Claude Code, Codex, and the other tools on this Mac are set up with. Reads only.
@@ -1361,7 +1370,7 @@ fn host_info(app: tauri::AppHandle, state: State<'_, HostState>) -> HostInfo {
     HostInfo {
         version: app.package_info().version.to_string(),
         platform: std::env::consts::OS,
-        terminal: cfg!(unix),
+        terminal: cfg!(any(unix, windows)),
         updates: update::enabled(),
         credential_store: state.supervisor.credentials().vault.flag(),
         clipboard_secrets: connections::CLIPBOARD_SECRETS,
@@ -2449,7 +2458,7 @@ async fn testing_run(
 pub fn run() {
     #[cfg(all(target_os = "macos", debug_assertions))]
     responsibility::claim();
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     if wake::service_passthrough().is_some() {
         std::process::exit(1);
     }
@@ -2458,14 +2467,16 @@ pub fn run() {
     let builder = tauri::Builder::default().register_uri_scheme_protocol(custom_screen::SCHEME, |context, request| {
         custom_screen::respond(context.app_handle(), context.webview_label(), &request)
     });
-    // A second launch reopens the window over the session bus; first, so it exits
-    // before anything else starts. Without a session bus there is nothing to ask.
+    // A second launch reopens the window over the session bus on Linux, or via Tauri's named
+    // mutex on Windows; first, so it exits before anything else starts.
     #[cfg(target_os = "linux")]
     let builder = if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some() || std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|dir| Path::new(&dir).join("bus").exists()) {
         builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| background::launched_again(app, &args)))
     } else {
         builder
     };
+    #[cfg(target_os = "windows")]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| background::launched_again(app, &args)));
     let builder = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -2554,7 +2565,7 @@ pub fn run() {
                     if !woken {
                         wake::refresh(&identifier, &home);
                     }
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", target_os = "windows"))]
                     login::refresh(&identifier);
                 });
             }
@@ -2659,6 +2670,7 @@ pub fn run() {
             archive_pick,
             workspace_reveal,
             workspace_open_in,
+            workspace_read_image,
             open_in_apps,
             attachment_save,
             instructions_read,
@@ -2821,7 +2833,7 @@ pub fn run() {
             if let Ok(home) = home_dir() {
                 wake::note_quit(&home);
             }
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
             voice::shutdown();
             if let Some(state) = handle.try_state::<HostState>() {
                 state.supervisor.stop_all();

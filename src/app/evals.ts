@@ -112,7 +112,8 @@ export function suiteName(text: string): string {
 
 export interface EvalStartInput {
   readonly suite: string
-  readonly setupIds: readonly string[]
+  readonly setupIds?: readonly string[]
+  readonly workflowIds?: readonly string[]
   readonly repeats: number
   readonly parallel: number
   readonly maxMinutes: number

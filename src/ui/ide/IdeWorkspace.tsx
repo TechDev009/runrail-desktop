@@ -1,4 +1,4 @@
-import { AlertCircle, AlertTriangle, Check, ChevronLeft, ChevronRight, Code2, Columns2, Eye, FileText, GitBranch, GitFork, History, Layers, MessageSquarePlus, Pin, Play, RotateCcw, ScrollText, Search, SearchCode, Send, ShieldAlert, ShieldCheck, Sparkles, SquareTerminal, X } from "lucide-react"
+import { AlertCircle, AlertTriangle, Check, ChevronLeft, ChevronRight, Columns2, Eye, FileText, GitBranch, GitFork, History, Layers, MessageSquarePlus, Pin, Play, RotateCcw, ScrollText, Search, SearchCode, Send, ShieldAlert, ShieldCheck, Sparkles, SquareTerminal, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { confirmAction, focusComposer, startNewThread } from "../../app/actions"
 
@@ -734,7 +734,7 @@ export function IdeWorkspace() {
             {swarmBoardOpen ? (
               <IdeSwarmBoard projectId={project?.id} activeThreadId={threadId} />
             ) : activeTab === undefined ? (
-              <EmptyState icon={<Code2 size={22} />} title="Runrail IDE">
+              <EmptyState icon={<img className="ide-empty-icon" src="/runrail-icon.png" width={36} height={36} alt="" />} title="Runrail IDE">
                 Pick a file from the left tree, press {shortcut("mod+p")} to quick-open files or @symbols, or keep editing alongside your active Agent thread on the right.
                 {threadId === undefined && project !== undefined && (
                   <div className="empty-actions">

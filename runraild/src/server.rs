@@ -1,10 +1,13 @@
-//! Unix domain socket server for `runraild` with single-instance protection,
-//! concurrent RPC dispatch, bounded client limits, and graceful shutdown.
+//! Local IPC server for `runraild` (Unix domain sockets on Unix, restrictive Named Pipes on
+//! Windows) with single-instance protection, concurrent RPC dispatch, bounded client limits,
+//! and graceful shutdown.
 
 use std::collections::HashMap;
 use std::fs::{DirBuilder, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -26,6 +29,16 @@ const MAX_CONCURRENT_CLIENTS: usize = 64;
 const MAX_INFLIGHT_RPCS: usize = 64;
 const RETAINED_LINE_CAPACITY: usize = 64 * 1024;
 
+#[cfg(unix)]
+pub type Listener = UnixListener;
+#[cfg(unix)]
+type Stream = UnixStream;
+
+#[cfg(windows)]
+pub type Listener = win_pipe::WinPipeListener;
+#[cfg(windows)]
+type Stream = win_pipe::PipeStream;
+
 #[derive(Debug, Clone)]
 pub struct DaemonConfig {
     pub data_dir: PathBuf,
@@ -37,6 +50,13 @@ pub struct DaemonConfig {
 impl DaemonConfig {
     pub fn default_paths() -> Result<Self, String> {
         let home = std::env::var_os("HOME")
+            .or_else(|| {
+                if cfg!(windows) {
+                    std::env::var_os("USERPROFILE")
+                } else {
+                    None
+                }
+            })
             .map(PathBuf::from)
             .ok_or_else(|| "HOME environment variable is not set".to_string())?;
         let data_dir = home.join(".runrail");
@@ -248,9 +268,20 @@ fn require_string_param<'a>(params: &'a Value, key: &str) -> BridgeResult<&'a st
         .ok_or_else(|| BridgeError::new("CONTROL_INVALID_INPUT", format!("{key} is required")))
 }
 
+fn connect_stream(socket_path: &Path) -> std::io::Result<Stream> {
+    #[cfg(unix)]
+    {
+        UnixStream::connect(socket_path)
+    }
+    #[cfg(windows)]
+    {
+        win_pipe::PipeStream::connect(socket_path)
+    }
+}
+
 /// Checks whether another live `runraild` instance is already listening on `socket_path`.
 pub fn ping_existing(socket_path: &Path) -> Option<PingResult> {
-    let mut stream = UnixStream::connect(socket_path).ok()?;
+    let mut stream = connect_stream(socket_path).ok()?;
     let _ = stream.set_read_timeout(Some(PING_TIMEOUT));
     let _ = stream.set_write_timeout(Some(PING_TIMEOUT));
     let req = serde_json::to_string(&Request {
@@ -276,13 +307,23 @@ pub fn ping_existing(socket_path: &Path) -> Option<PingResult> {
 }
 
 fn ensure_dir_0700(dir: &Path) -> Result<(), String> {
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)
-        .map_err(|err| format!("failed to create directory {}: {err}", dir.display()))?;
-    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
-        .map_err(|err| format!("failed to chmod directory {}: {err}", dir.display()))?;
+    #[cfg(unix)]
+    {
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+            .map_err(|err| format!("failed to create directory {}: {err}", dir.display()))?;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(|err| format!("failed to chmod directory {}: {err}", dir.display()))?;
+    }
+    #[cfg(not(unix))]
+    {
+        DirBuilder::new()
+            .recursive(true)
+            .create(dir)
+            .map_err(|err| format!("failed to create directory {}: {err}", dir.display()))?;
+    }
     Ok(())
 }
 
@@ -293,10 +334,11 @@ fn write_pid_atomic(pid_path: &Path, pid: u32) -> Result<(), String> {
     ensure_dir_0700(parent)?;
     let tmp = pid_path.with_extension(format!("pid.{pid}.tmp"));
     let _ = std::fs::remove_file(&tmp);
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options
         .open(&tmp)
         .map_err(|err| format!("failed to create temp pid file: {err}"))?;
     let content = format!("{pid}\n");
@@ -315,7 +357,8 @@ fn write_pid_atomic(pid_path: &Path, pid: u32) -> Result<(), String> {
     Ok(())
 }
 
-pub fn bind_listener(config: &DaemonConfig) -> Result<UnixListener, String> {
+#[cfg(unix)]
+pub fn bind_listener(config: &DaemonConfig) -> Result<Listener, String> {
     let socket_parent = config.socket_path.parent().ok_or_else(|| {
         format!(
             "socket path has no parent: {}",
@@ -355,7 +398,22 @@ pub fn bind_listener(config: &DaemonConfig) -> Result<UnixListener, String> {
     Ok(listener)
 }
 
-fn write_line(writer: &Mutex<UnixStream>, line: &str) -> bool {
+#[cfg(windows)]
+pub fn bind_listener(config: &DaemonConfig) -> Result<Listener, String> {
+    ensure_dir_0700(&config.data_dir)?;
+    if let Some(existing) = ping_existing(&config.socket_path) {
+        return Err(format!(
+            "runraild is already running (pid {}, socket {})",
+            existing.pid,
+            config.socket_path.display()
+        ));
+    }
+    let listener = win_pipe::WinPipeListener::bind(&config.socket_path)?;
+    write_pid_atomic(&config.pid_path, std::process::id())?;
+    Ok(listener)
+}
+
+fn write_line(writer: &Mutex<Stream>, line: &str) -> bool {
     let Ok(mut stream) = writer.lock() else {
         return false;
     };
@@ -364,14 +422,15 @@ fn write_line(writer: &Mutex<UnixStream>, line: &str) -> bool {
         && stream.flush().is_ok()
 }
 
-fn send_response(writer: &Mutex<UnixStream>, response: &Response) -> bool {
+fn send_response(writer: &Mutex<Stream>, response: &Response) -> bool {
     let Ok(encoded) = serde_json::to_string(response) else {
         return false;
     };
     write_line(writer, &encoded)
 }
 
-fn handle_client(stream: UnixStream, state: Arc<DaemonState>, _slot: ClientSlot) {
+fn handle_client(stream: Stream, state: Arc<DaemonState>, _slot: ClientSlot) {
+    #[cfg(unix)]
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
@@ -531,7 +590,8 @@ fn handle_client(stream: UnixStream, state: Arc<DaemonState>, _slot: ClientSlot)
     }
 }
 
-pub fn serve(listener: UnixListener, state: Arc<DaemonState>) {
+#[cfg(unix)]
+pub fn serve(listener: Listener, state: Arc<DaemonState>) {
     while !state.is_shutting_down() {
         match listener.accept() {
             Ok((stream, _)) => {
@@ -558,6 +618,519 @@ pub fn serve(listener: UnixListener, state: Arc<DaemonState>) {
     let _ = std::fs::remove_file(&state.config.pid_path);
 }
 
+#[cfg(windows)]
+pub fn serve(mut listener: Listener, state: Arc<DaemonState>) {
+    while !state.is_shutting_down() {
+        match listener.accept_poll(ACCEPT_POLL) {
+            Ok(Some(stream)) => {
+                let Some(slot) = ClientSlot::try_acquire(&state) else {
+                    drop(stream);
+                    continue;
+                };
+                let conn_state = Arc::clone(&state);
+                let _ = thread::Builder::new()
+                    .name("runraild-client".into())
+                    .spawn(move || handle_client(stream, conn_state, slot));
+            }
+            Ok(None) => {}
+            Err(_) => {
+                thread::sleep(ACCEPT_POLL);
+            }
+        }
+    }
+
+    state.supervisor.stop_all();
+    let _ = std::fs::remove_file(&state.config.pid_path);
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod win_pipe {
+    use std::io::{self, Read, Write};
+    use std::path::Path;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, LocalFree, ERROR_BROKEN_PIPE, ERROR_IO_PENDING,
+        ERROR_OPERATION_ABORTED, ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED, GENERIC_READ,
+        GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    };
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    };
+    use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, FlushFileBuffers, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE,
+        FILE_FLAG_OVERLAPPED, FILE_SHARE_NONE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
+    };
+    use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+    use windows_sys::Win32::System::Pipes::{
+        ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
+        PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+    };
+    use windows_sys::Win32::System::Threading::{
+        CreateEventW, ResetEvent, WaitForSingleObject, INFINITE,
+    };
+
+    const PIPE_BUFFER_BYTES: u32 = 64 * 1024;
+    const MAX_IO_CHUNK: usize = 1024 * 1024;
+    // Owner Rights (OW), SYSTEM (SY), Built-in Administrators (BA). Never Everyone or Users.
+    const PIPE_SDDL: &str = "D:(A;;GA;;;OW)(A;;GA;;;SY)(A;;GA;;;BA)";
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn timeout_to_ms(timeout: Option<Duration>) -> u32 {
+        timeout
+            .map(|d| u32::try_from(d.as_millis()).unwrap_or(INFINITE - 1))
+            .unwrap_or(INFINITE)
+    }
+
+    /// Derives a deterministic local Named Pipe path from `socket_path`.
+    /// Must match `daemon_client.rs::pipe_name_for_path`.
+    pub(crate) fn pipe_name_for_path(socket_path: &Path) -> String {
+        let normalized = socket_path
+            .to_string_lossy()
+            .replace('/', "\\")
+            .to_ascii_lowercase();
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for byte in normalized.as_bytes() {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+        format!(r"\\.\pipe\runrail-{hash:016x}-runraild")
+    }
+
+    struct EventHandle(HANDLE);
+
+    impl EventHandle {
+        fn new_manual() -> io::Result<Self> {
+            // SAFETY: null security attributes & name create an unnamed, non-inheritable event.
+            let handle = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
+            if handle.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(Self(handle))
+        }
+
+        fn reset(&self) {
+            // SAFETY: `self.0` is a valid event handle owned by `self`.
+            unsafe {
+                ResetEvent(self.0);
+            }
+        }
+    }
+
+    impl Drop for EventHandle {
+        fn drop(&mut self) {
+            // SAFETY: `self.0` is a valid, uniquely owned handle.
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+
+    struct PipeHandle {
+        raw: HANDLE,
+        closed: AtomicBool,
+        read_timeout_ms: AtomicU32,
+        write_timeout_ms: AtomicU32,
+    }
+
+    // SAFETY: Win32 pipe handles are thread-safe kernel objects; overlapped I/O uses a separate
+    // `OVERLAPPED` + event per operation, and `CloseHandle` runs only when the last `Arc` drops.
+    unsafe impl Send for PipeHandle {}
+    unsafe impl Sync for PipeHandle {}
+
+    impl PipeHandle {
+        fn new(raw: HANDLE) -> Arc<Self> {
+            Arc::new(Self {
+                raw,
+                closed: AtomicBool::new(false),
+                read_timeout_ms: AtomicU32::new(INFINITE),
+                write_timeout_ms: AtomicU32::new(INFINITE),
+            })
+        }
+
+        fn is_closed(&self) -> bool {
+            self.closed.load(Ordering::Acquire)
+        }
+    }
+
+    impl Drop for PipeHandle {
+        fn drop(&mut self) {
+            self.closed.store(true, Ordering::Release);
+            // SAFETY: `self.raw` is a valid handle owned uniquely on final drop.
+            unsafe {
+                CancelIoEx(self.raw, std::ptr::null());
+                CloseHandle(self.raw);
+            }
+        }
+    }
+
+    #[derive(Clone)]
+    pub struct PipeStream {
+        handle: Arc<PipeHandle>,
+    }
+
+    impl PipeStream {
+        pub fn connect(socket_path: &Path) -> io::Result<Self> {
+            let name = pipe_name_for_path(socket_path);
+            let wide = to_wide(&name);
+            // SAFETY: `wide` is null-terminated; non-inheritable overlapped handle.
+            let raw = unsafe {
+                CreateFileW(
+                    wide.as_ptr(),
+                    GENERIC_READ | GENERIC_WRITE,
+                    FILE_SHARE_NONE,
+                    std::ptr::null(),
+                    OPEN_EXISTING,
+                    FILE_FLAG_OVERLAPPED,
+                    std::ptr::null_mut(),
+                )
+            };
+            if raw == INVALID_HANDLE_VALUE {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(Self {
+                handle: PipeHandle::new(raw),
+            })
+        }
+
+        fn from_raw(raw: HANDLE) -> Self {
+            Self {
+                handle: PipeHandle::new(raw),
+            }
+        }
+
+        pub fn try_clone(&self) -> io::Result<Self> {
+            Ok(self.clone())
+        }
+
+        pub fn set_read_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+            self.handle
+                .read_timeout_ms
+                .store(timeout_to_ms(timeout), Ordering::Release);
+            Ok(())
+        }
+
+        pub fn set_write_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+            self.handle
+                .write_timeout_ms
+                .store(timeout_to_ms(timeout), Ordering::Release);
+            Ok(())
+        }
+
+        fn wait_overlapped(
+            &self,
+            overlapped: &OVERLAPPED,
+            event: &EventHandle,
+            wait_ms: u32,
+        ) -> io::Result<usize> {
+            // SAFETY: `event.0` is a valid manual-reset event bound to `overlapped`.
+            let wait_res = unsafe { WaitForSingleObject(event.0, wait_ms) };
+            if wait_res == WAIT_TIMEOUT {
+                // SAFETY: Cancel and drain the specific overlapped operation before returning
+                // so the kernel cannot touch the caller's stack buffer after return.
+                unsafe {
+                    CancelIoEx(self.handle.raw, overlapped);
+                    let mut transferred: u32 = 0;
+                    GetOverlappedResult(self.handle.raw, overlapped, &mut transferred, 1);
+                }
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "pipe I/O timed out"));
+            }
+            if wait_res != WAIT_OBJECT_0 {
+                return Err(io::Error::last_os_error());
+            }
+            let mut transferred: u32 = 0;
+            // SAFETY: wait completed for `overlapped`; read result synchronously.
+            let ok = unsafe {
+                GetOverlappedResult(self.handle.raw, overlapped, &mut transferred, 0)
+            };
+            if ok == 0 {
+                let err = unsafe { GetLastError() };
+                if matches!(
+                    err,
+                    ERROR_BROKEN_PIPE | ERROR_PIPE_NOT_CONNECTED | ERROR_OPERATION_ABORTED
+                ) {
+                    return Err(io::Error::new(io::ErrorKind::BrokenPipe, "pipe closed"));
+                }
+                return Err(io::Error::from_raw_os_error(err as i32));
+            }
+            Ok(transferred as usize)
+        }
+    }
+
+    impl Read for PipeStream {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if buf.is_empty() || self.handle.is_closed() {
+                return Ok(0);
+            }
+            let event = EventHandle::new_manual()?;
+            event.reset();
+            let mut overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
+            overlapped.hEvent = event.0;
+            let len = u32::try_from(buf.len().min(MAX_IO_CHUNK)).unwrap_or(u32::MAX);
+            let mut read: u32 = 0;
+            // SAFETY: `buf` is valid for `len` bytes until overlapped completion is awaited.
+            let ok = unsafe {
+                ReadFile(
+                    self.handle.raw,
+                    buf.as_mut_ptr(),
+                    len,
+                    &mut read,
+                    &mut overlapped,
+                )
+            };
+            if ok != 0 {
+                return Ok(read as usize);
+            }
+            let err = unsafe { GetLastError() };
+            if err == ERROR_IO_PENDING {
+                let wait_ms = self.handle.read_timeout_ms.load(Ordering::Acquire);
+                return match self.wait_overlapped(&overlapped, &event, wait_ms) {
+                    Ok(n) => Ok(n),
+                    Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(0),
+                    Err(e) => Err(e),
+                };
+            }
+            if matches!(err, ERROR_BROKEN_PIPE | ERROR_PIPE_NOT_CONNECTED) {
+                return Ok(0);
+            }
+            Err(io::Error::from_raw_os_error(err as i32))
+        }
+    }
+
+    impl Write for PipeStream {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if buf.is_empty() {
+                return Ok(0);
+            }
+            if self.handle.is_closed() {
+                return Err(io::Error::new(io::ErrorKind::BrokenPipe, "pipe closed"));
+            }
+            let event = EventHandle::new_manual()?;
+            event.reset();
+            let mut overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
+            overlapped.hEvent = event.0;
+            let len = u32::try_from(buf.len().min(MAX_IO_CHUNK)).unwrap_or(u32::MAX);
+            let mut written: u32 = 0;
+            // SAFETY: `buf` is valid for `len` bytes until overlapped completion is awaited.
+            let ok = unsafe {
+                WriteFile(
+                    self.handle.raw,
+                    buf.as_ptr(),
+                    len,
+                    &mut written,
+                    &mut overlapped,
+                )
+            };
+            if ok != 0 {
+                return Ok(written as usize);
+            }
+            let err = unsafe { GetLastError() };
+            if err == ERROR_IO_PENDING {
+                let wait_ms = self.handle.write_timeout_ms.load(Ordering::Acquire);
+                return self.wait_overlapped(&overlapped, &event, wait_ms);
+            }
+            if matches!(err, ERROR_BROKEN_PIPE | ERROR_PIPE_NOT_CONNECTED) {
+                return Err(io::Error::new(io::ErrorKind::BrokenPipe, "pipe closed"));
+            }
+            Err(io::Error::from_raw_os_error(err as i32))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            if self.handle.is_closed() {
+                return Ok(());
+            }
+            // SAFETY: `self.handle.raw` is a valid pipe handle.
+            let ok = unsafe { FlushFileBuffers(self.handle.raw) };
+            if ok == 0 {
+                let err = unsafe { GetLastError() };
+                if matches!(err, ERROR_BROKEN_PIPE | ERROR_PIPE_NOT_CONNECTED) {
+                    return Ok(());
+                }
+                return Err(io::Error::from_raw_os_error(err as i32));
+            }
+            Ok(())
+        }
+    }
+
+    fn create_pipe_instance(wide_name: &[u16], first: bool) -> Result<HANDLE, String> {
+        let wide_sddl = to_wide(PIPE_SDDL);
+        let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        // SAFETY: `wide_sddl` is a null-terminated SDDL string; on success `sd` is freed with
+        // `LocalFree` after `CreateNamedPipeW` copies it into the kernel object.
+        let ok = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                wide_sddl.as_ptr(),
+                SDDL_REVISION_1,
+                &mut sd,
+                std::ptr::null_mut(),
+            )
+        };
+        if ok == 0 {
+            return Err(format!(
+                "failed to build named pipe security descriptor: {}",
+                io::Error::last_os_error()
+            ));
+        }
+
+        let sa = SECURITY_ATTRIBUTES {
+            nLength: u32::try_from(std::mem::size_of::<SECURITY_ATTRIBUTES>()).unwrap_or(0),
+            lpSecurityDescriptor: sd,
+            bInheritHandle: 0,
+        };
+        let mut open_mode = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED;
+        if first {
+            open_mode |= FILE_FLAG_FIRST_PIPE_INSTANCE;
+        }
+        let pipe_mode = PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS;
+        // SAFETY: `wide_name` is null-terminated; `sa` and `sd` remain valid for the duration
+        // of `CreateNamedPipeW`.
+        let handle = unsafe {
+            CreateNamedPipeW(
+                wide_name.as_ptr(),
+                open_mode,
+                pipe_mode,
+                PIPE_UNLIMITED_INSTANCES,
+                PIPE_BUFFER_BYTES,
+                PIPE_BUFFER_BYTES,
+                0,
+                &sa,
+            )
+        };
+        // SAFETY: `sd` was allocated by `ConvertStringSecurityDescriptorToSecurityDescriptorW`.
+        unsafe {
+            LocalFree(sd);
+        }
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(format!(
+                "failed to create named pipe: {}",
+                io::Error::last_os_error()
+            ));
+        }
+        Ok(handle)
+    }
+
+    pub struct WinPipeListener {
+        wide_name: Vec<u16>,
+        current_handle: HANDLE,
+        event: EventHandle,
+        overlapped: Box<OVERLAPPED>,
+        connect_pending: bool,
+    }
+
+    // SAFETY: `WinPipeListener` owns its handle and overlapped state exclusively and is moved
+    // to a single server thread.
+    unsafe impl Send for WinPipeListener {}
+
+    impl WinPipeListener {
+        pub fn bind(socket_path: &Path) -> Result<Self, String> {
+            let name = pipe_name_for_path(socket_path);
+            let wide_name = to_wide(&name);
+            let current_handle = create_pipe_instance(&wide_name, true)?;
+            let event = EventHandle::new_manual().map_err(|err| {
+                unsafe {
+                    CloseHandle(current_handle);
+                }
+                format!("failed to create named pipe accept event: {err}")
+            })?;
+            let overlapped = Box::new(unsafe { std::mem::zeroed() });
+            Ok(Self {
+                wide_name,
+                current_handle,
+                event,
+                overlapped,
+                connect_pending: false,
+            })
+        }
+
+        pub fn accept_poll(&mut self, timeout: Duration) -> io::Result<Option<PipeStream>> {
+            if !self.connect_pending {
+                self.event.reset();
+                *self.overlapped = unsafe { std::mem::zeroed() };
+                self.overlapped.hEvent = self.event.0;
+                // SAFETY: `self.current_handle` is a valid listening pipe instance and
+                // `self.overlapped` is heap-pinned for the lifetime of the pending call.
+                let ok = unsafe { ConnectNamedPipe(self.current_handle, &mut *self.overlapped) };
+                if ok != 0 {
+                    return self.take_connected();
+                }
+                let err = unsafe { GetLastError() };
+                if err == ERROR_PIPE_CONNECTED {
+                    return self.take_connected();
+                }
+                if err != ERROR_IO_PENDING {
+                    return Err(io::Error::from_raw_os_error(err as i32));
+                }
+                self.connect_pending = true;
+            }
+
+            let wait_ms = u32::try_from(timeout.as_millis()).unwrap_or(100);
+            // SAFETY: `self.event.0` is valid while `self.connect_pending` is true.
+            let wait_res = unsafe { WaitForSingleObject(self.event.0, wait_ms) };
+            if wait_res == WAIT_TIMEOUT {
+                return Ok(None);
+            }
+            self.connect_pending = false;
+            if wait_res != WAIT_OBJECT_0 {
+                return Err(io::Error::last_os_error());
+            }
+            let mut transferred: u32 = 0;
+            let ok = unsafe {
+                GetOverlappedResult(
+                    self.current_handle,
+                    &*self.overlapped,
+                    &mut transferred,
+                    0,
+                )
+            };
+            if ok == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            self.take_connected()
+        }
+
+        fn take_connected(&mut self) -> io::Result<Option<PipeStream>> {
+            let connected = self.current_handle;
+            let next = create_pipe_instance(&self.wide_name, false).map_err(|msg| {
+                unsafe {
+                    CloseHandle(connected);
+                }
+                io::Error::other(msg)
+            })?;
+            self.current_handle = next;
+            Ok(Some(PipeStream::from_raw(connected)))
+        }
+    }
+
+    impl Drop for WinPipeListener {
+        fn drop(&mut self) {
+            if self.connect_pending {
+                // SAFETY: Cancel and drain pending `ConnectNamedPipe` before freeing `overlapped`
+                // and closing `current_handle`.
+                unsafe {
+                    CancelIoEx(self.current_handle, &*self.overlapped);
+                    let mut transferred: u32 = 0;
+                    GetOverlappedResult(
+                        self.current_handle,
+                        &*self.overlapped,
+                        &mut transferred,
+                        1,
+                    );
+                }
+            }
+            unsafe {
+                CloseHandle(self.current_handle);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -567,7 +1140,11 @@ mod tests {
 
     fn temp_config() -> DaemonConfig {
         let id = TEST_SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = PathBuf::from(format!("/tmp/runraild-test-{}-{id}", std::process::id()));
+        #[cfg(unix)]
+        let base = PathBuf::from("/tmp");
+        #[cfg(not(unix))]
+        let base = std::env::temp_dir();
+        let dir = base.join(format!("runraild-test-{}-{id}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         DaemonConfig {
             socket_path: dir.join("runraild.sock"),
@@ -578,7 +1155,7 @@ mod tests {
     }
 
     fn send_rpc(socket_path: &Path, req: Value) -> Response {
-        let mut stream = UnixStream::connect(socket_path).expect("connect to daemon");
+        let mut stream = connect_stream(socket_path).expect("connect to daemon");
         stream
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
@@ -593,15 +1170,18 @@ mod tests {
     }
 
     #[test]
-    fn binds_0600_serves_rpc_cleans_up_on_shutdown() {
+    fn binds_serves_rpc_cleans_up_on_shutdown() {
         let config = temp_config();
         let listener = bind_listener(&config).expect("bind listener");
-        let mode = std::fs::metadata(&config.socket_path)
-            .unwrap()
-            .permissions()
-            .mode()
-            & 0o777;
-        assert_eq!(mode, 0o600);
+        #[cfg(unix)]
+        {
+            let mode = std::fs::metadata(&config.socket_path)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600);
+        }
         assert!(config.pid_path.is_file());
 
         let supervisor = EngineSupervisor::new(config.data_dir.clone());
@@ -643,11 +1223,13 @@ mod tests {
         assert!(bye.ok);
         handle.join().unwrap();
 
+        #[cfg(unix)]
         assert!(!config.socket_path.exists());
         assert!(!config.pid_path.exists());
         let _ = std::fs::remove_dir_all(&config.data_dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn replaces_stale_socket_file() {
         let config = temp_config();

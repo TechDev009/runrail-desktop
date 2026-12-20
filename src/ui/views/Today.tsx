@@ -1,9 +1,13 @@
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, GitBranch, MessageSquareText, SquarePen, Users } from "lucide-react"
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, CircleDot, Clock3, GitBranch, GitPullRequest, MessageSquareText, SquarePen, Users } from "lucide-react"
 import { useMemo, useState, type ReactNode } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { startNewThread } from "../../app/actions"
+import { useBotsStatus } from "../../app/bots"
+import { useReviews } from "../../app/reviews"
+import { useSetups } from "../../app/setups"
 import { openThread, set, useApp } from "../../app/store"
 import { dayKey, shiftDay, todayModel, type GroupBy, type TodayGroup, type TodayItem, type TodayStats } from "../../app/today"
+import { useWorkflows } from "../../app/workflowRuns"
 import { duration } from "../../lib/format"
 import { Button, cx, EmptyState, IconButton, ProjectBadge, Segmented, StatusIcon, statusLabel, useTicker } from "../common"
 
@@ -83,6 +87,7 @@ export function TodayView({ day }: { readonly day?: string }) {
 
           <div className="today-grid">
             <section className="today-chats" aria-label="Chats">
+              {model.isToday && <AttentionStrip />}
               <div className="today-chats-head">
                 <h2>
                   Chats <span className="today-count">{model.stats.chats}</span>
@@ -115,6 +120,7 @@ export function TodayView({ day }: { readonly day?: string }) {
               <ActivityCard stats={model.stats} isToday={model.isToday} now={now} />
               <ChatsCard stats={model.stats} />
               <MessagesCard stats={model.stats} usageOn={usage.enabled} />
+              <GitHubCard />
             </aside>
           </div>
         </div>
@@ -128,7 +134,7 @@ function LiveClock() {
   return <span className="today-clock">{new Date(now).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" })}</span>
 }
 
-function CardTitle({ icon, tone, children }: { readonly icon: ReactNode; readonly tone: "amber" | "blue" | "purple"; readonly children: ReactNode }) {
+function CardTitle({ icon, tone, children }: { readonly icon: ReactNode; readonly tone: "amber" | "blue" | "purple" | "green"; readonly children: ReactNode }) {
   return (
     <h3 className="today-card-title">
       <span className={cx("today-card-icon", `is-${tone}`)} aria-hidden>
@@ -277,5 +283,86 @@ function MessagesCard({ stats, usageOn }: { readonly stats: TodayStats; readonly
         </div>
       )}
     </section>
+  )
+}
+
+function GitHubCard() {
+  const connection = useReviews((state) => state.connection)
+  const waiting = useReviews((state) => state.waiting)
+  const groups = useReviews((state) => state.groups)
+  const waitingCount = groups["review-requested"].state === "ready" ? groups["review-requested"].total : waiting
+  const mineCount = groups.authored.state === "ready" ? groups.authored.total : undefined
+  const teamCount = groups.team.state === "ready" ? groups.team.total : undefined
+  return (
+    <section className="today-card" aria-label="GitHub">
+      <CardTitle icon={<GitPullRequest size={14} />} tone="green">GitHub</CardTitle>
+      {connection.state === "ready" || waitingCount > 0 ? (
+        <>
+          <div className="today-pair">
+            <strong className="today-figure">{waitingCount}</strong>
+            <span className="today-pair-note">review{waitingCount === 1 ? "" : "s"} waiting</span>
+          </div>
+          <ul className="today-tally">
+            <li className={cx("is-needs", waitingCount === 0 && "is-zero")}>
+              <span className="today-dot" aria-hidden />
+              <span>Waiting on you</span>
+              <strong>{waitingCount}</strong>
+            </li>
+            {mineCount !== undefined && (
+              <li className={cx("is-working", mineCount === 0 && "is-zero")}>
+                <span className="today-dot" aria-hidden />
+                <span>Your open PRs</span>
+                <strong>{mineCount}</strong>
+              </li>
+            )}
+            {teamCount !== undefined && (
+              <li className={cx("is-done", teamCount === 0 && "is-zero")}>
+                <span className="today-dot" aria-hidden />
+                <span>Team PRs</span>
+                <strong>{teamCount}</strong>
+              </li>
+            )}
+          </ul>
+        </>
+      ) : (
+        <span className="today-card-note">
+          {connection.state === "checking" ? "Checking GitHub status…" : "Review pull requests and manage issues in one place."}
+        </span>
+      )}
+      <div className="today-github-actions">
+        <Button size="sm" variant="secondary" icon={<GitPullRequest size={13} />} onClick={() => set({ view: { kind: "reviews" } })}>
+          PRs
+        </Button>
+        <Button size="sm" variant="secondary" icon={<CircleDot size={13} />} onClick={() => set({ view: { kind: "issues" } })}>
+          Issues
+        </Button>
+      </div>
+    </section>
+  )
+}
+
+function AttentionStrip() {
+  const reviewsWaiting = useReviews((state) => state.waiting)
+  const workflowsWaiting = useWorkflows((state) => Object.values(state.runs).filter((entry) => entry.run.waiting !== undefined).length)
+  const agentsWaiting = useSetups((state) => Object.values(state.runs).filter((entry) => entry.run.waiting?.kind === "approve").length)
+  const botsRunning = useBotsStatus((state) => Object.values(state.runningByProject).reduce((sum, count) => sum + count, 0))
+  const items: readonly { readonly id: string; readonly label: string; readonly onClick: () => void }[] = [
+    ...(reviewsWaiting > 0 ? [{ id: "reviews", label: `${String(reviewsWaiting)} PR review${reviewsWaiting === 1 ? "" : "s"} waiting`, onClick: () => set({ view: { kind: "reviews" } }) }] : []),
+    ...(workflowsWaiting > 0 ? [{ id: "workflows", label: `${String(workflowsWaiting)} workflow${workflowsWaiting === 1 ? "" : "s"} waiting`, onClick: () => set({ view: { kind: "workflows" } }) }] : []),
+    ...(agentsWaiting > 0 ? [{ id: "agents", label: `${String(agentsWaiting)} setup plan${agentsWaiting === 1 ? "" : "s"} to approve`, onClick: () => set({ view: { kind: "agents" } }) }] : []),
+    ...(botsRunning > 0 ? [{ id: "bots", label: `${String(botsRunning)} bot run${botsRunning === 1 ? "" : "s"} active`, onClick: () => set({ view: { kind: "bots" } }) }] : []),
+  ]
+  if (items.length === 0) return null
+  return (
+    <div className="today-attention" role="region" aria-label="Needs attention">
+      <span className="today-eyebrow">Needs attention</span>
+      <div className="agents-row">
+        {items.map((item) => (
+          <Button key={item.id} size="sm" variant="secondary" onClick={item.onClick}>
+            {item.label}
+          </Button>
+        ))}
+      </div>
+    </div>
   )
 }

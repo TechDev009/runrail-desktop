@@ -47,7 +47,7 @@ import { MergeDialog, ReviewDialog, ReviewFindings } from "./ReviewActions"
  * through their own `gh` on the app-wide engine. Only a confirmed post or merge writes to GitHub.
  */
 
-export function ReviewsView() {
+export function ReviewsView({ switcher }: { readonly switcher?: ReactNode } = {}) {
   const connection = useReviews((state) => state.connection)
 
   useEffect(() => {
@@ -59,8 +59,8 @@ export function ReviewsView() {
   }, [])
 
   return (
-    <main className="reviews" aria-label="Reviews">
-      <ReviewList />
+    <main className="reviews" aria-label={switcher !== undefined ? "GitHub" : "Reviews"}>
+      <ReviewList switcher={switcher} />
       <section className="reviews-detail">
         <div className="reviews-detail-top" data-tauri-drag-region />
         {connection.state === "ready" ? <Detail /> : <Connect />}
@@ -82,7 +82,7 @@ interface RepoFilter {
   readonly match: (entry: ReviewEntry) => boolean
 }
 
-function ReviewList() {
+function ReviewList({ switcher }: { readonly switcher?: ReactNode }) {
   const connection = useReviews((state) => state.connection)
   const query = useReviews((state) => state.query)
   const readAt = useReviews((state) => state.readAt)
@@ -114,6 +114,7 @@ function ReviewList() {
   }, [gitProjects, projectFilterId])
   const now = useTicker(true, 30_000)
   const [busy, setBusy] = useState(false)
+  const [hideDrafts, setHideDrafts] = useState(false)
   const link = parsePullRequestLink(query)
 
   const refresh = (): void => {
@@ -132,11 +133,12 @@ function ReviewList() {
   return (
     <aside className="reviews-list" aria-label="Pull requests">
       <div className="reviews-list-top" data-tauri-drag-region>
-        <span className="reviews-title">Reviews</span>
+        <span className="reviews-title">{switcher !== undefined ? "GitHub" : "Reviews"}</span>
         <IconButton label="Read again" size="sm" disabled={busy || connection.state !== "ready"} onClick={refresh}>
           {busy ? <Spinner size={14} /> : <RefreshCw size={14} />}
         </IconButton>
       </div>
+      {switcher}
       {(gitProjects.length > 0 || extraRepos.length > 0) && (() => {
         const selectedProject = gitProjects.find((project) => project.id === projectFilterId)
         return (
@@ -178,6 +180,14 @@ function ReviewList() {
         {link !== undefined && <span className="reviews-search-hint">Enter opens #{link.number}</span>}
       </form>
       <div className="reviews-groups">
+        {connection.state === "ready" && (
+          <div className="reviews-note">
+            <label className="reviews-viewed">
+              <input type="checkbox" checked={hideDrafts} onChange={(event) => setHideDrafts(event.target.checked)} />
+              Hide drafts
+            </label>
+          </div>
+        )}
         {connection.state === "checking" ? (
           <div className="reviews-note">
             <Spinner size={12} /> Checking GitHub…
@@ -185,7 +195,7 @@ function ReviewList() {
         ) : connection.state !== "ready" ? (
           <div className="reviews-note">Connect GitHub to see your pull requests here.</div>
         ) : (
-          REVIEW_GROUPS.map((group) => <Group key={group.id} id={group.id} label={group.label} empty={group.empty} filter={repoFilter} />)
+          REVIEW_GROUPS.map((group) => <Group key={group.id} id={group.id} label={group.label} empty={group.empty} filter={repoFilter} hideDrafts={hideDrafts} />)
         )}
       </div>
       {connection.state === "ready" && (
@@ -197,13 +207,20 @@ function ReviewList() {
   )
 }
 
-function Group({ id, label, empty, filter }: { readonly id: ReviewGroup; readonly label: string; readonly empty: string; readonly filter?: RepoFilter | undefined }) {
+function Group({ id, label, empty, filter, hideDrafts }: { readonly id: ReviewGroup; readonly label: string; readonly empty: string; readonly filter?: RepoFilter | undefined; readonly hideDrafts: boolean }) {
   const group = useReviews((state) => state.groups[id])
   const selected = useReviews((state) => state.selected)
   const [open, setOpen] = useState(true)
   const now = useTicker(true, 60_000)
-  const visibleEntries = useMemo(() => (filter === undefined ? group.entries : group.entries.filter(filter.match)), [group.entries, filter])
-  const displayCount = filter === undefined ? group.total : visibleEntries.length
+  const visibleEntries = useMemo(
+    () =>
+      group.entries.filter((entry) => {
+        if (hideDrafts && entry.draft) return false
+        return filter === undefined ? true : filter.match(entry)
+      }),
+    [group.entries, filter, hideDrafts],
+  )
+  const displayCount = filter === undefined && !hideDrafts ? group.total : visibleEntries.length
   return (
     <section className="reviews-group" aria-label={label}>
       <div className="reviews-group-head">
@@ -307,7 +324,7 @@ function Connect() {
         </>
       ),
     },
-    { done: false, title: "Use it for pull requests on github.com", body: "Applies to every project on github.com, as the switch in Settings → Projects does." },
+    { done: false, title: "Use it for pull requests on github.com", body: "Applies to every project on github.com, as the switch in Settings → Projects & Git does." },
   ]
   if (connection.state === "unavailable")
     return (
@@ -573,7 +590,7 @@ function ReviewFeedback({ detail, refOf, threads }: { readonly detail: ReviewDet
               <li key={`${thread.id}:${comment.id}`}>
                 <div>
                   <p className="muted">{thread.path}{line === undefined ? "" : `:${String(line)}`} · {comment.author ?? "Someone"}</p>
-                  <p className="review-comment-body">{comment.body}</p>
+                  <Markdown text={comment.body} />
                   {stale ? (
                     <p className="reviews-note">Stale feedback: the pull request head has moved since this comment. Refresh before addressing it.</p>
                   ) : thread.isResolved ? (

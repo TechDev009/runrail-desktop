@@ -106,8 +106,9 @@ export function paletteCommands(connections: readonly Connection[]): Entry[] {
     { id: "report-problem", group: "Commands", label: "Report a problem…", detail: "See the report first, then copy it or open a GitHub issue", keywords: "bug issue github feedback crash broken help support diagnostics", icon: <Bug size={14} />, run: () => reportProblem() },
     { id: "sidebar", group: "Commands", label: "Show or hide the threads list", keywords: "sidebar toggle", icon: <PanelLeft size={14} />, kbd: "mod+b", run: () => setLayout({ sidebarOpen: !get().layout.sidebarOpen }) },
     { id: "workflows", group: "Commands", label: "Workflows", icon: <Workflow size={14} />, keywords: "automations schedule cron trigger", run: () => set({ view: { kind: "workflows" } }) },
-    { id: "integrations", group: "Commands", label: "Integrations", icon: <Blocks size={14} />, keywords: "connectors github linear slack jira mcp servers plugins packages skills extensions", run: () => set({ view: { kind: "integrations" } }) },
-    { id: "integrations-grants", group: "Commands", label: "Who may use what", icon: <Blocks size={14} />, keywords: "integrations roles permissions connectors grants", run: () => set({ view: { kind: "integrations", section: "grants" } }) },
+    { id: "integrations", group: "Commands", label: "Connectors & MCP", icon: <Blocks size={14} />, keywords: "connectors github linear slack jira mcp servers apps", run: () => set({ settings: "mcp" }) },
+    { id: "memory", group: "Commands", label: "Memory", icon: <Blocks size={14} />, keywords: "memory facts recall remember sources storage", run: () => set({ settings: "memory" }) },
+    { id: "integrations-grants", group: "Commands", label: "Tool permissions by role", icon: <Blocks size={14} />, keywords: "who may use what integrations roles permissions connectors mcp grants", run: () => set({ settings: "permissions" }) },
     { id: "archived", group: "Commands", label: "Show archived threads", keywords: "archive restore unarchive delete hidden old", icon: <Archive size={14} />, run: () => showArchivedThreads() },
     { id: "notifications", group: "Commands", label: "Notifications", icon: <Bell size={14} />, keywords: "inbox finished failed approval", run: () => setInboxOpen(true) },
     get().prefs.officeMode === "off"

@@ -14,6 +14,7 @@ import { Button, cx, IconButton, Select } from "../../common"
 import { ConnectionsPage } from "../../connections/ConnectionsPage"
 import { ModelPicker } from "../../thread/ModelPicker"
 import { ComputerSettings } from "../ComputerSettings"
+import { IntegrationGrantsSection } from "../../views/Integrations"
 import { Head, Row, usePrefs, useSettingsProject } from "./shared"
 
 export function Models() {
@@ -279,6 +280,7 @@ export function Permissions() {
         })}
       </div>
       <ScopedRulesEditor />
+      <IntegrationGrantsSection />
       <div className="callout">
         <ShieldCheck size={14} />
         <span>Approvals gate what the agent may do, but the agent still runs as your user. Local processes are not a sandbox for untrusted code; use a worktree or a container for risky work.</span>

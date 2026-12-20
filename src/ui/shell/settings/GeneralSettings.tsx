@@ -1,10 +1,8 @@
 import { CircleAlert, Download } from "lucide-react"
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react"
 import { EDITOR_LABELS, useEditors } from "../../../app/actions"
-import { restartEngines } from "../../../app/engines"
 import { resetLessons } from "../../../app/learning"
 import { learnLevel } from "../../../app/lessons"
-import { NIFRA_SETTING_HINT, nifraOn } from "../../../app/nifra"
 import { readNotifyStatus, requestNotifications, useNotifyStatus } from "../../../app/notifications"
 import { setOfficeMode } from "../../../app/office"
 import { glassAvailable, QUIET_MINUTES, type NotifyOn, type QuietMinutes } from "../../../app/persist"
@@ -64,14 +62,11 @@ export function General() {
   const prefs = usePrefs()
   const themeProfiles = useApp((state) => state.themeProfiles)
   const activeThemeProfileId = useApp((state) => state.activeThemeProfileId)
-  const usageEnabled = useApp((state) => state.usageHistory.enabled)
   const platform = useApp((state) => state.platform)
-  const words = useWords()
   const editors = useEditors()
-  const desktopRows = platform === "macos" || platform === "linux" || getHost().kind === "preview"
   return (
     <div className="settings-page">
-      <Head title="General" />
+      <Head title="Appearance" lead="Theme, typography, density, and optional workspace modes." />
       <div className="setting-block" data-setting="theme">
         <div className="setting-label">Appearance</div>
         <ThemeCards value={prefs.theme} onChange={(theme) => setPrefs({ theme })} />
@@ -177,10 +172,7 @@ export function General() {
           ]}
         />
       </Row>
-      <Row id="usage-history" label="Local usage history" hint="Counts future messages, turns, active days, and model selections on this computer. Prompts, transcripts, files, paths, and account details are never stored.">
-        <Toggle label="Local usage history" checked={usageEnabled} onChange={setUsageEnabled} />
-      </Row>
-      <h3>Office</h3>
+      <h3>Office &amp; learning</h3>
       <Row id="office-mode" label="Office mode" hint="Each project is a room and each thread a person at a desk. People move only while their thread works, and clicking one opens the thread beside the floor.">
         <Toggle label="Office mode" checked={prefs.officeMode !== "off"} onChange={(on) => setOfficeMode(on)} />
       </Row>
@@ -199,7 +191,16 @@ export function General() {
       )}
       {prefs.officeMode !== "off" && <GameRow />}
       <LearnRows />
-      <h3>While threads run</h3>
+    </div>
+  )
+}
+
+export function NotificationsSection() {
+  const prefs = usePrefs()
+  const words = useWords()
+  return (
+    <div className="settings-page">
+      <Head title="Notifications & Sound" lead="When Runrail alerts you about finished runs, failures, approvals, and quiet threads." />
       <Row id="notifications" label="Notes in the window" hint="A note in the corner when a thread you are not looking at finishes or needs approval. The inbox in the bottom-left menu keeps them either way.">
         <Toggle label="Notes in the window" checked={prefs.notifications} onChange={(notifications) => setPrefs({ notifications })} />
       </Row>
@@ -238,6 +239,18 @@ export function General() {
           ))}
         </Select>
       </Row>
+    </div>
+  )
+}
+
+export function BackgroundSection() {
+  const prefs = usePrefs()
+  const platform = useApp((state) => state.platform)
+  const words = useWords()
+  const desktopRows = platform === "macos" || platform === "linux" || getHost().kind === "preview"
+  return (
+    <div className="settings-page">
+      <Head title="Remote & Background" lead="Keep work running when the app is closed or away, plus Quick chat and Phone access." />
       {desktopRows && (
         <>
           <Row id="keep-awake" label={`Keep the ${words.computer} awake while working`} hint={`While any thread is running, the ${words.computer} does not go to sleep on its own.`}>
@@ -255,15 +268,19 @@ export function General() {
       <Row id="confirm-quit" label="Ask before quitting while threads or runs go" hint="Quitting stops running turns and workflow and eval runs; a setup run you started picks up where it stopped when Runrail opens again. A stopped thread can be continued later.">
         <Toggle label="Ask before quitting while threads or runs go" checked={prefs.confirmQuit} onChange={(confirmQuit) => setPrefs({ confirmQuit })} />
       </Row>
-      <Row id="nifra" label="Nifra in Nifra projects" hint={`${NIFRA_SETTING_HINT} Turning it off or on restarts each thread's engine when it is idle.`}>
-        <Toggle
-          label="Nifra in Nifra projects"
-          checked={nifraOn(prefs)}
-          onChange={(nifra) => {
-            setPrefs({ nifra })
-            restartEngines()
-          }}
-        />
+      <QuickChat />
+      <PhoneAccess />
+    </div>
+  )
+}
+
+export function UpdatesSection() {
+  const usageEnabled = useApp((state) => state.usageHistory.enabled)
+  return (
+    <div className="settings-page">
+      <Head title="Usage & Updates" lead="Local usage tracking, onboarding setup, and app updates." />
+      <Row id="usage-history" label="Local usage history" hint="Counts future messages, turns, active days, and model selections on this computer. Prompts, transcripts, files, paths, and account details are never stored.">
+        <Toggle label="Local usage history" checked={usageEnabled} onChange={setUsageEnabled} />
       </Row>
       <Row id="run-setup" label="Setup" hint="Walks through your coding tools, plan limits, how much agents do on their own, and what to bring over from other tools. Nothing changes until you pick it.">
         <Button size="sm" onClick={() => {
@@ -273,8 +290,6 @@ export function General() {
           Run setup again
         </Button>
       </Row>
-      <QuickChat />
-      <PhoneAccess />
       <div data-setting="updates">
         <Updates />
       </div>

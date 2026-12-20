@@ -110,9 +110,11 @@ export const EvalRunSchema = z.looseObject({
         index: z.number().int().nonnegative(),
         caseId: z.string().max(64),
         setupId: z.string().max(64),
+        candidateKind: z.enum(["setup", "workflow"]).optional().catch(undefined),
         repeat: z.number().int().positive(),
         state: z.enum(["queued", "running", "checking", "passed", "failed", "skipped", "error"]),
         setupRunId: z.string().max(80).optional(),
+        workflowRunId: z.string().max(80).optional(),
         setupState: z.string().max(20).optional(),
         worktree: z.string().max(64).optional(),
         turns: z.number().int().nonnegative().optional(),
@@ -145,6 +147,7 @@ const TriggerSchema = z.discriminatedUnion("kind", [
   z.looseObject({ kind: z.literal("schedule"), schedule: ScheduleSchema }),
   z.looseObject({ kind: z.literal("pr-review-requested") }),
   z.looseObject({ kind: z.literal("pr-opened") }),
+  z.looseObject({ kind: z.literal("github-issue-opened"), labels: z.array(z.string().max(64)).max(12).optional().catch(undefined) }),
   z.looseObject({ kind: z.literal("webhook") }),
 ])
 export type WorkflowTrigger = z.infer<typeof TriggerSchema>
@@ -153,6 +156,17 @@ const StepBase = { id: z.string().max(64), title: z.string().max(80) }
 const WorkflowStepSchema = z.union([
   z.looseObject({ ...StepBase, kind: z.literal("agent"), prompt: z.string().max(16_000), runsOn: SetupRoleSchema, readOnly: z.boolean().optional().catch(undefined) }),
   z.looseObject({ ...StepBase, kind: z.literal("setup"), setupId: z.string().max(64), task: z.string().max(16_000) }),
+  z.looseObject({
+    ...StepBase,
+    kind: z.literal("roles"),
+    task: z.string().max(16_000).optional(),
+    planner: SetupRoleSchema.optional(),
+    executor: SetupRoleSchema,
+    reviewer: SetupRoleSchema.optional(),
+    approvePlan: z.boolean().optional(),
+    reviewRounds: z.number().int().min(0).max(5).optional(),
+    check: z.string().max(4_000).optional(),
+  }),
   z.looseObject({ ...StepBase, kind: z.literal("check"), command: z.string().max(4_000), repeat: z.number().int().min(1).max(10), timeoutMinutes: z.number().int().min(1).max(120), retry: z.looseObject({ step: z.string().max(64), times: z.number().int().min(1).max(5) }).optional() }),
   z.looseObject({ ...StepBase, kind: z.literal("decision"), question: z.string().max(300), stopWhen: z.enum(["yes", "no"]) }),
   z.looseObject({ ...StepBase, kind: z.literal("approval"), detail: z.string().max(500).optional() }),
@@ -164,10 +178,13 @@ export type WorkflowStep = z.infer<typeof WorkflowStepSchema>
 
 export const RunState = z.enum(["running", "waiting", "succeeded", "failed", "stopped"])
 
+const WorkflowTriggerKindSchema = z.enum(["manual", "schedule", "pr-review-requested", "pr-opened", "github-issue-opened", "webhook"])
+
 const WorkflowRunRecordSchema = z.looseObject({
   runId: z.string().max(80),
-  trigger: z.enum(["manual", "schedule", "pr-review-requested", "pr-opened", "webhook"]).catch("manual"),
+  trigger: WorkflowTriggerKindSchema.catch("manual"),
   pr: z.number().int().optional().catch(undefined),
+  issue: z.number().int().optional().catch(undefined),
   state: RunState,
   startedAt: z.number(),
   endedAt: z.number().optional(),
@@ -178,16 +195,35 @@ export type WorkflowRunRecord = z.infer<typeof WorkflowRunRecordSchema>
 
 const SkippedPullRequestSchema = z.looseObject({ number: z.number().int().positive(), reason: z.enum(["draft", "too-large", "rate-limited"]), at: z.number() })
 
+export const WorkflowPersonaSchema = z.looseObject({
+  soul: z.string().max(16_000),
+  memoryScope: z.string().max(80).optional().catch(undefined),
+})
+export type WorkflowPersona = z.infer<typeof WorkflowPersonaSchema>
+
+export const WorkflowBudgetSchema = z.looseObject({
+  maxMinutes: z.number().int().positive(),
+  maxTurns: z.number().int().positive().optional().catch(undefined),
+  maxTokens: z.number().int().positive().optional().catch(undefined),
+  maxRunsPerHour: z.number().int().positive().optional().catch(undefined),
+})
+export type WorkflowBudget = z.infer<typeof WorkflowBudgetSchema>
+
 /** One workflow from `workflow.list`, with the store's fields beside it. */
 export const WorkflowSchema = z.looseObject({
   id: z.string().max(64),
   name: z.string().max(80),
   description: z.string().max(500).optional(),
+  kind: z.enum(["workflow", "setup", "bot"]).optional().catch(undefined),
+  input: z.enum(["none", "task"]).optional().catch(undefined),
+  readOnly: z.boolean().optional().catch(undefined),
+  persona: WorkflowPersonaSchema.optional().catch(undefined),
+  evalEligible: z.boolean().optional().catch(undefined),
   state: z.enum(["proposed", "on", "off"]),
   trigger: TriggerSchema,
   where: z.enum(["worktree", "checkout"]),
   steps: z.array(WorkflowStepSchema).min(1).max(20),
-  budget: z.looseObject({ maxMinutes: z.number().int().positive() }),
+  budget: WorkflowBudgetSchema,
   proposedBy: z.looseObject({ thread: z.string().max(120) }).optional().catch(undefined),
   root: z.string().max(4_096),
   createdAt: z.number(),
@@ -214,6 +250,40 @@ export const WorkflowSchema = z.looseObject({
 export type WorkflowInfo = z.infer<typeof WorkflowSchema>
 export const WorkflowListSchema = z.looseObject({ workflows: z.array(z.unknown()).max(256) })
 
+export const WorkflowTemplateSchema = z.looseObject({
+  id: z.string().max(64),
+  name: z.string().max(80),
+  description: z.string().max(500),
+  category: z.enum(["setup", "bot", "workflow"]),
+  workflow: z.looseObject({
+    id: z.string().max(64),
+    name: z.string().max(80),
+    description: z.string().max(500).optional(),
+    kind: z.enum(["workflow", "setup", "bot"]).optional().catch(undefined),
+    input: z.enum(["none", "task"]).optional().catch(undefined),
+    readOnly: z.boolean().optional().catch(undefined),
+    persona: WorkflowPersonaSchema.optional().catch(undefined),
+    evalEligible: z.boolean().optional().catch(undefined),
+    state: z.enum(["proposed", "on", "off"]),
+    trigger: TriggerSchema,
+    where: z.enum(["worktree", "checkout"]),
+    steps: z.array(WorkflowStepSchema).min(1).max(20),
+    budget: WorkflowBudgetSchema,
+  }),
+})
+export type WorkflowTemplate = z.infer<typeof WorkflowTemplateSchema>
+export const WorkflowTemplateListSchema = z.looseObject({ templates: z.array(z.unknown()).max(32) })
+
+/** Mirrors engine's `isWorkflowEvalEligible`: can be benchmarked against code-fix eval cases. */
+export function isWorkflowEvalEligible(workflow: Omit<Pick<WorkflowInfo, "state" | "input" | "readOnly" | "evalEligible">, "steps"> & { readonly steps: readonly WorkflowStep[] }): boolean {
+  if (workflow.state === "proposed") return false
+  if (workflow.evalEligible === false) return false
+  if (workflow.readOnly === true) return false
+  if (workflow.input !== "task" && workflow.evalEligible !== true) return false
+  if (workflow.steps.some((step) => step.kind === "approval" || step.kind === "action")) return false
+  return workflow.steps.some((step) => step.kind === "agent" || step.kind === "setup" || step.kind === "roles")
+}
+
 export function parseWorkflowInfo(value: unknown): WorkflowInfo | undefined {
   const parsed = WorkflowSchema.safeParse(value)
   return parsed.success ? parsed.data : undefined
@@ -222,20 +292,32 @@ export function parseWorkflowInfo(value: unknown): WorkflowInfo | undefined {
 const PullRequestRefSchema = z.looseObject({ number: z.number().int().positive(), title: z.string().max(200).optional(), url: z.string().max(500).optional() })
 export type PullRequestRef = z.infer<typeof PullRequestRefSchema>
 
+const IssueRefSchema = z.looseObject({
+  number: z.number().int().positive(),
+  title: z.string().max(200).optional(),
+  url: z.string().max(500).optional(),
+  body: z.string().max(8_000).optional(),
+  labels: z.array(z.string().max(64)).max(20).optional(),
+})
+export type IssueRef = z.infer<typeof IssueRefSchema>
+
 export const WorkflowRunSchema = z.looseObject({
   runId: z.string().max(80),
   workflowId: z.string().max(64),
   workflowName: z.string().max(80),
-  trigger: z.enum(["manual", "schedule", "pr-review-requested", "pr-opened", "webhook"]).catch("manual"),
+  trigger: WorkflowTriggerKindSchema.catch("manual"),
   pr: PullRequestRefSchema.optional().catch(undefined),
+  issue: IssueRefSchema.optional().catch(undefined),
   state: RunState,
   startedAt: z.number(),
   endedAt: z.number().optional(),
   worktree: z.string().max(64).optional(),
+  turns: z.number().int().nonnegative().optional().catch(undefined),
+  tokens: z.number().int().nonnegative().optional().catch(undefined),
   steps: z.array(
     z.looseObject({
       id: z.string().max(64),
-      kind: z.enum(["agent", "setup", "check", "decision", "approval", "action"]),
+      kind: z.enum(["agent", "setup", "roles", "check", "decision", "approval", "action"]),
       title: z.string().max(80),
       status: z.enum(["pending", "running", "done", "failed", "skipped"]),
       note: z.string().max(200).optional(),
@@ -263,23 +345,52 @@ export const WorkflowUpcomingSchema = z.looseObject({
 export type WorkflowUpcoming = z.infer<typeof WorkflowUpcomingSchema>
 
 export const WorkflowDueSchema = z.looseObject({
-  due: z.array(z.looseObject({ workflowId: z.string().max(64), name: z.string().max(80), root: z.string().max(4_096), trigger: z.enum(["schedule", "pr-review-requested", "pr-opened", "manual"]), pr: PullRequestRefSchema.optional().catch(undefined) })).max(64),
+  due: z.array(z.looseObject({
+    workflowId: z.string().max(64),
+    name: z.string().max(80),
+    root: z.string().max(4_096),
+    trigger: z.enum(["schedule", "pr-review-requested", "pr-opened", "github-issue-opened", "manual"]),
+    pr: PullRequestRefSchema.optional().catch(undefined),
+    issue: IssueRefSchema.optional().catch(undefined),
+  })).max(64),
 })
 
 export const MemorySchema = z.looseObject({
   id: z.string().max(80),
   scope: z.enum(["project", "person", "external", "other"]).catch("other"),
   text: z.string().max(4_000),
-  source: z.looseObject({ kind: z.enum(["manual", "suggested", "folder", "github", "feed"]).catch("manual"), id: z.string().max(80).optional(), ref: z.string().max(1_024).optional() }).catch({ kind: "manual" }),
+  source: z.looseObject({ kind: z.enum(["manual", "suggested", "folder", "github", "feed", "mcp"]).catch("manual"), id: z.string().max(80).optional(), ref: z.string().max(1_024).optional() }).catch({ kind: "manual" }),
+  pinned: z.boolean().optional().catch(undefined),
   createdAt: z.number(),
   updatedAt: z.number(),
 })
 export type MemoryInfo = z.infer<typeof MemorySchema>
-export const MemoryListSchema = z.looseObject({ memories: z.array(z.unknown()).max(500) })
+export const MemoryListSchema = z.looseObject({
+  memories: z.array(z.unknown()).max(500),
+  total: z.number().int().nonnegative().optional().catch(undefined),
+})
+export const RecallHitSchema = MemorySchema.extend({
+  score: z.number().min(0).max(1).catch(0),
+  from: z.enum(["local", "mcp"]).catch("local"),
+  match: z.enum(["keyword", "meaning", "both"]).optional().catch(undefined),
+  wouldAttach: z.boolean().optional().catch(undefined),
+})
+export type RecallHitInfo = z.infer<typeof RecallHitSchema>
+export const RecallResultSchema = z.looseObject({
+  hits: z.array(z.unknown()).max(20),
+  fellBack: z.string().max(500).optional().catch(undefined),
+})
 export const MemoryStatusSchema = z.looseObject({
   provider: z.looseObject({ kind: z.enum(["local", "mcp"]), name: z.string().max(80).optional() }),
   health: z.looseObject({ ok: z.boolean(), detail: z.string().max(500).optional() }),
-  counts: z.looseObject({ project: z.number().int().nonnegative(), person: z.number().int().nonnegative() }),
+  counts: z.looseObject({
+    project: z.number().int().nonnegative(),
+    person: z.number().int().nonnegative(),
+    pinned: z.number().int().nonnegative().optional().catch(undefined),
+    curatedProject: z.number().int().nonnegative().optional().catch(undefined),
+    curatedPerson: z.number().int().nonnegative().optional().catch(undefined),
+    sources: z.number().int().nonnegative().optional().catch(undefined),
+  }),
   /** Recall by meaning, when an embedding model is picked: memories with a vector, those still waiting, and why the model last failed. */
   semantic: z
     .looseObject({ connectionId: z.string().max(256), model: z.string().max(256), indexed: z.number().int().nonnegative(), pending: z.number().int().nonnegative(), indexing: z.boolean().catch(false), problem: z.string().max(500).optional() })

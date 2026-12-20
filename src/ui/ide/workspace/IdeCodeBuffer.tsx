@@ -1,5 +1,4 @@
-import { readBuffer } from "./shared"
-import { AlignLeft, FileText, Lightbulb, MessageSquarePlus, PencilLine, Send, Sparkles, TriangleAlert, X } from "lucide-react"
+import { AlignLeft, Eye, Lightbulb, MessageSquarePlus, PencilLine, Send, Sparkles, TriangleAlert, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { confirmAction, focusComposer } from "../../../app/actions"
 import { fcgGoToDefinition } from "../../../app/fcg"
@@ -14,13 +13,15 @@ import { getHost, toHostError } from "../../../host"
 import type { FcgLspCodeAction, FcgLspDiagnostic, FcgLspSymbol } from "../../../host/types"
 import { basename, shortcut } from "../../../lib/format"
 import { hasCapability, parseOr, WorkspaceWriteSchema } from "../../../protocol/schemas"
-import { Button, cx, EmptyState, IconButton, Spinner } from "../../common"
+import { Button, cx, IconButton, Spinner } from "../../common"
 
 import { diffBufferLines, parsePatchChangedLines, parsePatchHunks, sanitizeLspText, type CodeEditor, type CursorSelectionInfo, type GitDiffHunk, type GitLineChangeKind } from "../../inspector/codeEditor"
 
 import { IdeBreadcrumb } from "../IdeBreadcrumb"
 
-import { AUTO_SAVE_DELAY_MS, LIVE_POLL_MS, unsavedIdeDrafts, type LoadedBuffer } from "./shared"
+import { IdeImageViewer } from "./IdeImageViewer"
+import { IdeUnopenable } from "./IdeUnopenable"
+import { AUTO_SAVE_DELAY_MS, isIdeImagePath, isIdeSvgPath, LIVE_POLL_MS, readBuffer, unsavedIdeDrafts, type LoadedBuffer } from "./shared"
 
 export function IdeCodeBuffer({
   tab,
@@ -51,7 +52,11 @@ export function IdeCodeBuffer({
   readonly onRenameSymbol: (line: number, col: number, symbol: string) => void
   readonly onCloseSplit?: () => void
 }) {
-  const [buffer, setBuffer] = useState<LoadedBuffer>({ loading: true })
+  const isImage = isIdeImagePath(tab.path)
+  const isSvg = isIdeSvgPath(tab.path)
+  const [viewSvgSource, setViewSvgSource] = useState(false)
+  const showImageViewer = isImage && !(isSvg && viewSvgSource)
+  const [buffer, setBuffer] = useState<LoadedBuffer>({ loading: !showImageViewer })
   const [saving, setSaving] = useState(false)
   const [formatting, setFormatting] = useState(false)
   const [conflict, setConflict] = useState(false)
@@ -148,6 +153,7 @@ export function IdeCodeBuffer({
   }, [gitHunks])
 
   useEffect(() => {
+    if (showImageViewer) return
     let live = true
     setBuffer({ loading: true })
     setConflict(false)
@@ -162,7 +168,7 @@ export function IdeCodeBuffer({
     return () => {
       live = false
     }
-  }, [tab.key, tab.threadId, tab.path])
+  }, [tab.key, tab.threadId, tab.path, showImageViewer])
 
   useEffect(() => {
     if (workspaceRoot === undefined) {
@@ -650,6 +656,17 @@ export function IdeCodeBuffer({
     await writeBuffer(loaded.hash, false)
   }
 
+  if (showImageViewer) {
+    return (
+      <IdeImageViewer
+        path={tab.path}
+        workspaceRoot={workspaceRoot}
+        {...(isSvg ? { onViewSource: () => setViewSvgSource(true) } : {})}
+        {...(onCloseSplit === undefined ? {} : { onCloseSplit })}
+      />
+    )
+  }
+
   if (buffer.loading) {
     return (
       <div className="pane-loading">
@@ -660,9 +677,10 @@ export function IdeCodeBuffer({
 
   if (buffer.error !== undefined) {
     return (
-      <EmptyState icon={<FileText size={20} />} title={`Could not open ${basename(tab.path)}`}>
-        {buffer.error}
-      </EmptyState>
+      <IdeUnopenable
+        path={tab.path}
+        {...(workspaceRoot === undefined ? {} : { workspaceRoot })}
+      />
     )
   }
 
@@ -688,6 +706,11 @@ export function IdeCodeBuffer({
         {conflict && <span className="ide-save-state is-conflict">Conflict</span>}
         {!conflict && saving && <span className="ide-save-state">Saving…</span>}
         <div className="ide-lsp-actions">
+          {isSvg && viewSvgSource && (
+            <Button size="sm" onClick={() => setViewSvgSource(false)}>
+              <Eye size={12} /> Preview
+            </Button>
+          )}
           <IconButton
             label={`Ask Agent or queue review comment (${shortcut("mod+k")})`}
             size="sm"

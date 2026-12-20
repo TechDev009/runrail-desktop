@@ -138,6 +138,7 @@ jobs:
             os: windows-latest
             bundles: nsis,msi
             artifact: windows-x64
+            rust-tests: true
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:

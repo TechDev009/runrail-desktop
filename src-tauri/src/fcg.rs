@@ -282,9 +282,9 @@ pub fn resolve_fcg_binary() -> Option<PathBuf> {
             PathBuf::from("/opt/homebrew/bin/fcg"),
             PathBuf::from("/usr/local/bin/fcg"),
         ];
-        if let Ok(home) = std::env::var("HOME") {
-            standard.push(PathBuf::from(&home).join(".local/bin/fcg"));
-            standard.push(PathBuf::from(home).join(".cargo/bin/fcg"));
+        if let Some(home) = crate::platform::home_dir() {
+            standard.push(home.join(".local/bin/fcg"));
+            standard.push(home.join(".cargo/bin/fcg"));
         }
         for candidate in standard {
             if is_executable_file(&candidate) {
@@ -1232,7 +1232,10 @@ mod tests {
 
     #[test]
     fn build_fcg_command_clears_ambient_secrets() {
-        std::env::set_var("RUNRAIL_TEST_SECRET_KEY", "sk-super-secret-do-not-leak");
+        #[allow(unsafe_code)]
+        unsafe {
+            std::env::set_var("RUNRAIL_TEST_SECRET_KEY", "sk-super-secret-do-not-leak");
+        }
         let cmd = build_fcg_command(Path::new("/usr/local/bin/fcg"), Path::new("/tmp"));
         let envs: Vec<(String, Option<String>)> = cmd
             .get_envs()
@@ -1243,7 +1246,10 @@ mod tests {
                 )
             })
             .collect();
-        std::env::remove_var("RUNRAIL_TEST_SECRET_KEY");
+        #[allow(unsafe_code)]
+        unsafe {
+            std::env::remove_var("RUNRAIL_TEST_SECRET_KEY");
+        }
 
         assert!(
             !envs.iter().any(|(k, _)| k == "RUNRAIL_TEST_SECRET_KEY"),
@@ -1259,7 +1265,10 @@ mod tests {
 
     #[test]
     fn build_fcg_lsp_command_clears_ambient_secrets() {
-        std::env::set_var("RUNRAIL_LSP_SECRET_TEST", "sk-secret-value-do-not-leak");
+        #[allow(unsafe_code)]
+        unsafe {
+            std::env::set_var("RUNRAIL_LSP_SECRET_TEST", "sk-secret-value-do-not-leak");
+        }
         let cmd = build_fcg_lsp_command(Path::new("/usr/local/bin/fcg"), Path::new("/tmp"));
         let envs: Vec<(String, Option<String>)> = cmd
             .get_envs()
@@ -1270,7 +1279,10 @@ mod tests {
                 )
             })
             .collect();
-        std::env::remove_var("RUNRAIL_LSP_SECRET_TEST");
+        #[allow(unsafe_code)]
+        unsafe {
+            std::env::remove_var("RUNRAIL_LSP_SECRET_TEST");
+        }
 
         assert!(
             !envs.iter().any(|(k, _)| k == "RUNRAIL_LSP_SECRET_TEST"),

@@ -134,6 +134,8 @@ export interface Host {
   workspaceInspect(path: string): Promise<WorkspaceInfo>
   workspaceReveal(workspace: string, relative?: string): Promise<void>
   workspaceOpenIn(workspace: string, relative: string | undefined, editor: EditorId): Promise<void>
+  /** Reads a workspace image as a bounded base64 data URL for the IDE image viewer. */
+  workspaceReadImage?(workspace: string, relative: string): Promise<{ readonly dataUrl: string; readonly mime: string; readonly bytes: number }>
   /** The "Open in" choices: macOS's fixed list, or what is installed on Linux, in menu order. */
   openInApps(): Promise<readonly EditorId[]>
   attachmentSave(workspace: string, mediaType: string, data: Uint8Array): Promise<string>

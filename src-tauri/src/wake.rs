@@ -3,9 +3,10 @@
 //! app is not running. This side writes the agent's plist, starts and stops it with launchctl, and
 //! keeps the note the service reads to tell whether the app runs: `~/.runrail/service/app.json`,
 //! `{ "pid": number | null, "at": ms }`, rewritten every 30 seconds and with a null pid on quit.
-//! On Linux a systemd user unit takes the agent's place; it starts the app with
-//! `--wake-service`, and the app hands over to its own engine's service.
-#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+//! On Linux a systemd user unit takes the agent's place; on Windows a Task Scheduler logon task
+//! takes its place. Both start the app with `--wake-service`, and the app hands over to its own
+//! engine's service.
+#![cfg_attr(not(any(target_os = "macos", target_os = "linux", target_os = "windows")), allow(dead_code))]
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -153,7 +154,10 @@ fn expected(identifier: &str) -> Option<String> {
 #[cfg(target_os = "linux")]
 pub use systemd::{refresh, set, status};
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
+pub use schtasks::{refresh, set, status};
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub fn status(identifier: &str, home: &Path) -> WakeService {
     if bundle().is_none() {
         return WakeService::Unavailable;
@@ -165,7 +169,7 @@ pub fn status(identifier: &str, home: &Path) -> WakeService {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub fn set(identifier: &str, home: &Path, on: bool) -> Result<WakeService, String> {
     let label = label(identifier);
     let path = plist_path(home, &label);
@@ -188,7 +192,7 @@ pub fn set(identifier: &str, home: &Path, on: bool) -> Result<WakeService, Strin
 }
 
 /// An agent written for another copy of the app (moved, or a new PATH) is written again for this one.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub fn refresh(identifier: &str, home: &Path) {
     let Some(text) = expected(identifier) else { return };
     let path = plist_path(home, &label(identifier));
@@ -200,7 +204,7 @@ pub fn refresh(identifier: &str, home: &Path) {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 const SERVICE_FLAG: &str = "--wake-service";
 
 /// Started by the unit with `--wake-service`: becomes the engine's service, for this app. The
@@ -219,6 +223,114 @@ pub fn service_passthrough() -> Option<std::io::Error> {
     let engine = exe.parent().map(|dir| dir.join("runrail")).unwrap_or_default();
     let app = systemd::program(&exe);
     Some(Command::new(engine).arg("service").arg("--app").arg(app).stdin(Stdio::null()).exec())
+}
+
+/// Started by Task Scheduler with `--wake-service`: runs the engine's service for this app and
+/// exits with its status code. Returns only when the engine could not start.
+#[cfg(target_os = "windows")]
+pub fn service_passthrough() -> Option<std::io::Error> {
+    if std::env::args().nth(1).as_deref() != Some(SERVICE_FLAG) {
+        return None;
+    }
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(error) => return Some(error),
+    };
+    let engine = exe.parent().map(|dir| dir.join("runrail.exe")).unwrap_or_default();
+    let mut cmd = Command::new(engine);
+    cmd.arg("service").arg("--app").arg(&exe).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    match crate::platform::no_window(&mut cmd).status() {
+        Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+        Err(error) => Some(error),
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod schtasks {
+    use std::path::Path;
+    use std::process::{Command, Stdio};
+
+    use super::{label, WakeService, SERVICE_FLAG};
+
+    fn task_name(identifier: &str) -> String {
+        label(identifier)
+    }
+
+    fn task_command(exe: &Path) -> Option<String> {
+        let exe = exe.to_str().filter(|path| !path.is_empty() && !path.chars().any(char::is_control) && !path.contains('"'))?;
+        Some(format!("\"{exe}\" {SERVICE_FLAG}"))
+    }
+
+    fn installed() -> Option<std::path::PathBuf> {
+        if cfg!(debug_assertions) {
+            return None;
+        }
+        let exe = std::env::current_exe().ok()?;
+        exe.parent()?.join("runrail.exe").is_file().then_some(exe)
+    }
+
+    fn query_exists(name: &str) -> Option<bool> {
+        let mut cmd = Command::new("schtasks.exe");
+        cmd.args(["/Query", "/TN", name])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let status = crate::platform::no_window(&mut cmd).status().ok()?;
+        Some(status.success())
+    }
+
+    pub fn status(identifier: &str, _home: &Path) -> WakeService {
+        if installed().is_none() {
+            return WakeService::Unavailable;
+        }
+        match query_exists(&task_name(identifier)) {
+            Some(true) => WakeService::On,
+            Some(false) => WakeService::Off,
+            None => WakeService::Unavailable,
+        }
+    }
+
+    pub fn set(identifier: &str, _home: &Path, on: bool) -> Result<WakeService, String> {
+        let name = task_name(identifier);
+        if !on {
+            let mut cmd = Command::new("schtasks.exe");
+            cmd.args(["/Delete", "/F", "/TN", &name])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            let status = crate::platform::no_window(&mut cmd)
+                .status()
+                .map_err(|_| "schtasks.exe could not run".to_string())?;
+            if status.success() || query_exists(&name) == Some(false) {
+                return Ok(WakeService::Off);
+            }
+            return Err("the scheduled task could not be removed".into());
+        }
+        let exe = installed().ok_or("only the installed app can run after Quit")?;
+        let command = task_command(&exe).ok_or("Runrail's own path cannot be written in a scheduled task")?;
+        let mut cmd = Command::new("schtasks.exe");
+        cmd.args(["/Create", "/F", "/TN", &name, "/SC", "ONLOGON", "/RL", "LIMITED", "/TR", &command])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let status = crate::platform::no_window(&mut cmd)
+            .status()
+            .map_err(|_| "schtasks.exe could not run".to_string())?;
+        if status.success() {
+            Ok(WakeService::On)
+        } else {
+            Err("Windows Task Scheduler refused the helper".into())
+        }
+    }
+
+    pub fn refresh(identifier: &str, home: &Path) {
+        if installed().is_none() {
+            return;
+        }
+        if query_exists(&task_name(identifier)) == Some(true) {
+            let _ = set(identifier, home, true);
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -444,8 +556,11 @@ mod tests {
         write_note(&home, Some(7));
         let written = std::fs::read_to_string(note_path(&home)).unwrap();
         assert!(written.starts_with("{\"pid\":7,\"at\":"));
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(note_path(&home)).unwrap().permissions().mode() & 0o777, 0o600);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(note_path(&home)).unwrap().permissions().mode() & 0o777, 0o600);
+        }
         note_quit(&home);
         assert!(std::fs::read_to_string(note_path(&home)).unwrap().starts_with("{\"pid\":null,"));
         let _ = std::fs::remove_dir_all(&home);

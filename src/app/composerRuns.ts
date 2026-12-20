@@ -52,6 +52,23 @@ export async function runSetupOn(project: { readonly id: string; readonly name: 
   }
 }
 
+export async function runWorkflowOn(
+  project: { readonly id: string; readonly name: string },
+  workflow: Pick<WorkflowInfo, "id" | "name">,
+  task: string,
+  checkout: boolean,
+): Promise<void> {
+  try {
+    const run = await runWorkflow(project.id, workflow.id, "manual", { task, checkout })
+    toast("success", `${workflow.name} started in ${project.name}${checkout ? "'s checkout" : ", in a new worktree"}`, {
+      label: "Open",
+      run: () => set({ view: { kind: "workflows", projectId: project.id, workflowId: workflow.id, runId: run.runId } }),
+    })
+  } catch (error) {
+    toast("error", `${workflow.name} did not start: ${toHostError(error).message}`)
+  }
+}
+
 export async function runWorkflowNow(projectId: string, workflow: Pick<WorkflowInfo, "id" | "name">): Promise<void> {
   try {
     const run = await runWorkflow(projectId, workflow.id, "manual")

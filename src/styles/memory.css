@@ -1,25 +1,256 @@
 /* Memory: memories, sources, and where they are kept. Shares the Agents layout. */
 
+/* Fix base.css `.search-field { flex: 1 1 200px }` becoming a 200px vertical height inside `.form` column flex containers. */
+.form > .search-field,
+.memory-toolbar > .search-field,
+.memory-source-toolbar > .search-field {
+  flex: 0 0 auto;
+  height: var(--control-h);
+  min-height: var(--control-h);
+  max-height: var(--control-h);
+}
+
+.memory-quick-add {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+  padding: var(--sp-8);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.memory-quick-add-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
+.memory-quick-add-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--control-h);
+  padding: 0 var(--sp-10);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+
+.memory-quick-add-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.memory-quick-add-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+.memory-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
+.memory-toolbar > .search-field {
+  flex: 1 1 auto;
+}
+
+.memory-source-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
+.memory-source-toolbar > .search-field {
+  flex: 1 1 auto;
+}
+
+.memory-segmented {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: var(--sp-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.memory-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-5);
+  height: calc(var(--control-h) - 6px);
+  padding: 0 var(--sp-10);
+  border: 0;
+  border-radius: calc(var(--radius-sm) - 2px);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.memory-seg-btn:hover {
+  color: var(--text);
+}
+
+.memory-seg-btn.is-active {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.memory-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-6);
+}
+
+.memory-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  height: 26px;
+  padding: 0 var(--sp-10);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+.memory-pill:hover {
+  color: var(--text);
+  border-color: var(--border-strong, var(--border-subtle));
+}
+
+.memory-pill.is-active {
+  background: var(--accent-soft, var(--surface-2));
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.memory-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 1px var(--sp-6);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.memory-badge.is-pinned {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.memory-badge.is-good {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 35%, transparent);
+}
+
+.memory-badge.is-warn {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 35%, transparent);
+}
+
+.memory-quick-add.is-slim {
+  padding: var(--sp-6);
+}
+
+.memory-pin-btn {
+  flex: 0 0 auto;
+  color: var(--text-3);
+}
+
+.memory-pin-btn:hover {
+  color: var(--text);
+}
+
+.memory-pin-btn.is-active {
+  color: var(--accent);
+  background: var(--accent-soft, var(--surface-2));
+}
+
 .memory-list {
   display: flex;
   flex-direction: column;
   margin: 0;
   padding: 0;
   list-style: none;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
 }
 
 .memory-item {
   display: flex;
   flex-direction: column;
   gap: var(--sp-4);
-  padding: var(--sp-8) 0;
+  padding: var(--sp-10) var(--sp-12);
   border-bottom: 1px solid var(--border-subtle);
+}
+
+.memory-item:last-child {
+  border-bottom: 0;
+}
+
+.memory-item:hover {
+  background: var(--surface-2);
+}
+
+.memory-item-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-12);
+}
+
+.memory-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.memory-item-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: 0 0 auto;
+}
+
+.memory-item-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
 }
 
 .memory-text {
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--text);
 }
 
 .memory-text.is-clamped {
@@ -34,8 +265,46 @@
 .memory-meta {
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
+  flex-wrap: wrap;
+  gap: var(--sp-6);
   font-size: var(--fs-xs);
+}
+
+.memory-pin-toggle.is-active {
+  color: var(--accent);
+}
+
+.memory-ref-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding-top: var(--sp-8);
+}
+
+.memory-ref-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.memory-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  padding-top: var(--sp-8);
+}
+
+.memory-recall-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  cursor: pointer;
 }
 
 .memory-choices {
@@ -57,4 +326,89 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
+}
+
+.memory-settings-embed {
+  margin-top: var(--sp-16);
+}
+
+.memory-embedded {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-12);
+}
+
+.memory-embedded-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-8);
+}
+
+.memory-embedded-head .agents-project-row {
+  margin: 0;
+}
+
+.memory-embedded-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-12);
+}
+
+.memory-embedded-body .agents-body {
+  padding: 0;
+}
+
+.memory-embedded-back {
+  align-self: flex-start;
+}
+
+.memory-source-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.memory-source-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-10);
+  width: 100%;
+  padding: var(--sp-10) var(--sp-12);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.memory-source-row:hover {
+  background: var(--surface-2);
+  border-color: var(--border-strong, var(--border-subtle));
+}
+
+.memory-source-row.is-active {
+  background: var(--surface-2);
+  border-color: var(--accent);
+}
+
+.memory-source-row-main {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  min-width: 0;
+  font-weight: 500;
+}
+
+.memory-source-row-meta {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  white-space: nowrap;
 }

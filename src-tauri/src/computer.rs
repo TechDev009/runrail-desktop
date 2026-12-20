@@ -439,12 +439,34 @@ pub fn act(own_bundle_id: &str, action: &str, params: &Value) -> Value {
     answer(run(own_bundle_id, action, params))
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(target_os = "windows")]
+fn run(_own: &str, action: &str, params: &Value) -> ActionOutput {
+    let action = parse_action(action, params)?;
+    let apps = allowed();
+    if action == Action::Apps {
+        if !crate::android::agents_on() {
+            return Ok(("Native Windows desktop app control is not enabled yet. Android emulators can be allowed in Runrail's Android tab.".into(), None));
+        }
+        return Ok((with_emulators(String::new()), None));
+    }
+    let named = params["app"].as_str().unwrap_or_default();
+    if let Some(device) = emulator_named(&apps, named) {
+        return emulator_run(&device, &action);
+    }
+    Err(refuse("COMPUTER_OFF", "Native Windows desktop app control is not enabled yet; Android emulators are supported."))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 fn run(_own: &str, _action: &str, _params: &Value) -> Result<(String, Option<(String, u32, u32)>), Refusal> {
     Err(refuse("COMPUTER_OFF", "computer use works on macOS and Linux only"))
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(target_os = "windows")]
+pub fn access() -> Access {
+    Access { reason: Some("Native Windows app control is not enabled yet; Android emulators are supported.".into()), ..Access::default() }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub fn access() -> Access {
     Access { reason: Some("Agents can use apps on macOS and Linux only.".into()), ..Access::default() }
 }

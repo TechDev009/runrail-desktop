@@ -4,7 +4,7 @@ import type { View } from "./store"
  * Where the sidebar's pinned rows and the account menu lead. Threads are the sidebar's own list;
  * related pages share one row and switch with tabs on the page.
  */
-export type NavPlace = "threads" | "office" | "inbox" | "automations" | "customize" | "account"
+export type NavPlace = "threads" | "office" | "inbox" | "automations" | "account"
 
 export interface Destination {
   readonly view: View
@@ -19,18 +19,11 @@ const sections: Readonly<Record<Exclude<NavPlace, "threads">, readonly Destinati
   office: [{ view: { kind: "office" }, label: "Office", keys: "mod+8" }],
   inbox: [
     { view: { kind: "today" }, label: "Today", keys: "mod+shift+t" },
-    { view: { kind: "reviews" }, label: "Reviews", keys: "mod+2" },
-    { view: { kind: "issues" }, label: "Issues", keys: "mod+shift+i" },
+    { view: { kind: "reviews" }, label: "GitHub", keys: "mod+2" },
   ],
   automations: [
     { view: { kind: "workflows" }, label: "Workflows", keys: "mod+4" },
-    { view: { kind: "bots" }, label: "Bots", keys: "mod+9" },
     { view: { kind: "evals" }, label: "Evals", keys: "mod+5" },
-  ],
-  customize: [
-    { view: { kind: "agents" }, label: "Agents", keys: "mod+3" },
-    { view: { kind: "integrations" }, label: "Apps & MCP", keys: "mod+6" },
-    { view: { kind: "memory" }, label: "Memory", keys: "mod+7" },
   ],
   account: [
     { view: { kind: "usage" }, label: "Usage", keys: "mod+0" },
@@ -48,6 +41,8 @@ export function placeOf(view: View): NavPlace {
     case "compare":
     case "archived":
     case "custom-screen":
+    case "integrations":
+    case "memory":
       return "threads"
     case "today":
     case "reviews":
@@ -55,12 +50,9 @@ export function placeOf(view: View): NavPlace {
       return "inbox"
     case "workflows":
     case "bots":
+    case "agents":
     case "evals":
       return "automations"
-    case "agents":
-    case "integrations":
-    case "memory":
-      return "customize"
     case "office":
       return "office"
     case "usage":
@@ -82,6 +74,10 @@ export interface NavInput {
   readonly agentsWaiting?: number
   /** Evals running now. */
   readonly evalsRunning?: number
+  /** Workflow runs waiting on user approval or running. */
+  readonly workflowsWaiting?: number
+  /** Active bot runs across projects (when known). */
+  readonly botsRunning?: number
 }
 
 export interface NavItem {
@@ -95,17 +91,17 @@ export interface NavItem {
 }
 
 const PINNED: readonly { readonly place: PinnedPlace; readonly label: string; readonly keys: string }[] = [
-  { place: "inbox", label: "Inbox", keys: "mod+shift+t" },
+  { place: "inbox", label: "Work", keys: "mod+shift+t" },
   { place: "automations", label: "Automations", keys: "mod+4" },
-  { place: "customize", label: "Customize", keys: "mod+3" },
 ]
 
-export function navItems({ view, reviewsWaiting = 0, agentsWaiting = 0, evalsRunning = 0 }: NavInput): readonly NavItem[] {
+export function navItems({ view, reviewsWaiting = 0, agentsWaiting = 0, evalsRunning = 0, workflowsWaiting = 0, botsRunning = 0 }: NavInput): readonly NavItem[] {
   const current = placeOf(view)
+  const automationsCount = evalsRunning + workflowsWaiting + botsRunning + agentsWaiting
+  const automationsTarget: View["kind"] = workflowsWaiting > 0 || botsRunning > 0 || agentsWaiting > 0 ? "workflows" : evalsRunning > 0 ? "evals" : "workflows"
   const counts: Readonly<Record<PinnedPlace, { readonly badge: number; readonly view: View }>> = {
     inbox: { badge: reviewsWaiting, view: { kind: reviewsWaiting > 0 ? "reviews" : "today" } },
-    automations: { badge: evalsRunning, view: { kind: evalsRunning > 0 ? "evals" : "workflows" } },
-    customize: { badge: agentsWaiting, view: { kind: "agents" } },
+    automations: { badge: automationsCount, view: { kind: automationsTarget } },
   }
   return PINNED.map((item) => {
     const { badge, view: target } = counts[item.place]

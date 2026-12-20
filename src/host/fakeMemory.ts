@@ -10,6 +10,7 @@ interface FakeEntry {
   scope: "project" | "person"
   text: string
   source: { readonly kind: string; readonly id?: string; readonly ref?: string }
+  pinned?: boolean
   createdAt: number
   updatedAt: number
 }
@@ -24,6 +25,11 @@ interface FakeSource {
   lastSync?: { at: number; ok: boolean; error?: string; added: number; removed: number; kept: number }
 }
 
+const SHORT_TECH = new Set(["db", "pr", "ci", "cd", "ui", "ux", "ts", "js", "go", "io", "id", "os", "vm", "ip", "ai", "ml", "s3", "k8", "v2", "v3"])
+const THIRD_PARTY = new Set(["github", "feed"])
+const CURATED = new Set(["manual", "suggested"])
+const SOURCE_KINDS = new Set(["folder", "github", "feed"])
+
 const STOP = new Set(
   "the and for are but not you all any can had was one our out has have this that with from they will would there their what about which when your into than then them these some just also only very more most such over does did how why who its use used using should could make made like want need get".split(
     " ",
@@ -31,7 +37,8 @@ const STOP = new Set(
 )
 
 function terms(text: string): string[] {
-  return [...new Set((text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}_-]{2,}/gu) ?? []).filter((word) => !STOP.has(word)))].slice(0, 12)
+  const words = text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}_-]*/gu) ?? []
+  return [...new Set(words.filter((word) => (word.length >= 3 && !STOP.has(word)) || SHORT_TECH.has(word)))].slice(0, 12)
 }
 
 const SOURCE_TEXT: Readonly<Record<FakeSource["kind"], readonly { readonly ref: string; readonly text: string }[]>> = {
@@ -53,6 +60,7 @@ export class FakeMemory {
       scope: "project",
       text: "Deploys go to staging first, then production after the smoke test passes.",
       source: { kind: "manual" },
+      pinned: true,
       createdAt: Date.now() - 86_400_000,
       updatedAt: Date.now() - 86_400_000,
     },
@@ -77,17 +85,39 @@ export class FakeMemory {
         return {
           provider: this.provider === "local" ? { kind: "local" } : { kind: "mcp", name: (this.provider as { name: string }).name },
           health: { ok: true, detail: `${String(this.entries.length)} memories` },
-          counts: { project: this.count("project"), person: this.count("person") },
+          counts: {
+            project: this.count("project"),
+            person: this.count("person"),
+            pinned: this.entries.filter((entry) => entry.pinned === true).length,
+            curatedProject: this.entries.filter((entry) => entry.scope === "project" && CURATED.has(entry.source.kind)).length,
+            curatedPerson: this.entries.filter((entry) => entry.scope === "person" && CURATED.has(entry.source.kind)).length,
+            sources: this.entries.filter((entry) => SOURCE_KINDS.has(entry.source.kind)).length,
+          },
           ...(this.embeddings === undefined ? {} : { semantic: { ...this.embeddings, indexed: this.entries.length, pending: 0, indexing: false } }),
         }
       case "memory.recall": {
         const query = terms(String(params.query ?? ""))
         if (query.length === 0) return { hits: [] }
+        const scopes = Array.isArray(params.scopes) ? new Set(params.scopes.map(String)) : undefined
+        const includeThirdParty = params.includeThirdParty !== false
+        const excludeIds = new Set(Array.isArray(params.excludeIds) ? params.excludeIds.map(String) : [])
+        const limit = typeof params.limit === "number" ? params.limit : 3
+        let attachRank = 0
         const hits = this.entries
-          .map((entry) => ({ ...entry, score: Math.min(1, query.filter((term) => entry.text.toLowerCase().includes(term.length > 5 ? term.slice(0, -2) : term)).length / Math.min(query.length, 4)), from: "local" }))
+          .filter((entry) => (scopes === undefined || scopes.has(entry.scope)) && !excludeIds.has(entry.id) && (includeThirdParty || !THIRD_PARTY.has(entry.source.kind)))
+          .map((entry) => {
+            const lower = entry.text.toLowerCase()
+            const matched = query.filter((term) => lower.includes(term.length > 5 ? term.slice(0, -2) : term)).length
+            return { ...entry, score: Math.min(1, matched / Math.min(query.length, 4)), from: "local" as const, match: "keyword" as const }
+          })
           .filter((hit) => hit.score >= 0.34)
-          .sort((a, b) => b.score - a.score)
-          .slice(0, typeof params.limit === "number" ? params.limit : 3)
+          .sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt)
+          .slice(0, limit)
+          .map((hit) => {
+            const wouldAttach = !THIRD_PARTY.has(hit.source.kind) && attachRank < 3
+            if (wouldAttach) attachRank += 1
+            return { ...hit, wouldAttach }
+          })
         return { hits }
       }
       case "memory.add": {
@@ -98,6 +128,7 @@ export class FakeMemory {
           scope: params.scope === "person" ? "person" : "project",
           text,
           source: { kind: params.source === "suggested" ? "suggested" : "manual" },
+          ...(params.pinned === true ? { pinned: true } : {}),
           createdAt: Date.now(),
           updatedAt: Date.now(),
         }
@@ -107,7 +138,8 @@ export class FakeMemory {
       case "memory.update": {
         const entry = this.entries.find((item) => item.id === params.id)
         if (entry === undefined) throw new HostError("CONTROL_MEMORY_NOT_FOUND", "no memory has that id", 404)
-        entry.text = String(params.text)
+        if (params.text !== undefined) entry.text = String(params.text)
+        if (typeof params.pinned === "boolean") entry.pinned = params.pinned ? true : undefined
         entry.updatedAt = Date.now()
         return entry
       }
@@ -117,11 +149,27 @@ export class FakeMemory {
         return { forgotten: index >= 0 }
       }
       case "memory.list": {
-        const query = typeof params.query === "string" ? params.query.toLowerCase() : undefined
+        const scopes = Array.isArray(params.scopes) ? new Set(params.scopes.map(String)) : typeof params.scope === "string" ? new Set([params.scope]) : undefined
+        const sourceKinds = Array.isArray(params.sourceKinds) ? new Set(params.sourceKinds.map(String)) : undefined
+        const excludeSources = Array.isArray(params.excludeSources) ? new Set(params.excludeSources.map(String)) : undefined
+        const pinnedFilter = typeof params.pinned === "boolean" ? params.pinned : undefined
+        const query = typeof params.query === "string" && params.query.trim().length > 0 ? params.query.trim().toLowerCase() : undefined
+        const limit = typeof params.limit === "number" ? Math.min(Math.max(1, params.limit), 500) : 100
+        const offset = typeof params.offset === "number" ? Math.max(0, Math.floor(params.offset)) : 0
+        const matched = this.entries
+          .filter(
+            (entry) =>
+              (scopes === undefined || scopes.has(entry.scope)) &&
+              (params.sourceId === undefined || entry.source.id === params.sourceId) &&
+              (sourceKinds === undefined || sourceKinds.has(entry.source.kind)) &&
+              (excludeSources === undefined || !excludeSources.has(entry.source.kind)) &&
+              (pinnedFilter === undefined || (entry.pinned === true) === pinnedFilter) &&
+              (query === undefined || entry.text.toLowerCase().includes(query)),
+          )
+          .sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true) || b.updatedAt - a.updatedAt)
         return {
-          memories: this.entries
-            .filter((entry) => (params.sourceId === undefined || entry.source.id === params.sourceId) && (query === undefined || entry.text.toLowerCase().includes(query)))
-            .sort((a, b) => b.updatedAt - a.updatedAt),
+          memories: matched.slice(offset, offset + limit),
+          total: matched.length,
         }
       }
       case "memory.settings.get":
@@ -185,12 +233,19 @@ export class FakeMemory {
 
   /** What the engine appends to a message sent with `recall: true`, in its exact format. */
   async blockFor(text: string): Promise<string> {
-    const { hits } = (await this.rpc("memory.recall", { query: text, limit: 3 })) as { hits: readonly FakeEntry[] }
-    if (hits.length === 0) return ""
+    const pinned = this.entries.filter((entry) => entry.pinned === true).slice(0, 20)
+    const { hits } = (await this.rpc("memory.recall", { query: text, limit: 3, includeThirdParty: false, excludeIds: pinned.map((entry) => entry.id) })) as { hits: readonly FakeEntry[] }
     const label = (entry: FakeEntry): string =>
       `${entry.scope === "person" ? "your memory" : "project memory"}${entry.source.kind === "folder" && entry.source.ref !== undefined ? `, from ${entry.source.ref}` : entry.source.kind === "github" && entry.source.ref !== undefined ? `, from issue ${entry.source.ref}` : ""}`
-    const lines = hits.map((hit, index) => `[m${String(index + 1)}] ${label(hit)}: ${hit.text.replace(/\s+/g, " ")}`)
-    return `\n\n[Runrail recalled memories: use them only where they help, and cite one as [m1] when you rely on it]\n${lines.join("\n")}\n[End recalled memories]`
+    const pBlock =
+      pinned.length === 0
+        ? ""
+        : `\n\n[Runrail pinned memories: standing rules that apply to every message; cite one as [p1] when you rely on it]\n${pinned.map((item, index) => `[p${String(index + 1)}] ${label(item)}: ${item.text.replace(/\s+/g, " ")}`).join("\n")}\n[End pinned memories]`
+    const rBlock =
+      hits.length === 0
+        ? ""
+        : `\n\n[Runrail recalled memories: use them only where they help, and cite one as [m1] when you rely on it]\n${hits.map((hit, index) => `[m${String(index + 1)}] ${label(hit)}: ${hit.text.replace(/\s+/g, " ")}`).join("\n")}\n[End recalled memories]`
+    return `${pBlock}${rBlock}`
   }
 
   private count(scope: FakeEntry["scope"]): number {

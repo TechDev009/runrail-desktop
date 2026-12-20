@@ -3723,6 +3723,7 @@ dependencies = [
  "toml",
  "webkit2gtk",
  "whisper-rs",
+ "windows-sys 0.61.2",
  "x11rb 0.14.0",
  "zbus",
  "zeroize",
@@ -3736,6 +3737,7 @@ dependencies = [
  "runrail-core",
  "serde",
  "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -61,6 +61,7 @@ const COMMANDS: &[&str] = &[
     "archive_pick",
     "workspace_reveal",
     "workspace_open_in",
+    "workspace_read_image",
     "open_in_apps",
     "attachment_save",
     "instructions_read",

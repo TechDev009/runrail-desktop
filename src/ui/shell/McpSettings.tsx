@@ -5,18 +5,22 @@ import { confirmAction, openDialog } from "../../app/actions"
 import { applyMcpVariables, checkMcpServer, clearMcpApp, listMcpVariables, variableNames, HOSTED_SERVERS, joinArgs, listMcpSignIns, mcpFailureText, removeMcpServer, saveMcpServer, setMcpApp, setMcpEnabled, signInAddress, signInMcpServer, signOutMcpServer, signsIn, splitArgs, useMcpServers, type McpApp, type McpSignIn, type McpStatus } from "../../app/mcp"
 import { useWords } from "../../app/platformWords"
 import type { SignInRun, SignInView } from "../../app/signIn"
-import { nifraOn } from "../../app/nifra"
-import { set as setApp, toast, useApp } from "../../app/store"
+import { restartEngines } from "../../app/engines"
+import { nifraOn, NIFRA_SETTING_HINT } from "../../app/nifra"
+import { setPrefs, toast, useApp } from "../../app/store"
 import { toHostError, type McpServer } from "../../host"
 import { basename, plural } from "../../lib/format"
-import { Button, cx, Menu, Segmented, Select, Spinner, Toggle } from "../common"
+import { Button, cx, Menu, Segmented, Select, Spinner, Tabs, Toggle } from "../common"
 import { signInProblem } from "../connections/text"
-import { revealSetting } from "./revealSetting"
+import { ExtensionsView } from "../views/Extensions"
+import { ConnectorsSection } from "../views/Integrations"
+
+type UnifiedTab = "connectors" | "mcp" | "plugins" | "packages"
 
 /**
- * Settings → MCP servers. The host keeps the list and shows its own confirmation, with the exact
- * command or address, before it saves one; nothing typed here starts a program or sends a request
- * by itself.
+ * Settings → Connectors & MCP. Built-in service connectors plus custom MCP servers.
+ * The host keeps the MCP list and shows its own confirmation, with the exact command or address,
+ * before it saves one; nothing typed here starts a program or sends a request by itself.
  */
 
 const NAME = /^[a-z][a-z0-9_-]{0,31}$/
@@ -374,6 +378,7 @@ export function McpSection() {
   const [appFor, setAppFor] = useState<string | undefined>()
   const [connecting, setConnecting] = useState<string | undefined>()
   const [seed, setSeed] = useState<Draft>(EMPTY)
+  const [tab, setTab] = useState<UnifiedTab>("connectors")
   const run = useRef<SignInRun | undefined>(undefined)
   const nifra = useApp((state) => nifraOn(state.prefs))
 
@@ -460,36 +465,62 @@ export function McpSection() {
     <div className="settings-page" data-setting="mcp-servers">
       <div className="settings-head-row">
         <div className="settings-title-wrap">
-          <h2>MCP servers</h2>
-          {!loading && <span className="settings-pill is-accent is-count">{servers.length}</span>}
+          <h2>Connectors &amp; Extensions</h2>
+          {tab === "mcp" && !loading && <span className="settings-pill is-accent is-count">{servers.length}</span>}
         </div>
-        <div className="settings-head-actions">
-          <Button
-            size="sm"
-            icon={<Download size={14} />}
-            disabled={project === undefined || servers.length >= 16 || editing !== undefined}
-            title={project === undefined ? "Open a project first" : "Servers set up in Claude Code, Codex, Cursor, and other tools"}
-            onClick={() => project !== undefined && openDialog({ kind: "other-tools", section: "servers", projectId: project.id })}
-            data-setting="mcp-import"
-          >
-            From other tools…
-          </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<Plus size={14} />}
-            disabled={servers.length >= 16 || editing !== undefined}
-            onClick={() => {
-              setSeed(EMPTY)
-              setEditing("new")
-            }}
-          >
-            Add server
-          </Button>
-        </div>
+        {tab === "mcp" && (
+          <div className="settings-head-actions">
+            <Button
+              size="sm"
+              icon={<Download size={14} />}
+              disabled={project === undefined || servers.length >= 16 || editing !== undefined}
+              title={project === undefined ? "Open a project first" : "Servers set up in Claude Code, Codex, Cursor, and other tools"}
+              onClick={() => project !== undefined && openDialog({ kind: "other-tools", section: "servers", projectId: project.id })}
+              data-setting="mcp-import"
+            >
+              From other tools…
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Plus size={14} />}
+              disabled={servers.length >= 16 || editing !== undefined}
+              onClick={() => {
+                setSeed(EMPTY)
+                setEditing("new")
+              }}
+            >
+              Add server
+            </Button>
+          </div>
+        )}
       </div>
-      <p className="settings-lead">Tools from Model Context Protocol servers for threads on Runrail's own loop. Claude Code and Codex keep their own MCP settings.</p>
-      <div className="settings-card" data-setting="mcp-nifra">
+      <p className="settings-lead">Built-in connectors, Model Context Protocol servers, plugins, and packages for Runrail.</p>
+      <Tabs
+        label="Connectors and extensions"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: "connectors", label: "Connectors" },
+          { value: "mcp", label: "MCP", ...(loading ? {} : { count: servers.length }) },
+          { value: "plugins", label: "Plugins" },
+          { value: "packages", label: "Packages" },
+        ]}
+      />
+      {tab === "connectors" && <ConnectorsSection onOpenMcp={() => setTab("mcp")} />}
+      {tab === "plugins" && (
+        <div data-setting="plugins-packages">
+          <ExtensionsView embedded hideTabs tab="plugins" projectId={project?.id} />
+        </div>
+      )}
+      {tab === "packages" && (
+        <div data-setting="plugins-packages">
+          <ExtensionsView embedded hideTabs tab="packages" projectId={project?.id} />
+        </div>
+      )}
+      {tab === "mcp" && (
+      <>
+      <div className="settings-card" data-setting="nifra">
         <div className="settings-card-row">
           <div className="settings-card-row-main">
             <span className="entry-mark" aria-hidden="true">
@@ -501,19 +532,18 @@ export function McpSection() {
                 <span className={cx("settings-pill", nifra ? "is-ok" : "is-off")}>{nifra ? "On" : "Off"}</span>
               </div>
               <span className="settings-card-row-hint">
-                {nifra ? "Starts automatically on your PATH inside Nifra projects." : "Disabled for Nifra projects. Turn it on in General settings."}
+                {NIFRA_SETTING_HINT}
               </span>
             </div>
           </div>
-          <Button
-            size="sm"
-            onClick={() => {
-              setApp({ settings: "general" })
-              revealSetting("nifra")
+          <Toggle
+            label="Nifra in Nifra projects"
+            checked={nifra}
+            onChange={(next) => {
+              setPrefs({ nifra: next })
+              restartEngines()
             }}
-          >
-            {nifra ? "Turn off" : "Turn on"}
-          </Button>
+          />
         </div>
       </div>
       {loading ? (
@@ -696,6 +726,8 @@ export function McpSection() {
             </div>
           )}
         </>
+      )}
+      </>
       )}
     </div>
   )

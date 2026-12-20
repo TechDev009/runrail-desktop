@@ -20,7 +20,7 @@ export function AgentSection() {
   const { editor } = useEditors()
   return (
     <div className="settings-page">
-      <Head title="Agent" lead="How threads start, how they take your messages, and how their work shows. A thread's own model and permissions are set from its composer." />
+      <Head title="Composer & Threads" lead="How threads start, how they take your messages, and how their work shows. A thread's own model and permissions are set from its composer." />
       <h3>Starting a thread</h3>
       <Row id="worktree" label="New threads use a worktree" hint="Each thread gets its own branch and checkout, so parallel threads never touch each other's files.">
         <Toggle label="Worktree by default" checked={prefs.worktreeByDefault} onChange={(worktreeByDefault) => setPrefs({ worktreeByDefault })} />
@@ -135,14 +135,23 @@ export function AgentSection() {
       <Row id="diff-layout" label="Diff layout" hint="A file that was only added or only deleted always shows as one column.">
         <Segmented label="Diff layout" value={prefs.diffView} onChange={(diffView) => setPrefs({ diffView })} options={DIFF_LAYOUTS} />
       </Row>
-      <h3>Commands and git</h3>
+      <h3>Commands</h3>
       <TerminalShellRow />
+    </div>
+  )
+}
+
+export function GitSettings() {
+  const prefs = usePrefs()
+  return (
+    <>
+      <h3>Git &amp; GitHub</h3>
       <Row id="git-hooks" label="Run git hooks" hint="Commits and pushes from the Review pane run the repository's own hooks (lint, format, tests), as git does in a terminal.">
         <Toggle label="Run git hooks" checked={prefs.gitHooks} onChange={(gitHooks) => setPrefs({ gitHooks })} />
       </Row>
       <GithubCliSettings />
       <GithubEventRelaySettings />
-    </div>
+    </>
   )
 }
 

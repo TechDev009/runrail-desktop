@@ -1,14 +1,15 @@
-import { ArrowLeft, Bot, Cable, Cpu, FileText, FolderOpen, History, Keyboard, Mic, Search, Settings2, ShieldCheck, Sparkles, SquareTerminal, Wrench, X } from "lucide-react"
+import { ArrowLeft, Bell, Bot, Brain, Cable, Cpu, FileText, FolderOpen, History, Keyboard, Mic, Palette, RefreshCw, Search, ShieldCheck, Smartphone, Sparkles, SquareTerminal, Wrench, X } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { confirmAction } from "../../app/actions"
 import { get, set, useApp, type SettingsSection } from "../../app/store"
 import { cx } from "../common"
+import { MemorySettingsSection } from "../views/Memory"
 import { McpSection } from "./McpSettings"
 import { revealSetting } from "./revealSetting"
 import { searchSettings, SECTION_LABELS, type PageSection, type SettingEntry } from "./settingsIndex"
 import { AgentSection } from "./settings/AgentSettings"
 import { Developer } from "./settings/DeveloperSettings"
-import { General } from "./settings/GeneralSettings"
+import { BackgroundSection, General, NotificationsSection, UpdatesSection } from "./settings/GeneralSettings"
 import { InstructionsSection } from "./settings/InstructionsSettings"
 import { Models, Permissions } from "./settings/ModelsPermissionsSettings"
 import { unsavedEditors } from "./settings/shared"
@@ -24,25 +25,30 @@ export { listedTool } from "./settings/ModelsPermissionsSettings"
  */
 
 const SECTION_ICON: Readonly<Record<PageSection, ReactNode>> = {
-  general: <Settings2 size={14} />,
-  ai: <SquareTerminal size={14} />,
+  general: <Palette size={14} />,
+  notifications: <Bell size={14} />,
   voice: <Mic size={14} />,
-  instructions: <FileText size={14} />,
-  mcp: <Cable size={14} />,
+  shortcuts: <Keyboard size={14} />,
   models: <Cpu size={14} />,
-  permissions: <ShieldCheck size={14} />,
+  ai: <SquareTerminal size={14} />,
+  instructions: <FileText size={14} />,
+  memory: <Brain size={14} />,
   skills: <Sparkles size={14} />,
   agents: <Bot size={14} />,
+  permissions: <ShieldCheck size={14} />,
   projects: <FolderOpen size={14} />,
+  background: <Smartphone size={14} />,
+  mcp: <Cable size={14} />,
   import: <History size={14} />,
-  shortcuts: <Keyboard size={14} />,
+  updates: <RefreshCw size={14} />,
   developer: <Wrench size={14} />,
 }
 
 const NAV: readonly (readonly PageSection[])[] = [
-  ["general", "ai", "voice", "models", "permissions"],
-  ["instructions", "skills", "mcp", "agents"],
-  ["projects", "import", "shortcuts", "developer"],
+  ["general", "notifications", "voice", "shortcuts"],
+  ["models", "ai", "instructions", "memory", "skills", "agents"],
+  ["permissions", "projects", "background", "mcp"],
+  ["import", "updates", "developer"],
 ]
 
 /** "connections" is a place inside Models, not a section of its own. */
@@ -149,9 +155,13 @@ export function SettingsPage() {
           ) : (
             <>
               {page === "general" && <General />}
+              {page === "notifications" && <NotificationsSection />}
+              {page === "background" && <BackgroundSection />}
+              {page === "updates" && <UpdatesSection />}
               {page === "ai" && <AgentSection />}
               {page === "voice" && <VoiceSection />}
               {page === "instructions" && <InstructionsSection />}
+              {page === "memory" && <MemorySettingsSection />}
               {page === "mcp" && <McpSection />}
               {page === "models" && <Models />}
               {page === "permissions" && <Permissions />}

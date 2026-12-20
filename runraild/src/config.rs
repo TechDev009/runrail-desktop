@@ -475,7 +475,6 @@ use runrail_core::validate::{hides_text, valid_env_name, valid_integration_key};
 fn valid_shell_path(value: &str) -> bool {
     if value.is_empty()
         || value.len() > 256
-        || !value.starts_with('/')
         || value.contains('\0')
         || value.chars().any(char::is_control)
     {
@@ -483,6 +482,9 @@ fn valid_shell_path(value: &str) -> bool {
     }
     #[cfg(unix)]
     {
+        if !value.starts_with('/') {
+            return false;
+        }
         let Ok(text) = std::fs::read_to_string("/etc/shells") else {
             return false;
         };
@@ -494,10 +496,79 @@ fn valid_shell_path(value: &str) -> bool {
                 && Path::new(line).is_file()
         })
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        Path::new(value).is_file()
+        let normalized = value.replace('/', "\\");
+        windows_shell_candidates().into_iter().any(|candidate| {
+            candidate.eq_ignore_ascii_case(&normalized) && Path::new(&candidate).is_file()
+        })
     }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = value;
+        false
+    }
+}
+
+#[cfg(windows)]
+fn windows_shell_candidates() -> Vec<String> {
+    let valid_root = |value: Option<String>, fallback: Option<&str>| -> Option<String> {
+        let raw = value
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .or(fallback)?;
+        let trimmed = raw.trim_end_matches(['\\', '/']);
+        let bytes = trimmed.as_bytes();
+        if trimmed.len() > 200
+            || trimmed.contains('\0')
+            || trimmed.contains("..")
+            || bytes.len() < 3
+            || !bytes[0].is_ascii_alphabetic()
+            || bytes[1] != b':'
+            || !matches!(bytes[2], b'\\' | b'/')
+        {
+            return None;
+        }
+        Some(trimmed.replace('/', "\\"))
+    };
+    let system_root = valid_root(
+        std::env::var("SystemRoot")
+            .ok()
+            .or_else(|| std::env::var("WINDIR").ok()),
+        Some(r"C:\Windows"),
+    );
+    let program_files = valid_root(std::env::var("ProgramFiles").ok(), Some(r"C:\Program Files"));
+    let program_files_x86 = valid_root(
+        std::env::var("ProgramFiles(x86)").ok(),
+        Some(r"C:\Program Files (x86)"),
+    );
+    let local_app_data = valid_root(std::env::var("LOCALAPPDATA").ok(), None);
+
+    let mut candidates = Vec::new();
+    if let Some(root) = &program_files {
+        candidates.push(format!(r"{root}\PowerShell\7\pwsh.exe"));
+    }
+    if let Some(root) = &program_files_x86 {
+        candidates.push(format!(r"{root}\PowerShell\7\pwsh.exe"));
+    }
+    if let Some(root) = &system_root {
+        candidates.push(format!(r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe"));
+        candidates.push(format!(r"{root}\System32\cmd.exe"));
+    }
+    if let Some(root) = &program_files {
+        candidates.push(format!(r"{root}\Git\bin\bash.exe"));
+        candidates.push(format!(r"{root}\Git\usr\bin\bash.exe"));
+    }
+    if let Some(root) = &program_files_x86 {
+        candidates.push(format!(r"{root}\Git\bin\bash.exe"));
+        candidates.push(format!(r"{root}\Git\usr\bin\bash.exe"));
+    }
+    if let Some(root) = &local_app_data {
+        candidates.push(format!(r"{root}\Programs\Git\bin\bash.exe"));
+        candidates.push(format!(r"{root}\Programs\Git\usr\bin\bash.exe"));
+    }
+    candidates
 }
 
 fn valid_mcp_name(name: &str) -> bool {

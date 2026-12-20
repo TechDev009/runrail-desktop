@@ -73,19 +73,35 @@ gtk = "0.19"
 webkit2gtk = { version = "3", features = ["v2_40"] }
 # Computer use on X11: windows, captures, and input (XTest), and each window's process (XRes).
 x11rb = { version = "0.14", features = ["xtest", "res"] }
-# Keep awake: logind's idle and sleep inhibitors.
-keepawake = "0.6.1"
 # System notifications with a click that opens the thread; tauri-plugin-notification reports no
 # click on desktop.
 # 4.19 pulls in zbus 6 alongside the existing zbus 5 stack.
 notify-rust = "~4.18.2"
-# A second launch reopens the window, for desktops without a tray.
-tauri-plugin-single-instance = "2.5.2"
 # Asks the session bus whether a Secret Service runs. Already in the dependency tree.
 zbus = "5"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Keep awake: logind idle/sleep inhibitors on Linux, SetThreadExecutionState on Windows.
+# Single instance: reopens the existing window on a second launch on Linux and Windows.
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+keepawake = "0.6.1"
+tauri-plugin-single-instance = "2.5.2"
+
+# Windows Job Objects for tearing down engine child/grandchild process trees on shutdown,
+# and voice input (microphone capture through WASAPI, local Whisper on the CPU).
+[target.'cfg(target_os = "windows")'.dependencies]
+cpal = "0.18"
+whisper-rs = "0.16.0"
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }
 
 # System notifications (UserNotifications) and voice: the microphone through cpal, Apple's
 # recognizer (Speech, fed AVAudioPCMBuffers), and local Whisper (whisper.cpp, built with cmake).

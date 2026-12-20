@@ -39,7 +39,6 @@ pub type Emitter = Arc<dyn Fn(&str, Value) + Send + Sync>;
 /// Delivers one serialized `{ engineId, frames }` batch to the renderer.
 pub type BatchSink = Arc<dyn Fn(String) + Send + Sync>;
 
-#[cfg(unix)]
 const STOP_GRACE: Duration = Duration::from_secs(3);
 const LOGIN_ENV_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -305,6 +304,8 @@ struct Engine {
     input: EngineStartInput,
     instance: u64,
     child: Mutex<Child>,
+    #[cfg(target_os = "windows")]
+    job: Option<job::JobObject>,
     address: SocketAddr,
     token: String,
     contract: Value,
@@ -337,12 +338,16 @@ impl Engine {
         }
     }
 
-    /// SIGTERM first so the engine flushes session state and closes its terminals, then SIGKILL.
+    /// Graceful stop first (SIGTERM on Unix, closing stdin on Windows), then hard-kill.
     fn terminate(&self) {
         self.exited.store(true, Ordering::Release);
         self.stop_stream();
         if let Ok(mut child) = self.child.lock() {
-            terminate_child(&mut child);
+            terminate_child(
+                &mut child,
+                #[cfg(target_os = "windows")]
+                self.job.as_ref(),
+            );
         }
         if let Some(control) = &self.ssh_control {
             let _ = std::fs::remove_file(control);
@@ -358,7 +363,81 @@ impl Drop for Engine {
     }
 }
 
-fn terminate_child(child: &mut Child) {
+#[cfg(target_os = "windows")]
+mod job {
+    use std::os::windows::io::AsRawHandle;
+    use std::process::Child;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    pub struct JobObject(HANDLE);
+
+    // SAFETY: A Windows job object handle is thread-safe and owned solely by this wrapper.
+    #[allow(unsafe_code)]
+    unsafe impl Send for JobObject {}
+    #[allow(unsafe_code)]
+    unsafe impl Sync for JobObject {}
+
+    impl JobObject {
+        /// Creates a job object that terminates assigned processes on close and attaches `child`.
+        /// Returns `None` if Windows refuses (for example on non-nested job restrictions).
+        pub fn attach(child: &Child) -> Option<Self> {
+            // SAFETY: Plain Win32 calls creating an unnamed job object, setting its
+            // kill-on-close limit, and assigning our own child handle.
+            #[allow(unsafe_code)]
+            unsafe {
+                let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if handle.is_null() {
+                    return None;
+                }
+                let job = Self(handle);
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let ok = SetInformationJobObject(
+                    job.0,
+                    JobObjectExtendedLimitInformation,
+                    (&raw const info).cast(),
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                );
+                if ok == 0 {
+                    return None;
+                }
+                let child_handle = child.as_raw_handle() as HANDLE;
+                if AssignProcessToJobObject(job.0, child_handle) == 0 {
+                    return None;
+                }
+                Some(job)
+            }
+        }
+
+        pub fn terminate(&self) {
+            // SAFETY: `self.0` is a valid job object handle owned by `self`.
+            #[allow(unsafe_code)]
+            unsafe {
+                let _ = TerminateJobObject(self.0, 1);
+            }
+        }
+    }
+
+    impl Drop for JobObject {
+        fn drop(&mut self) {
+            // SAFETY: `self.0` is owned solely by `self` and closed once on drop.
+            #[allow(unsafe_code)]
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+fn terminate_child(
+    child: &mut Child,
+    #[cfg(target_os = "windows")] job: Option<&job::JobObject>,
+) {
     if !matches!(child.try_wait(), Ok(None)) {
         return;
     }
@@ -378,6 +457,21 @@ fn terminate_child(child: &mut Child) {
                 }
                 thread::sleep(Duration::from_millis(40));
             }
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        // Closing stdin triggers the engine's `--exit-on-stdin-close` graceful shutdown path.
+        let _ = child.stdin.take();
+        let deadline = Instant::now() + STOP_GRACE;
+        while Instant::now() < deadline {
+            if !matches!(child.try_wait(), Ok(None)) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(40));
+        }
+        if let Some(job) = job {
+            job.terminate();
         }
     }
     let _ = child.kill();
@@ -840,11 +934,9 @@ impl Supervisor {
                 // The work tree before each turn, so a message can be rewound with its files.
                 "--checkpoints".into(),
             ]);
-            if cfg!(unix) {
-                args.push("--terminal".into());
-                if let Some(shell) = input.behavior.as_ref().and_then(|behavior| behavior.shell.as_ref()) {
-                    args.extend(["--terminal-shell".into(), shell.clone()]);
-                }
+            args.push("--terminal".into());
+            if let Some(shell) = input.behavior.as_ref().and_then(|behavior| behavior.shell.as_ref()) {
+                args.extend(["--terminal-shell".into(), shell.clone()]);
             }
             if input.browser_tools {
                 args.push("--browser-tools".into());
@@ -967,13 +1059,13 @@ fn resolve_program_for(resource_dir: Option<&Path>, workspace: &Path, release: b
     let mut candidates = Vec::new();
     if let Some(dir) = resource_dir {
         for base in [dir.to_path_buf(), dir.join("bin")] {
-            candidates.push(base.join(executable("runrail")));
+            candidates.push(base.join(crate::platform::executable_name("runrail")));
             candidates.push(base.join(sidecar_name()));
         }
     }
     if let Some(parent) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
         // Where Tauri installs the sidecar: beside the app, its target triple dropped.
-        candidates.push(parent.join(executable("runrail")));
+        candidates.push(parent.join(crate::platform::executable_name("runrail")));
         candidates.push(parent.join(sidecar_name()));
         // The AppImage keeps the engine out of usr/bin, whose files linuxdeploy patches.
         if cfg!(target_os = "linux") {
@@ -1000,21 +1092,10 @@ pub(crate) fn login_path() -> Option<String> {
         .or_else(|| std::env::var("PATH").ok())
 }
 
-/// Looks a program up on the login-shell PATH.
+/// Looks a program up on the login-shell PATH, honoring `PATHEXT` on Windows.
 pub(crate) fn find_on_path(name: &str) -> Option<PathBuf> {
     let path = login_path()?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(executable(name)))
-        .find(|candidate| candidate.is_file())
-}
-
-/// A program's file name on this system: Windows adds `.exe`.
-fn executable(name: &str) -> String {
-    if cfg!(windows) {
-        format!("{name}.exe")
-    } else {
-        name.to_string()
-    }
+    crate::platform::find_on_path_in(name, std::ffi::OsStr::new(&path))
 }
 
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -1075,7 +1156,7 @@ enum LoginShellFailure {
 impl LoginEnvironment {
     #[cfg_attr(not(unix), allow(dead_code))]
     fn fallback(failure: LoginShellFailure) -> Self {
-        let path = fallback_path(std::env::var_os("PATH"), std::env::var_os("HOME").map(PathBuf::from), |dir| dir.is_dir());
+        let path = fallback_path(std::env::var_os("PATH"), crate::platform::home_dir(), |dir| dir.is_dir());
         Self { vars: vec![("PATH".into(), path)], failure: Some(failure) }
     }
 }
@@ -1262,6 +1343,8 @@ fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<
             )),
             _ => BridgeError::new("CONTROL_START_FAILED", "could not start the Runrail engine"),
         })?;
+    #[cfg(target_os = "windows")]
+    let job = job::JobObject::attach(&child);
     let stdout = child.stdout.take();
     let stderr_tail = Arc::new(Mutex::new(Vec::<u8>::new()));
     if let Some(stderr) = child.stderr.take() {
@@ -1269,7 +1352,11 @@ fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<
         thread::spawn(move || drain_tail(stderr, &tail));
     }
     let Some(stdout) = stdout else {
-        terminate_child(&mut child);
+        terminate_child(
+            &mut child,
+            #[cfg(target_os = "windows")]
+            job.as_ref(),
+        );
         return Err(BridgeError::new("CONTROL_START_FAILED", "engine output is unavailable"));
     };
     let (sender, receiver) = mpsc::channel::<Option<String>>();
@@ -1285,7 +1372,11 @@ fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<
         while matches!(reader.read(&mut sink), Ok(count) if count > 0) {}
     });
     let fail = |child: &mut Child, code: &str, message: &str| {
-        terminate_child(child);
+        terminate_child(
+            child,
+            #[cfg(target_os = "windows")]
+            job.as_ref(),
+        );
         let detail = error_code_in(&stderr_tail.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         let mut error = BridgeError::new(start_error_code(code, detail.as_deref()), message);
         if let Some(detail) = detail {
@@ -1315,7 +1406,11 @@ fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<
     }) {
         Ok(address) => address,
         Err(error) => {
-            terminate_child(&mut child);
+            terminate_child(
+                &mut child,
+                #[cfg(target_os = "windows")]
+                job.as_ref(),
+            );
             return Err(error);
         }
     };
@@ -1323,6 +1418,8 @@ fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<
         instance: NEXT_INSTANCE.fetch_add(1, Ordering::Relaxed),
         input,
         child: Mutex::new(child),
+        #[cfg(target_os = "windows")]
+        job,
         address,
         token: ready.token,
         contract: Value::Object(ready.contract),

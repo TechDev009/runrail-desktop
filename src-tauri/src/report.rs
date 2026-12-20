@@ -16,7 +16,7 @@ const MAX_TEXT: usize = 80;
 const LEVELS: [&str; 4] = ["ok", "warn", "fail", "off"];
 
 pub fn facts(supervisor: &Supervisor) -> Value {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).filter(|path| path.is_absolute());
+    let home = crate::platform::home_dir();
     json!({
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,

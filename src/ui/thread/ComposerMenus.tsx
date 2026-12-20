@@ -1,4 +1,4 @@
-import { AppWindowMac, ArrowLeft, AtSign, Bot, Check, ChevronDown, CircleDot, ChevronRight, Columns2, File, Folder, FolderGit2, GitBranch, GitPullRequest, Globe, ImagePlus, Laptop, ListTodo, MessageSquare, MessagesSquare, MousePointerClick, Play, Plug, Plus, Search, Settings2, Shield, ShieldCheck, ShieldHalf, ShieldOff, Target, X, Zap } from "lucide-react"
+import { AppWindowMac, ArrowLeft, AtSign, Bot, Check, ChevronDown, CircleDot, ChevronRight, Columns2, File, Folder, FolderGit2, GitBranch, GitPullRequest, Globe, ImagePlus, Laptop, ListTodo, MessageSquare, MessagesSquare, MousePointerClick, Play, Plug, Plus, Search, Settings2, Shield, ShieldCheck, ShieldHalf, ShieldOff, Target, Workflow, X, Zap } from "lucide-react"
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { ACCESS_LABELS, ACCESS_ORDER, offersAuto, type Access } from "../../app/access"
 import { loadAndroidStatus, useAndroid } from "../../app/android"
@@ -96,10 +96,18 @@ export function AccessMenu({ access, backend, onChoose }: { readonly access: Acc
   )
 }
 
-/** Sends the message as a saved setup's task, run in its own threads, instead of a turn here. */
-export function SetupMenu({ projectId, value, onChoose }: { readonly projectId: string; readonly value: { readonly id: string; readonly name: string } | undefined; readonly onChoose: (setup: { readonly id: string; readonly name: string } | undefined) => void }) {
+export interface ComposerRunner {
+  readonly kind: "workflow" | "setup"
+  readonly id: string
+  readonly name: string
+}
+
+/** Sends the message as a task-input workflow (or legacy setup) run, instead of a single turn here. */
+export function SetupMenu({ projectId, value, onChoose }: { readonly projectId: string; readonly value: ComposerRunner | undefined; readonly onChoose: (runner: ComposerRunner | undefined) => void }) {
   const [wanted, setWanted] = useState(false)
-  const { setups } = useRunnables(projectId, wanted || value !== undefined)
+  const { setups, workflows } = useRunnables(projectId, wanted || value !== undefined)
+  const taskWorkflows = workflows.filter((workflow) => workflow.input === "task")
+  const hasAny = taskWorkflows.length > 0 || setups.length > 0
   return (
     <Menu
       side="top"
@@ -116,20 +124,35 @@ export function SetupMenu({ projectId, value, onChoose }: { readonly projectId: 
           }}
           aria-haspopup="menu"
           aria-expanded={open}
-          title={value === undefined ? "Run the message as a setup: its own threads plan, do, and review it" : `Sends the message to ${value.name}`}
+          title={value === undefined ? "Run the message through a workflow: multi-step plan, build, and review" : `Sends the message to ${value.name}`}
         >
-          <Bot size={14} />
-          <span>{value?.name ?? "Setup"}</span>
+          {value?.kind === "setup" ? <Bot size={14} /> : <Workflow size={14} />}
+          <span>{value?.name ?? "Workflow"}</span>
           <ChevronDown size={12} className="tool-chip-chevron" />
         </button>
       )}
       items={[
         { heading: "Who works on the message", id: "heading" },
         { id: "thread", label: "This thread", description: "One agent, here", icon: <MessageSquare size={14} />, checked: value === undefined, onSelect: () => onChoose(undefined) },
-        ...setups.map((setup) => ({ id: `setup:${setup.id}`, label: setup.name, description: setup.description ?? setupSummary(setup), icon: <Bot size={14} />, checked: value?.id === setup.id, onSelect: () => onChoose({ id: setup.id, name: setup.name }) })),
-        ...(setups.length === 0 ? [{ id: "none", label: "No setups yet", disabled: true, onSelect: () => undefined }] : []),
+        ...taskWorkflows.map((workflow) => ({
+          id: `workflow:${workflow.id}`,
+          label: workflow.name,
+          description: workflow.description ?? `${String(workflow.steps.length)} ${workflow.steps.length === 1 ? "step" : "steps"}`,
+          icon: <Workflow size={14} />,
+          checked: value?.kind === "workflow" && value.id === workflow.id,
+          onSelect: () => onChoose({ kind: "workflow", id: workflow.id, name: workflow.name }),
+        })),
+        ...setups.map((setup) => ({
+          id: `setup:${setup.id}`,
+          label: setup.name,
+          description: setup.description ?? setupSummary(setup),
+          icon: <Bot size={14} />,
+          checked: value?.kind === "setup" && value.id === setup.id,
+          onSelect: () => onChoose({ kind: "setup", id: setup.id, name: setup.name }),
+        })),
+        ...(!hasAny ? [{ id: "none", label: "No task workflows yet", disabled: true, onSelect: () => undefined }] : []),
         { separator: true, id: "separator" },
-        { id: "manage", label: "Manage setups", icon: <Settings2 size={14} />, onSelect: () => set({ view: { kind: "agents" } }) },
+        { id: "manage", label: "Manage workflows", icon: <Settings2 size={14} />, onSelect: () => set({ view: { kind: "workflows", projectId } }) },
       ]}
     />
   )
@@ -149,10 +172,10 @@ export function GoalChip({ onOff }: { readonly onOff: () => void }) {
 
 export interface ComposerToken {
   /**
-   * A setup token runs that saved setup with the message as its task, instead of sending it. A
-   * thread token adds that thread's context to the message.
+   * A workflow or setup token runs that saved pipeline with the message as its task, instead of
+   * sending it here. A thread token adds that thread's context to the message.
    */
-  readonly kind: "skill" | "agent" | "setup" | "thread"
+  readonly kind: "skill" | "agent" | "setup" | "workflow" | "thread"
   readonly id: string
   readonly name: string
 }
@@ -161,13 +184,14 @@ const TOKEN_TITLE: Readonly<Record<ComposerToken["kind"], (name: string) => stri
   skill: (name) => `Runs the ${name} skill with this message`,
   agent: (name) => `Asks the ${name} subagent to take part`,
   setup: (name) => `Runs the ${name} setup with this message as its task`,
+  workflow: (name) => `Runs the ${name} workflow with this message as its task`,
   thread: (name) => `Adds what was asked in ${name}, and its latest reply`,
 }
 
 export function TokenChip({ token, onRemove }: { readonly token: ComposerToken; readonly onRemove: () => void }) {
   return (
-    <span className={cx("composer-token", token.kind === "setup" && "is-setup")} title={TOKEN_TITLE[token.kind](token.name)}>
-      {token.kind === "skill" ? <Zap size={12} /> : token.kind === "setup" ? <Play size={12} /> : token.kind === "thread" ? <MessagesSquare size={12} /> : <Bot size={12} />}
+    <span className={cx("composer-token", (token.kind === "setup" || token.kind === "workflow") && "is-setup")} title={TOKEN_TITLE[token.kind](token.name)}>
+      {token.kind === "skill" ? <Zap size={12} /> : token.kind === "setup" || token.kind === "workflow" ? <Play size={12} /> : token.kind === "thread" ? <MessagesSquare size={12} /> : <Bot size={12} />}
       <span className="composer-token-name">{token.name}</span>
       <button type="button" className="chip-remove" aria-label={`Remove ${token.name}`} onClick={onRemove}>
         <X size={12} />

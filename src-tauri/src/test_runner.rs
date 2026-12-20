@@ -154,7 +154,20 @@ fn terminate_process_group(child: &mut std::process::Child) {
     let _ = child.wait();
 }
 
-#[cfg(not(unix))]
+#[cfg(target_os = "windows")]
+fn terminate_process_group(child: &mut std::process::Child) {
+    let pid = child.id();
+    let mut cmd = Command::new("taskkill");
+    cmd.args(["/T", "/F", "/PID", &pid.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _ = crate::platform::no_window(&mut cmd).status();
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[cfg(not(any(unix, target_os = "windows")))]
 fn terminate_process_group(child: &mut std::process::Child) {
     let _ = child.kill();
     let _ = child.wait();
@@ -381,13 +394,19 @@ mod tests {
 
     #[test]
     fn build_scrubbed_test_command_clears_ambient_secrets() {
-        std::env::set_var("RUNRAIL_TEST_SECRET_TOKEN", "ghp_secret_do_not_forward");
+        #[allow(unsafe_code)]
+        unsafe {
+            std::env::set_var("RUNRAIL_TEST_SECRET_TOKEN", "ghp_secret_do_not_forward");
+        }
         let cmd = build_scrubbed_test_command("echo ok", Path::new("/tmp"));
         let envs: Vec<(String, Option<String>)> = cmd
             .get_envs()
             .map(|(k, v)| (k.to_string_lossy().to_string(), v.map(|val| val.to_string_lossy().to_string())))
             .collect();
-        std::env::remove_var("RUNRAIL_TEST_SECRET_TOKEN");
+        #[allow(unsafe_code)]
+        unsafe {
+            std::env::remove_var("RUNRAIL_TEST_SECRET_TOKEN");
+        }
 
         assert!(!envs.iter().any(|(k, _)| k == "RUNRAIL_TEST_SECRET_TOKEN"));
         for (k, _) in &envs {

@@ -6,17 +6,20 @@
 /// app's own process id, so it ends with the app even if the app is killed. On Linux it holds
 /// logind's idle and sleep inhibitors (`systemd-inhibit --list` shows them) and, for the display,
 /// the session's screensaver inhibitor; the system drops each when the app's connection closes.
+/// On Windows it holds `SetThreadExecutionState` through `keepawake`.
 pub mod power {
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     use std::process::Child;
     #[cfg(target_os = "macos")]
     use std::process::{Command, Stdio};
     use std::sync::Mutex;
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     type Hold = Child;
     #[cfg(target_os = "linux")]
     type Hold = linux::Hold;
+    #[cfg(target_os = "windows")]
+    type Hold = windows::Hold;
 
     #[derive(Default)]
     pub struct KeepAwake {
@@ -73,22 +76,27 @@ pub mod power {
         linux::Hold::new(display)
     }
 
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(target_os = "windows")]
+    fn start(display: bool) -> Option<Hold> {
+        windows::Hold::new(display)
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     fn start(_display: bool) -> Option<Child> {
         None
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     fn alive(child: &mut Child) -> bool {
         matches!(child.try_wait(), Ok(None))
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn alive(_hold: &mut Hold) -> bool {
         true
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     fn stop(child: Option<Child>) {
         if let Some(mut child) = child {
             let _ = child.kill();
@@ -96,9 +104,34 @@ pub mod power {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn stop(hold: Option<Hold>) {
         drop(hold);
+    }
+
+    #[cfg(target_os = "windows")]
+    mod windows {
+        const NAME: &str = "Runrail";
+        const REASON: &str = "A thread is running";
+
+        pub struct Hold {
+            _system: keepawake::KeepAwake,
+        }
+
+        impl Hold {
+            pub fn new(display: bool) -> Option<Self> {
+                let system = keepawake::Builder::default()
+                    .idle(true)
+                    .sleep(true)
+                    .display(display)
+                    .reason(REASON)
+                    .app_name(NAME)
+                    .app_reverse_domain("com.runrail.desktop")
+                    .create()
+                    .ok()?;
+                Some(Self { _system: system })
+            }
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -405,10 +438,10 @@ pub mod startup {
 }
 
 /// "Start in the menu bar at login": Runrail as the person's login item through
-/// `SMAppService`, which System Settings lists under Login Items, or on Linux an XDG autostart
-/// entry. A login launch opens no window; the app stays in the menu bar (or the
-/// tray) only while something is pending, as after a close.
-#[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
+/// `SMAppService`, which System Settings lists under Login Items, on Linux an XDG autostart
+/// entry, or on Windows an `HKCU\...\Run` entry. A login launch opens no window; the app stays in
+/// the menu bar (or the tray) only while something is pending, as after a close.
+#[cfg_attr(not(any(target_os = "macos", target_os = "linux", target_os = "windows")), allow(dead_code))]
 pub mod login {
     use serde::Serialize;
 
@@ -549,6 +582,83 @@ pub mod login {
         }
     }
 
+    #[cfg(target_os = "windows")]
+    mod run_key {
+        use std::path::Path;
+        use std::process::{Command, Stdio};
+
+        use super::LOGIN_FLAG;
+
+        const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+
+        pub fn command_value(exe: &Path) -> Option<String> {
+            let exe = exe.to_str().filter(|path| !path.is_empty() && !path.chars().any(char::is_control) && !path.contains('"'))?;
+            Some(format!("\"{exe}\" {LOGIN_FLAG}"))
+        }
+
+        pub fn is_registered(identifier: &str) -> Option<bool> {
+            let mut cmd = Command::new("reg.exe");
+            cmd.args(["query", RUN_KEY, "/v", identifier])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            let output = crate::platform::no_window(&mut cmd).status().ok()?;
+            Some(output.success())
+        }
+
+        pub fn current_value(identifier: &str) -> Option<String> {
+            let mut cmd = Command::new("reg.exe");
+            cmd.args(["query", RUN_KEY, "/v", identifier])
+                .stdin(Stdio::null())
+                .stderr(Stdio::null());
+            let output = crate::platform::no_window(&mut cmd).output().ok()?;
+            if !output.status.success() {
+                return None;
+            }
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            stdout.lines().find_map(|line| {
+                let after_name = line.trim().strip_prefix(identifier)?.trim_start();
+                let rest = after_name.strip_prefix("REG_SZ")?;
+                Some(rest.trim().to_string())
+            })
+        }
+
+        pub fn set(identifier: &str, on: bool) -> Result<(), String> {
+            if on {
+                let exe = std::env::current_exe().map_err(|_| "Runrail's own path is unknown".to_string())?;
+                let data = command_value(&exe).ok_or("Runrail's own path cannot be written in the Run key")?;
+                let mut cmd = Command::new("reg.exe");
+                cmd.args(["add", RUN_KEY, "/v", identifier, "/t", "REG_SZ", "/d", &data, "/f"])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                let status = crate::platform::no_window(&mut cmd)
+                    .status()
+                    .map_err(|_| "reg.exe could not run".to_string())?;
+                if status.success() {
+                    Ok(())
+                } else {
+                    Err("the Windows startup entry could not be written".into())
+                }
+            } else {
+                let mut cmd = Command::new("reg.exe");
+                cmd.args(["delete", RUN_KEY, "/v", identifier, "/f"])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                let output = crate::platform::no_window(&mut cmd)
+                    .status()
+                    .map_err(|_| "reg.exe could not run".to_string())?;
+                // Deleting a missing value fails with exit code 1; treat absent as already off.
+                if output.success() || is_registered(identifier) == Some(false) {
+                    Ok(())
+                } else {
+                    Err("the Windows startup entry could not be removed".into())
+                }
+            }
+        }
+    }
+
     /// Development builds have no login item, except one driven by the end-to-end tests with a home
     /// folder of its own.
     fn installed() -> bool {
@@ -566,6 +676,14 @@ pub mod login {
             return match xdg::folder() {
                 Some(folder) if xdg::entry_path(&folder, identifier).is_file() => LoginItem::On,
                 Some(_) => LoginItem::Off,
+                None => LoginItem::Unavailable,
+            };
+        }
+        #[cfg(target_os = "windows")]
+        if installed() {
+            return match run_key::is_registered(identifier) {
+                Some(true) => LoginItem::On,
+                Some(false) => LoginItem::Off,
                 None => LoginItem::Unavailable,
             };
         }
@@ -595,6 +713,11 @@ pub mod login {
             }
             return Ok(status(identifier));
         }
+        #[cfg(target_os = "windows")]
+        if installed() {
+            run_key::set(identifier, on)?;
+            return Ok(status(identifier));
+        }
         let _ = (identifier, on);
         Err("only the installed app can start at login".into())
     }
@@ -607,6 +730,22 @@ pub mod login {
         if let (Ok(current), Some(text)) = (std::fs::read_to_string(&path), xdg::entry(&program)) {
             if current != text && installed() {
                 let _ = crate::store::write_atomic(&path, text.as_bytes());
+            }
+        }
+    }
+
+    /// Updates an existing Windows Run entry if the executable moved.
+    #[cfg(target_os = "windows")]
+    pub fn refresh(identifier: &str) {
+        if !installed() {
+            return;
+        }
+        let (Ok(exe), Some(current)) = (std::env::current_exe(), run_key::current_value(identifier)) else {
+            return;
+        };
+        if let Some(expected) = run_key::command_value(&exe) {
+            if current != expected {
+                let _ = run_key::set(identifier, true);
             }
         }
     }

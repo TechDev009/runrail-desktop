@@ -29,7 +29,7 @@
         "transparent": true,
         "backgroundThrottling": "disabled",
         "windowEffects": {
-          "effects": ["hudWindow"],
+          "effects": ["hudWindow", "mica", "acrylic"],
           "state": "followsWindowActiveState"
         }
       }

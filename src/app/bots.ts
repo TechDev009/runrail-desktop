@@ -16,7 +16,20 @@ import {
   type BotTrigger,
   type SetupRole,
 } from "../protocol/schemas"
+import { create } from "zustand"
 import { projectRpc } from "./engines"
+
+interface BotsStatusState {
+  readonly runningByProject: Readonly<Record<string, number>>
+  readonly setRunning: (projectId: string, count: number) => void
+}
+
+/** Tracks active bot run counts reported by the Bots view so navigation badges stay live. */
+export const useBotsStatus = create<BotsStatusState>((set) => ({
+  runningByProject: {},
+  setRunning: (projectId, count) =>
+    set((state) => (state.runningByProject[projectId] === count ? state : { runningByProject: { ...state.runningByProject, [projectId]: count } })),
+}))
 
 export interface SaveBotInput {
   readonly id: string

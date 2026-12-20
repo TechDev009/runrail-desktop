@@ -17,6 +17,7 @@ import { ProjectFolders } from "../ProjectFolders"
 import { ProjectGitLine, useCodeHostRecords } from "../ProjectGit"
 import { ProjectSignIns } from "../ProjectSignIns"
 import { SubagentEditor } from "../SubagentSettings"
+import { GitSettings } from "./AgentSettings"
 import { Head, useSettingsProject } from "./shared"
 
 export function SkillsSection() {
@@ -57,7 +58,7 @@ export function SkillsSection() {
         )}
       </div>
       <p className="settings-lead">
-        {project === undefined ? "Open a project to manage its skills." : `Reusable playbooks for ${project.name} and your global library. Toggle off to exclude from this project.`}
+        {project === undefined ? "Open a project to manage its skills." : `Reusable playbooks for ${project.name} and your global library.`}
       </p>
       {project !== undefined && <ProjectSkills projectId={project.id} reloadSignal={imported + revision} onCountChange={setSkillCount} />}
     </div>
@@ -225,6 +226,7 @@ export function Projects() {
         </ul>
       )}
       {hosts.problem !== undefined && <p className="setting-hint is-error">{hosts.problem}</p>}
+      <GitSettings />
     </div>
   )
 }

@@ -23,10 +23,11 @@ import {
   type Verdict,
 } from "../../app/evals"
 import { loadSetups, useSetups } from "../../app/setups"
+import { loadWorkflows, useWorkflows } from "../../app/workflowRuns"
 import { activeProject, set, useApp } from "../../app/store"
 import { toHostError } from "../../host"
 import { compact, duration, timeAgo } from "../../lib/format"
-import type { EvalJob, EvalRun, EvalSuiteInfo } from "../../protocol/schemas"
+import { isWorkflowEvalEligible, type EvalJob, type EvalRun, type EvalSuiteInfo } from "../../protocol/schemas"
 import { Button, cx, EmptyState, IconButton, Select, Spinner, useTicker } from "../common"
 import { ProjectPicker } from "./ProjectPicker"
 
@@ -37,10 +38,10 @@ import { ProjectPicker } from "./ProjectPicker"
 
 type Selected = { readonly kind: "suite"; readonly name: string } | { readonly kind: "find" } | { readonly kind: "run"; readonly runId: string }
 
-export function EvalsView({ runId }: { readonly runId?: string | undefined }) {
+export function EvalsView({ projectId: wantedProjectId, runId }: { readonly projectId?: string | undefined; readonly runId?: string | undefined }) {
   const projects = useApp((state) => state.projects)
   const gitProjects = useMemo(() => projects.filter((project) => project.git), [projects])
-  const [projectId, setProjectId] = useState(() => (activeProject()?.git === true ? activeProject()?.id : undefined) ?? gitProjects[0]?.id)
+  const [projectId, setProjectId] = useState(() => wantedProjectId ?? (activeProject()?.git === true ? activeProject()?.id : undefined) ?? gitProjects[0]?.id)
   const [selected, setSelected] = useState<Selected | undefined>(runId === undefined ? undefined : { kind: "run", runId })
   const listing = useEvals((state) => (projectId === undefined ? undefined : state.byProject[projectId]))
   const allRuns = useEvals((state) => state.runs)
@@ -58,12 +59,16 @@ export function EvalsView({ runId }: { readonly runId?: string | undefined }) {
   )
 
   useEffect(() => {
+    if (wantedProjectId !== undefined) setProjectId(wantedProjectId)
+  }, [wantedProjectId])
+  useEffect(() => {
     if (runId !== undefined) setSelected({ kind: "run", runId })
   }, [runId])
   useEffect(() => {
     if (projectId === undefined) return
     void loadSuites(projectId)
     void loadSetups(projectId)
+    void loadWorkflows(projectId)
   }, [projectId])
 
   if (projectId === undefined)
@@ -84,7 +89,15 @@ export function EvalsView({ runId }: { readonly runId?: string | undefined }) {
         <div className="agents-list-top" data-tauri-drag-region>
           <span className="agents-title">Evals</span>
         </div>
-        <ProjectPicker projects={gitProjects} value={projectId} onChange={setProjectId} title="Cases come from this project's history" />
+        <ProjectPicker
+          projects={gitProjects}
+          value={projectId}
+          onChange={(id) => {
+            setProjectId(id)
+            setSelected(undefined)
+          }}
+          title="Cases come from this project's history"
+        />
         <div className="agents-section">
           <span>Suites</span>
           <IconButton label="Find cases" size="sm" onClick={() => setSelected({ kind: "find" })}>
@@ -144,14 +157,14 @@ export function EvalsView({ runId }: { readonly runId?: string | undefined }) {
           <div className="agents-empty">
             <EmptyState
               icon={<FlaskConical size={20} />}
-              title="Score setups on your own code"
+              title="Score workflows on your own code"
               actions={
                 <Button size="sm" variant="primary" icon={<Search size={14} />} onClick={() => setSelected({ kind: "find" })}>
                   Find cases
                 </Button>
               }
             >
-              A case is a past commit that changed code and its tests. Each setup gets the code from before it with the tests hidden; it passes when the tests pass on what it wrote.
+              A case is a past commit that changed code and its tests. Each workflow gets the code from before it with the tests hidden; it passes when the tests pass on what it wrote.
             </EmptyState>
           </div>
         )}
@@ -178,6 +191,7 @@ function FindCases({ projectId, existing, onSaved, onCancel }: { readonly projec
   const [rows, setRows] = useState<readonly Row[]>()
   const [finding, setFinding] = useState(false)
   const [validating, setValidating] = useState(false)
+  const [progress, setProgress] = useState<{ readonly done: number; readonly total: number }>()
   const [name, setName] = useState("cases")
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string>()
@@ -208,12 +222,16 @@ function FindCases({ projectId, existing, onSaved, onCancel }: { readonly projec
 
   const validate = async (): Promise<void> => {
     if (rows === undefined) return
+    const todo = rows.filter((item) => item.picked && item.verdict !== "valid")
     setValidating(true)
+    setProgress({ done: 0, total: todo.length })
     setError(undefined)
     stopRef.current = false
     const mark = (id: string, verdict: Row["verdict"]): void => setRows((current) => current?.map((row) => (row.id === id ? { ...row, ...(verdict === undefined ? {} : { verdict }) } : row)))
-    for (const row of rows.filter((item) => item.picked && item.verdict !== "valid")) {
+    for (let index = 0; index < todo.length; index += 1) {
+      const row = todo[index]!
       if (stopRef.current) break
+      setProgress({ done: index + 1, total: todo.length })
       mark(row.id, "checking")
       try {
         mark(row.id, await validateCase(projectId, row, check.trim()))
@@ -223,9 +241,13 @@ function FindCases({ projectId, existing, onSaved, onCancel }: { readonly projec
       }
     }
     setValidating(false)
+    setProgress(undefined)
   }
 
   const valid = rows?.filter((row) => row.picked && row.verdict === "valid") ?? []
+  const pickedCount = rows?.filter((row) => row.picked && row.verdict !== "valid").length ?? 0
+  const hasTestsToken = check.includes("{tests}")
+  const activeStep = rows === undefined || rows.length === 0 ? 1 : valid.length > 0 ? 3 : 2
   const save = async (): Promise<void> => {
     const target = suiteName(name)
     if (target.length === 0 || valid.length === 0) return
@@ -250,13 +272,25 @@ function FindCases({ projectId, existing, onSaved, onCancel }: { readonly projec
         <div className="agents-row evals-find-head">
           <div>
             <h1>Find cases</h1>
-            <p>Commits that changed code and its tests, newest first. A case is kept only when its tests fail before the commit and pass after it.</p>
+            <p>Build an eval suite from past commits that changed code and its tests. Scanning is fast and read-only; tests only run in step 2.</p>
           </div>
           <span className="agents-spacer" />
           <IconButton label="Close" size="sm" onClick={onCancel} disabled={saving || validating}>
             <X size={16} />
           </IconButton>
         </div>
+        <ol className="evals-stepper" aria-label="Steps">
+          {[
+            { num: 1, label: "Scan commits" },
+            { num: 2, label: "Verify tests" },
+            { num: 3, label: "Save suite" },
+          ].map((step) => (
+            <li key={step.num} className={cx("evals-step", activeStep === step.num && "is-active", activeStep > step.num && "is-done")}>
+              <span className="evals-step-num">{activeStep > step.num ? <Check size={11} aria-hidden /> : step.num}</span>
+              <span>{step.label}</span>
+            </li>
+          ))}
+        </ol>
       </header>
 
       {error !== undefined && (
@@ -267,41 +301,46 @@ function FindCases({ projectId, existing, onSaved, onCancel }: { readonly projec
 
       <section className="agents-card">
         <div className="agents-card-head">
-          <h2>1. Search git history</h2>
+          <h2>1. Scan git history</h2>
+          <span className="muted">Fast, read-only</span>
         </div>
-        <label className="field">
-          <span className="field-label">Check command</span>
-          <input className="input mono" value={check} maxLength={4_000} spellCheck={false} placeholder="bun test {tests}" onChange={(event) => setCheck(event.target.value)} />
-          <span className="form-hint">
-            <span className="mono">{"{tests}"}</span> stands for the case's test files. Without it the whole check runs.
-          </span>
-        </label>
+        <p className="form-hint">Looks through the last 1,000 commits for ones that modified both source code and test files.</p>
         <div className="agents-row evals-find-row">
           <label className="field evals-limit">
             <span className="field-label">Look for</span>
             <Select label="Case count" value={limit} onChange={(next) => setLimit(Number(next))}>
               {[5, 10, 20, 50].map((count) => (
                 <option key={count} value={count}>
-                  {count} cases
+                  {count} commits
                 </option>
               ))}
             </Select>
           </label>
           <span className="agents-spacer" />
           <Button variant={rows === undefined ? "primary" : "secondary"} icon={<Search size={14} />} loading={finding} onClick={() => void find()}>
-            Find cases
+            Scan git history
           </Button>
         </div>
-        {rows !== undefined && rows.length === 0 && <p className="form-hint">No commit in the last 1000 changes both code and tests.</p>}
+        {rows !== undefined && rows.length === 0 && <p className="form-hint">No commit in the last 1,000 changes both code and tests.</p>}
       </section>
 
       {rows !== undefined && rows.length > 0 && (
         <>
           <section className="agents-card">
             <div className="agents-card-head">
-              <h2>2. Validate candidates</h2>
+              <h2>2. Verify candidates</h2>
               <span>{valid.length} valid</span>
             </div>
+            <label className="field">
+              <span className="field-label">Check command</span>
+              <input className="input mono" value={check} maxLength={4_000} spellCheck={false} placeholder="bun test {tests}" onChange={(event) => setCheck(event.target.value)} />
+              <span className="form-hint">
+                <span className="mono">{"{tests}"}</span> stands for the case's test files.{" "}
+                {!hasTestsToken && check.trim().length > 0 && (
+                  <strong className="tone-amber">Without {"{tests}"}, the entire suite runs twice per commit.</strong>
+                )}
+              </span>
+            </label>
             <ul className="evals-cases" aria-label="Candidates">
               {rows.map((row) => (
                 <li key={row.id} className="evals-case">
@@ -323,14 +362,20 @@ function FindCases({ projectId, existing, onSaved, onCancel }: { readonly projec
               ))}
             </ul>
             <div className="agents-row">
-              <span className="form-hint">Each check runs twice in a scratch worktree.</span>
+              <span className="form-hint">
+                {progress !== undefined
+                  ? `Checking ${String(progress.done)} of ${String(progress.total)}…`
+                  : pickedCount === 0
+                    ? "Pick commits to verify."
+                    : `${String(pickedCount)} picked = ${String(pickedCount * 2)} test runs in scratch worktrees.`}
+              </span>
               <span className="agents-spacer" />
               {validating ? (
                 <Button icon={<CircleStop size={14} />} onClick={() => (stopRef.current = true)}>
                   Stop after this one
                 </Button>
               ) : (
-                <Button variant="secondary" icon={<Check size={14} />} disabled={check.trim().length === 0 || !rows.some((row) => row.picked && row.verdict !== "valid")} onClick={() => void validate()}>
+                <Button variant={valid.length === 0 ? "primary" : "secondary"} icon={<Check size={14} />} disabled={check.trim().length === 0 || pickedCount === 0} onClick={() => void validate()}>
                   Check picked cases
                 </Button>
               )}
@@ -381,10 +426,27 @@ function VerdictMark({ verdict }: { readonly verdict: Row["verdict"] }): ReactNo
 // ---------------------------------------------------------------------------------------------
 // A suite and starting a run
 
+interface CandidateItem {
+  readonly key: string
+  readonly id: string
+  readonly name: string
+  readonly kind: "workflow" | "setup"
+}
+
 function SuiteDetail({ projectId, name, onStarted }: { readonly projectId: string; readonly name: string; readonly onStarted: (runId: string) => void }) {
   const [suite, setSuite] = useState<EvalSuiteInfo>()
   const [error, setError] = useState<string>()
+  const workflows = useWorkflows((state) => state.byProject[projectId]?.workflows ?? [])
   const setups = useSetups((state) => state.byProject[projectId]?.setups ?? [])
+  const candidates = useMemo<readonly CandidateItem[]>(() => {
+    const evalWorkflows = workflows.filter((wf) => isWorkflowEvalEligible(wf))
+    const wfIds = new Set(evalWorkflows.map((wf) => wf.id))
+    const legacySetups = setups.filter((setup) => !wfIds.has(setup.id))
+    return [
+      ...evalWorkflows.map((wf) => ({ key: `workflow:${wf.id}`, id: wf.id, name: wf.name, kind: "workflow" as const })),
+      ...legacySetups.map((setup) => ({ key: `setup:${setup.id}`, id: setup.id, name: setup.name, kind: "setup" as const })),
+    ]
+  }, [workflows, setups])
   const [picked, setPicked] = useState<readonly string[]>([])
   const [repeats, setRepeats] = useState(1)
   const [parallel, setParallel] = useState(2)
@@ -401,7 +463,17 @@ function SuiteDetail({ projectId, name, onStarted }: { readonly projectId: strin
     setStarting(true)
     setError(undefined)
     try {
-      const run = await startEval(projectId, { suite: name, setupIds: picked, repeats, parallel, maxMinutes: minutes })
+      const chosen = candidates.filter((item) => picked.includes(item.key))
+      const workflowIds = chosen.filter((item) => item.kind === "workflow").map((item) => item.id)
+      const setupIds = chosen.filter((item) => item.kind === "setup").map((item) => item.id)
+      const run = await startEval(projectId, {
+        suite: name,
+        ...(setupIds.length > 0 ? { setupIds } : {}),
+        ...(workflowIds.length > 0 ? { workflowIds } : {}),
+        repeats,
+        parallel,
+        maxMinutes: minutes,
+      })
       onStarted(run.runId)
     } catch (cause) {
       setError(toHostError(cause).message)
@@ -423,17 +495,26 @@ function SuiteDetail({ projectId, name, onStarted }: { readonly projectId: strin
           )}
         </header>
         <section className="agents-run-box">
-          <span className="field-label">Setups to score</span>
-          {setups.length === 0 && <p className="form-hint">No setups yet. Make one on Agents first.</p>}
-          {setups.map((setup) => (
-            <label key={setup.id} className="evals-setup">
+          <span className="field-label">Workflows to score</span>
+          {candidates.length === 0 && (
+            <p className="form-hint">
+              No eval-eligible workflows yet. Make a task-input workflow on{" "}
+              <button type="button" className="link-button" onClick={() => set({ view: { kind: "workflows", projectId } })}>
+                Workflows
+              </button>{" "}
+              first.
+            </p>
+          )}
+          {candidates.map((item) => (
+            <label key={item.key} className="evals-setup">
               <input
                 type="checkbox"
-                checked={picked.includes(setup.id)}
-                disabled={!picked.includes(setup.id) && picked.length >= 4}
-                onChange={(event) => setPicked((current) => (event.target.checked ? [...current, setup.id] : current.filter((id) => id !== setup.id)))}
+                checked={picked.includes(item.key)}
+                disabled={!picked.includes(item.key) && picked.length >= 4}
+                onChange={(event) => setPicked((current) => (event.target.checked ? [...current, item.key] : current.filter((key) => key !== item.key)))}
               />
-              {setup.name}
+              <span>{item.name}</span>
+              {item.kind === "setup" && <span className="muted"> · legacy setup</span>}
             </label>
           ))}
           <div className="field-row">
@@ -464,7 +545,7 @@ function SuiteDetail({ projectId, name, onStarted }: { readonly projectId: strin
           </div>
           <div className="agents-row">
             <span className="form-hint">
-              {total === 0 ? "Pick at least one setup." : `${String(total)} run${total === 1 ? "" : "s"}, each in its own copy of the project. They run unattended: plans are not held for approval, and executors have Full access in those copies.`}
+              {total === 0 ? "Pick at least one workflow." : `${String(total)} run${total === 1 ? "" : "s"}, each in its own copy of the project. They run unattended: plans are not held for approval, and executors have Full access in those copies.`}
             </span>
             <span className="agents-spacer" />
             <Button variant="primary" icon={<Play size={14} />} loading={starting} disabled={total === 0 || full} onClick={() => void start()}>
@@ -474,7 +555,7 @@ function SuiteDetail({ projectId, name, onStarted }: { readonly projectId: strin
           {full ? (
             <p className="form-hint">{MAX_RUNNING_EVALS} evals are running in this project, the most at once. Stop one to start another.</p>
           ) : (
-            running > 0 && <p className="form-hint">{running === 1 ? "An eval is" : `${String(running)} evals are`} running in this project. Their cases share its {SETUP_RUN_SLOTS} setup run slots, so each may wait its turn.</p>
+            running > 0 && <p className="form-hint">{running === 1 ? "An eval is" : `${String(running)} evals are`} running in this project. Their cases share its {SETUP_RUN_SLOTS} run slots, so each may wait its turn.</p>
           )}
         </section>
         {error !== undefined && (
@@ -595,7 +676,7 @@ function RunDetail({ runId, projectId, now }: { readonly runId: string; readonly
                 <td key={setup.id}>
                   <span className="evals-cell">
                     {cell(run, caseId, setup.id).map((job) => (
-                      <JobMark key={job.index} job={job} />
+                      <JobMark key={job.index} job={job} projectId={projectId} />
                     ))}
                   </span>
                 </td>
@@ -604,14 +685,14 @@ function RunDetail({ runId, projectId, now }: { readonly runId: string; readonly
           ))}
         </tbody>
       </table>
-      <p className="form-hint">Kept in ~/.runrail/evals: ids, states, counts and durations, never prompts or answers. A case opens its setup run.</p>
+      <p className="form-hint">Kept in ~/.runrail/evals: ids, states, counts and durations, never prompts or answers. A case opens its run.</p>
     </div>
   )
 }
 
 const JOB_TEXT: Readonly<Record<EvalJob["state"], string>> = { queued: "Waiting", running: "Working", checking: "Checking", passed: "Passed", failed: "Failed", skipped: "Skipped", error: "Could not run" }
 
-function JobMark({ job }: { readonly job: EvalJob }) {
+function JobMark({ job, projectId }: { readonly job: EvalJob; readonly projectId: string }) {
   const icon =
     job.state === "passed" ? (
       <Check size={12} />
@@ -626,15 +707,21 @@ function JobMark({ job }: { readonly job: EvalJob }) {
     )
   const counts = job.check?.counts
   const label = `Run ${String(job.repeat)}: ${JOB_TEXT[job.state]}${counts === undefined ? "" : `, ${String(counts.passed)}/${String(counts.total)} tests`}${job.durationMs === undefined ? "" : `, ${duration(job.durationMs)}`}${job.tokens === undefined ? "" : `, ${compact(job.tokens)} tokens`}${job.error === undefined ? "" : ` (${job.error})`}`
+  const workflowRunId = job.workflowRunId
   const setupRunId = job.setupRunId
+  const canOpen = workflowRunId !== undefined || setupRunId !== undefined
+  const open = (): void => {
+    if (workflowRunId !== undefined) set({ view: { kind: "workflows", projectId, workflowId: job.setupId, runId: workflowRunId } })
+    else if (setupRunId !== undefined) set({ view: { kind: "agents", runId: setupRunId } })
+  }
   return (
     <button
       type="button"
       className={cx("evals-job", `is-${job.state}`)}
       title={label}
       aria-label={label}
-      disabled={setupRunId === undefined}
-      onClick={() => setupRunId !== undefined && set({ view: { kind: "agents", runId: setupRunId } })}
+      disabled={!canOpen}
+      onClick={open}
     >
       {icon}
     </button>

@@ -38,6 +38,10 @@
   font-weight: 600;
 }
 
+.reviews-list .agents-project-row {
+  margin-bottom: var(--sp-8);
+}
+
 .reviews-search {
   display: flex;
   align-items: center;

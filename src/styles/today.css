@@ -390,13 +390,13 @@
 
 .today-side {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: var(--sp-12);
   align-items: stretch;
   min-width: 0;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 640px) {
   .today-side {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -445,6 +445,55 @@
 .today-card-icon.is-purple {
   background: var(--purple-soft);
   color: var(--purple);
+}
+
+.today-card-icon.is-green {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.today-github-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  margin-top: auto;
+  padding-top: var(--sp-4);
+}
+
+.github-switcher {
+  padding: 0 var(--sp-8) var(--sp-8);
+}
+
+.github-switcher .segmented {
+  width: 100%;
+  padding: var(--sp-4);
+}
+
+.github-switcher .segmented > button {
+  flex: 1;
+  height: auto;
+  padding: var(--sp-6) var(--sp-10);
+}
+
+.github-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6);
+}
+
+.github-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 var(--sp-6);
+  border-radius: var(--radius-full);
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .today-figure {

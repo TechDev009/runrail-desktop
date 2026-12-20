@@ -8,13 +8,19 @@ import {
   WorkflowListSchema,
   WorkflowRunListSchema,
   WorkflowRunSchema,
+  WorkflowTemplateListSchema,
+  WorkflowTemplateSchema,
   WorkflowUpcomingSchema,
+  type IssueRef,
   type PullRequestRef,
   type SetupRole,
+  type WorkflowBudget,
   type WorkflowInfo,
+  type WorkflowPersona,
   type WorkflowRun,
   type WorkflowSchedule,
   type WorkflowStep,
+  type WorkflowTemplate,
   type WorkflowTrigger,
   type WorkflowUpcoming,
 } from "../protocol/schemas"
@@ -61,20 +67,30 @@ export interface WorkflowDraft {
   readonly id: string
   readonly name: string
   readonly description?: string
+  readonly kind?: WorkflowInfo["kind"]
+  readonly input?: WorkflowInfo["input"]
+  readonly readOnly?: boolean
+  readonly persona?: WorkflowPersona
+  readonly evalEligible?: boolean
   readonly state: WorkflowInfo["state"]
   readonly trigger: WorkflowTrigger
   readonly where: "worktree" | "checkout"
   readonly steps: readonly WorkflowStep[]
-  readonly budget: { readonly maxMinutes: number }
+  readonly budget: WorkflowBudget
   readonly proposedBy?: { readonly thread: string }
 }
 
 export function draftOf(workflow: WorkflowInfo): WorkflowDraft {
-  const { id, name, description, state, trigger, where, steps, budget, proposedBy } = workflow
+  const { id, name, description, kind, input, readOnly, persona, evalEligible, state, trigger, where, steps, budget, proposedBy } = workflow
   return {
     id,
     name,
     ...(description === undefined ? {} : { description }),
+    ...(kind === undefined ? {} : { kind }),
+    ...(input === undefined ? {} : { input }),
+    ...(readOnly === undefined ? {} : { readOnly }),
+    ...(persona === undefined ? {} : { persona }),
+    ...(evalEligible === undefined ? {} : { evalEligible }),
     state,
     trigger,
     where,
@@ -82,6 +98,11 @@ export function draftOf(workflow: WorkflowInfo): WorkflowDraft {
     budget,
     ...(proposedBy === undefined ? {} : { proposedBy }),
   }
+}
+
+export async function loadWorkflowTemplates(projectId: string): Promise<readonly WorkflowTemplate[]> {
+  const raw = parseOr(WorkflowTemplateListSchema, await projectRpc(projectId, "workflow.templates").catch(() => undefined))
+  return raw === undefined ? [] : parseList(WorkflowTemplateSchema, raw.templates, 32)
 }
 
 export async function loadWorkflows(projectId: string): Promise<void> {
@@ -146,8 +167,39 @@ export async function loadRuns(projectId: string): Promise<void> {
   if (runs.some(active)) watch(projectId)
 }
 
-export async function runWorkflow(projectId: string, id: string, trigger: WorkflowRun["trigger"] = "manual", pr?: PullRequestRef, input?: string): Promise<WorkflowRun> {
-  const run = parseOr(WorkflowRunSchema, await projectRpc(projectId, "workflow.run.start", { id, trigger, ...(pr === undefined ? {} : { pr }), ...(input === undefined ? {} : { input }) }))
+export interface RunWorkflowOptions {
+  readonly pr?: PullRequestRef
+  readonly issue?: IssueRef
+  readonly input?: string
+  readonly task?: string
+  readonly checkout?: boolean
+}
+
+export async function runWorkflow(
+  projectId: string,
+  id: string,
+  trigger: WorkflowRun["trigger"] = "manual",
+  prOrOptions?: PullRequestRef | RunWorkflowOptions,
+  input?: string,
+): Promise<WorkflowRun> {
+  const opts: RunWorkflowOptions =
+    prOrOptions === undefined
+      ? { ...(input === undefined ? {} : { input }) }
+      : "number" in prOrOptions
+        ? { pr: prOrOptions, ...(input === undefined ? {} : { input }) }
+        : { ...prOrOptions, ...(input === undefined || prOrOptions.input !== undefined ? {} : { input }) }
+  const run = parseOr(
+    WorkflowRunSchema,
+    await projectRpc(projectId, "workflow.run.start", {
+      id,
+      trigger,
+      ...(opts.pr === undefined ? {} : { pr: opts.pr }),
+      ...(opts.issue === undefined ? {} : { issue: opts.issue }),
+      ...(opts.input === undefined ? {} : { input: opts.input }),
+      ...(opts.task === undefined ? {} : { task: opts.task }),
+      ...(opts.checkout === undefined ? {} : { checkout: opts.checkout }),
+    }),
+  )
   if (run === undefined) throw new Error("The run's answer was malformed.")
   putRun(projectId, run)
   watch(projectId)
@@ -169,7 +221,7 @@ export function withValidRetries(steps: readonly WorkflowStep[]): WorkflowStep[]
   return steps.map((step, index) => {
     if (step.kind !== "check" || step.retry === undefined) return step
     const target = step.retry.step
-    if (steps.slice(0, index).some((item) => item.id === target && (item.kind === "agent" || item.kind === "setup"))) return step
+    if (steps.slice(0, index).some((item) => item.id === target && (item.kind === "agent" || item.kind === "setup" || item.kind === "roles"))) return step
     const { retry: _retry, ...rest } = step
     return rest
   })
@@ -273,7 +325,10 @@ async function tick(): Promise<void> {
     const project = projectForRoot(item.root)
     if (project === undefined || starting.has(item.workflowId)) continue
     starting.add(item.workflowId)
-    void runWorkflow(project.id, item.workflowId, item.trigger, item.pr)
+    void runWorkflow(project.id, item.workflowId, item.trigger, {
+      ...(item.pr === undefined ? {} : { pr: item.pr }),
+      ...(item.issue === undefined ? {} : { issue: item.issue }),
+    })
       .catch((error: unknown) => toast("error", `${item.name} did not start: ${toHostError(error).message}`))
       .finally(() => starting.delete(item.workflowId))
   }
@@ -418,6 +473,8 @@ export function describeTrigger(trigger: WorkflowTrigger): string {
       return "When a review is requested"
     case "pr-opened":
       return "When a pull request is opened"
+    case "github-issue-opened":
+      return trigger.labels !== undefined && trigger.labels.length > 0 ? `When an issue opens (${trigger.labels.join(", ")})` : "When a GitHub issue opens"
     case "webhook":
       return "When its link is called"
   }

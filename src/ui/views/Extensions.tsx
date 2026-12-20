@@ -10,12 +10,11 @@ import { PackageEntrySchema, parseList, PluginEntrySchema, SkillSchema, type Pac
 import { Button, cx, EmptyState, IconButton, Menu, Select, Spinner, Tabs, Toggle } from "../common"
 
 /**
- * Extensions: plugins, packages, and skills for a project, with install, update, rollback,
- * enable, and remove. Every mutation goes through the project's engine, which verifies package
- * integrity before anything activates.
+ * Extensions: plugins and packages for a project, with install, update, rollback,
+ * enable, and remove. Rendered inside Settings → Skills & Plugins alongside `ProjectSkills`.
  */
 
-type Tab = "plugins" | "packages" | "skills"
+type Tab = "plugins" | "packages"
 
 interface Listing<T> {
   readonly items: readonly T[]
@@ -23,7 +22,6 @@ interface Listing<T> {
   readonly error?: { readonly code: string; readonly message: string }
   readonly reload: () => void
 }
-
 function useListing<T>(projectId: string | undefined, method: string, parse: (value: unknown) => T[]): Listing<T> {
   const [state, setState] = useState<{ items: readonly T[]; loading: boolean; error?: { code: string; message: string } }>({ items: [], loading: true })
   const [nonce, setNonce] = useState(0)
@@ -65,47 +63,35 @@ function explain(error: unknown): string {
   return FRIENDLY[failure.code] ?? failure.message
 }
 
-/** Plugins, packages and skills; `embedded` shows them inside Integrations without a page of their own. */
-export function ExtensionsView({ embedded = false }: { readonly embedded?: boolean } = {}) {
+/** Embedded plugins and packages list inside Connectors & Extensions. */
+export function ExtensionsView({
+  projectId: wantedProjectId,
+  tab: controlledTab,
+  hideTabs = false,
+}: {
+  readonly embedded?: boolean
+  readonly projectId?: string | undefined
+  readonly tab?: Tab | undefined
+  readonly hideTabs?: boolean | undefined
+} = {}) {
   const projects = useApp((state) => state.projects)
   const activeProjectId = useApp((state) => state.layout.activeProjectId)
-  const [projectId, setProjectId] = useState(activeProjectId ?? projects[0]?.id)
-  const [tab, setTab] = useState<Tab>("plugins")
+  const [projectId, setProjectId] = useState(wantedProjectId ?? activeProjectId ?? projects[0]?.id)
+  const [internalTab, setInternalTab] = useState<Tab>(controlledTab ?? "plugins")
+  const tab = controlledTab ?? internalTab
+  const setTab = setInternalTab
   const [query, setQuery] = useState("")
   const plugins = useListing(projectId, "plugin.list", parsePlugins)
   const packages = useListing(projectId, "package.list", parsePackages)
-  const skills = useListing(projectId, "skills.list", parseSkills)
 
+  useEffect(() => {
+    if (wantedProjectId !== undefined) setProjectId(wantedProjectId)
+  }, [wantedProjectId])
   useEffect(() => {
     if (projectId === undefined || !projects.some((project) => project.id === projectId)) setProjectId(activeProjectId ?? projects[0]?.id)
   }, [projects, projectId, activeProjectId])
 
-  const header = (
-    <header className="view-header" data-tauri-drag-region>
-      <div className="pane-toolbar-spacer" data-tauri-drag-region />
-      {projects.length > 1 && (
-        <Select className="select-sm" value={projectId} onChange={setProjectId} label="Project">
-          {projects.map((project) => (
-            <option key={project.id} value={project.id}>
-              {project.name}
-            </option>
-          ))}
-        </Select>
-      )}
-    </header>
-  )
-
-  const project = projects.find((item) => item.id === projectId)
-  const head = (
-    <div className="page-head">
-      <div className="page-head-text">
-        <h1 className="page-title">Extensions</h1>
-        <p className="page-lead">What the agent can do beyond its built-in tools{project === undefined ? "" : ` in ${project.name}`}: plugins, packages, and skills.</p>
-      </div>
-    </div>
-  )
-
-  const projectSelect = projects.length > 1 && (
+  const projectSelect = projects.length > 1 && wantedProjectId === undefined && (
     <Select className="select-sm" value={projectId} onChange={setProjectId} label="Project">
       {projects.map((item) => (
         <option key={item.id} value={item.id}>
@@ -116,35 +102,30 @@ export function ExtensionsView({ embedded = false }: { readonly embedded?: boole
   )
 
   if (projectId === undefined) {
-    if (embedded)
-      return (
-        <EmptyState icon={<Puzzle size={20} />} title="Open a project to manage plugins and skills">
-          Plugins, packages, and skills are resolved per project by its engine.
-        </EmptyState>
-      )
     return (
-      <main className="view">
-        {header}
-        {head}
-        <EmptyState icon={<Puzzle size={20} />} title="Open a project to manage extensions">
-          Plugins, packages, and skills are resolved per project by its engine.
-        </EmptyState>
-      </main>
+      <EmptyState icon={<Puzzle size={20} />} title="Open a project to manage plugins and packages">
+        Plugins and packages are resolved per project by its engine.
+      </EmptyState>
     )
   }
 
-  const toolbar = (
-    <div className="view-toolbar">
-        <Tabs
-          label="Extension kind"
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: "plugins", label: "Plugins", ...(plugins.loading ? {} : { count: plugins.items.length }) },
-            { value: "packages", label: "Packages", ...(packages.loading ? {} : { count: packages.items.length }) },
-            { value: "skills", label: "Skills", ...(skills.loading ? {} : { count: skills.items.length }) },
-          ]}
-        />
+  return (
+    <div className="integrations-extensions">
+      <div className="extensions-toolbar">
+        {!hideTabs && (
+          <div className="extensions-toolbar-row">
+            <Tabs
+              label="Extension kind"
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: "plugins", label: "Plugins", ...(plugins.loading ? {} : { count: plugins.items.length }) },
+                { value: "packages", label: "Packages", ...(packages.loading ? {} : { count: packages.items.length }) },
+              ]}
+            />
+            {projectSelect}
+          </div>
+        )}
         <div className="search-field">
           <Search size={14} />
           <input value={query} placeholder={`Filter ${tab}`} aria-label={`Filter ${tab}`} onChange={(event) => setQuery(event.target.value)} />
@@ -154,30 +135,12 @@ export function ExtensionsView({ embedded = false }: { readonly embedded?: boole
             </button>
           )}
         </div>
-        {embedded && projectSelect}
       </div>
-  )
-  const body = (
-    <div className="view-body">
-      {tab === "plugins" && <Plugins projectId={projectId} listing={plugins} query={query} />}
-      {tab === "packages" && <Packages projectId={projectId} listing={packages} query={query} />}
-      {tab === "skills" && <Skills projectId={projectId} listing={skills} query={query} />}
+      <div className="view-body">
+        {tab === "plugins" && <Plugins projectId={projectId} listing={plugins} query={query} />}
+        {tab === "packages" && <Packages projectId={projectId} listing={packages} query={query} />}
+      </div>
     </div>
-  )
-  if (embedded)
-    return (
-      <div className="integrations-extensions">
-        {toolbar}
-        {body}
-      </div>
-    )
-  return (
-    <main className="view">
-      {header}
-      {head}
-      {toolbar}
-      {body}
-    </main>
   )
 }
 
@@ -663,73 +626,6 @@ export function ProjectSkills({ projectId, reloadSignal = 0, onCountChange }: { 
             ))}
           </ul>
         )}
-      </ListState>
-    </section>
-  )
-}
-
-function Skills({ projectId, listing, query }: { readonly projectId: string; readonly listing: Listing<Skill>; readonly query: string }) {
-  const [busy, setBusy] = useState<string | undefined>()
-  const visible = useMemo(() => filterBy(listing.items, query, (item) => `${item.name ?? item.id} ${item.description ?? ""}`), [listing.items, query])
-  const scopes = useMemo(() => {
-    const groups = new Map<string, Skill[]>()
-    for (const skill of visible) groups.set(skill.scope ?? "project", [...(groups.get(skill.scope ?? "project") ?? []), skill])
-    return [...groups.entries()]
-  }, [visible])
-
-  const toggleSkill = async (skill: Skill, enabled: boolean): Promise<void> => {
-    setBusy(skill.id)
-    try {
-      await setSkillEnabled(projectId, skill.id, enabled)
-      invalidateCatalog(projectId)
-      listing.reload()
-    } catch (error) {
-      toast("error", explain(error))
-    } finally {
-      setBusy(undefined)
-    }
-  }
-
-  return (
-    <section className="ext-section">
-      <div className="ext-toolbar">
-        <p className="ext-lead">
-          Skills are instructions the agent loads on demand. Type <code>/</code> in the composer to use one directly.
-        </p>
-      </div>
-      <ListState
-        listing={listing}
-        kind="skills"
-        empty={
-          <EmptyState icon={<Sparkles size={20} />} title="No skills found">
-            Add a <code>SKILL.md</code> under the project's or your user skills folder and it shows up here.
-          </EmptyState>
-        }
-      >
-        {scopes.map(([scope, list]) => (
-          <div key={scope} className="ext-group">
-            <div className="ext-group-head">{scope === "user" ? "Your skills" : scope === "project" ? "Project skills" : scope}</div>
-            <ul className="ext-list">
-              {list.map((skill) => (
-                <li key={skill.id} className={cx("ext-card", "is-compact", skill.enabled === false && "is-disabled")}>
-                  <div className="ext-icon">
-                    <BookOpen size={16} />
-                  </div>
-                  <div className="ext-main">
-                    <div className="ext-title">
-                      <span className="ext-name">{skill.name ?? skill.id}</span>
-                    </div>
-                    {skill.description !== undefined && <p className="ext-desc">{skill.description}</p>}
-                  </div>
-                  <div className="ext-actions">
-                    {busy === skill.id && <Spinner size={12} />}
-                    <Toggle label={`${skill.enabled === false ? "Enable" : "Disable"} ${skill.name ?? skill.id}`} checked={skill.enabled !== false} disabled={busy === skill.id} onChange={(enabled) => void toggleSkill(skill, enabled)} />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
       </ListState>
     </section>
   )

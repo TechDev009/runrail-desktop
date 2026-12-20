@@ -95,9 +95,34 @@ const LINUX: PlatformWords = {
   tailscaleConnect: "Connect it with sudo tailscale up in a terminal.",
 }
 
-/** macOS words everywhere but Linux, so the browser preview's stand-in reads as the Mac app does. */
+const WINDOWS: PlatformWords = {
+  mac: false,
+  computer: "computer",
+  reveal: "Show in File Explorer",
+  showIn: "Show in File Explorer",
+  fileManager: "File Explorer",
+  notifications: "Windows notifications",
+  notificationsInText: "Windows notifications",
+  notificationsUnavailable: "Windows notifications are not available in this build, so Runrail shows notes in the window instead.",
+  settingsApp: "Settings",
+  inMenuBar: "in the background",
+  fromMenuBar: "in the background",
+  menuBar: "the system tray",
+  keychain: "Credential Manager",
+  wakeHelper: "It runs as a Windows Task Scheduler task.",
+  quitKeys: "Ctrl+Q",
+  option: "Alt",
+  command: "Ctrl",
+  returnKey: "Enter",
+  modifierKeys: "Ctrl, Alt, Win or Shift",
+  tailscaleConnect: "Connect it from its system tray icon.",
+}
+
+/** macOS words everywhere but Linux and Windows, so the browser preview's stand-in reads as the Mac app does. */
 export function platformWords(platform: string | undefined): PlatformWords {
-  return platform === "linux" ? LINUX : MAC
+  if (platform === "linux") return LINUX
+  if (platform === "windows") return WINDOWS
+  return MAC
 }
 
 export function words(): PlatformWords {

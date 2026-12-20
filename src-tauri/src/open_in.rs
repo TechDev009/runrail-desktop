@@ -39,7 +39,7 @@ const APPS: [(&str, &[&str]); 23] = [
 /// Folders a launcher may be in without being on the login shell's PATH.
 fn extra_dirs() -> Vec<PathBuf> {
     let mut dirs = vec![PathBuf::from("/snap/bin")];
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from).filter(|home| home.is_absolute()) {
+    if let Some(home) = crate::platform::home_dir() {
         dirs.push(home.join(".local/share/JetBrains/Toolbox/scripts"));
         dirs.push(home.join(".local/bin"));
     }

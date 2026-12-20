@@ -122,6 +122,8 @@ export function createTauriHost(): Host {
     workspaceReveal: (workspace, relative) => call<void>("workspace_reveal", { workspace, relative: relative ?? null }),
     workspaceOpenIn: (workspace, relative, editor: EditorId) =>
       call<void>("workspace_open_in", { workspace, relative: relative ?? null, editor }),
+    workspaceReadImage: (workspace, relative) =>
+      call<{ readonly dataUrl: string; readonly mime: string; readonly bytes: number }>("workspace_read_image", { workspace, relative }),
     openInApps: () => call<EditorId[]>("open_in_apps"),
     attachmentSave: (workspace, mediaType, data) => call<string>("attachment_save", { workspace, mediaType, data: Array.from(data) }),
     instructionsRead: (workspace) => call<ProjectInstructions>("instructions_read", { workspace }),

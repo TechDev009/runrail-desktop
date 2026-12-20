@@ -32,6 +32,9 @@ pub use crate::stream::{EventSink, StreamStop};
 #[cfg(unix)]
 const STOP_GRACE: Duration = Duration::from_secs(3);
 
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct EngineInfoRef<'a> {
@@ -139,8 +142,26 @@ fn terminate_child(child: &mut Child) {
             }
         }
     }
-    let _ = child.kill();
-    let _ = child.wait();
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let pid = child.id().to_string();
+        let mut killer = Command::new("taskkill");
+        killer
+            .args(["/T", "/F", "/PID", &pid])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW);
+        let _ = killer.status();
+        let _ = child.wait();
+        return;
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
 }
 
 fn state_error() -> BridgeError {
@@ -474,15 +495,13 @@ impl EngineSupervisor {
             .arg("--json")
             .arg("--exit-on-stdin-close");
 
-        if cfg!(unix) {
-            command.arg("--terminal");
-            if let Some(shell) = input
-                .behavior
-                .as_ref()
-                .and_then(|behavior| behavior.shell.as_deref())
-            {
-                command.arg("--terminal-shell").arg(shell);
-            }
+        command.arg("--terminal");
+        if let Some(shell) = input
+            .behavior
+            .as_ref()
+            .and_then(|behavior| behavior.shell.as_deref())
+        {
+            command.arg("--terminal-shell").arg(shell);
         }
         if input.browser_tools {
             command.arg("--browser-tools");
@@ -536,6 +555,11 @@ impl EngineSupervisor {
                 .arg(parent);
         }
         command.current_dir(cwd).env("RUNRAIL_DESKTOP", "1");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
         Ok(command)
     }
 
@@ -701,6 +725,14 @@ fn spawn_engine(command: &mut Command, input: EngineStartInput) -> BridgeResult<
     })
 }
 
+fn executable_name(stem: &str) -> String {
+    if cfg!(windows) {
+        format!("{stem}.exe")
+    } else {
+        stem.to_string()
+    }
+}
+
 fn resolve_program(workspace: &Path) -> BridgeResult<(Command, PathBuf)> {
     #[cfg(debug_assertions)]
     if let Some(value) = std::env::var_os("RUNRAIL_CONTROL_BIN") {
@@ -717,7 +749,7 @@ fn resolve_program(workspace: &Path) -> BridgeResult<(Command, PathBuf)> {
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf))
     {
-        let sibling = parent.join("runrail");
+        let sibling = parent.join(executable_name("runrail"));
         if sibling.is_file() {
             return Ok((Command::new(sibling), workspace.to_path_buf()));
         }
@@ -732,15 +764,46 @@ fn resolve_program(workspace: &Path) -> BridgeResult<(Command, PathBuf)> {
             return Ok((command, core_root));
         }
     }
-    let program = find_on_path("runrail").unwrap_or_else(|| PathBuf::from("runrail"));
+    let program =
+        find_on_path("runrail").unwrap_or_else(|| PathBuf::from(executable_name("runrail")));
     Ok((Command::new(program), workspace.to_path_buf()))
 }
 
 fn find_on_path(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(name))
-        .find(|candidate| candidate.is_file())
+    #[cfg(windows)]
+    {
+        let pathext =
+            std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string());
+        let exts: Vec<String> = pathext
+            .split(';')
+            .filter(|ext| !ext.is_empty())
+            .map(|ext| ext.to_string())
+            .collect();
+        let has_ext = Path::new(name).extension().is_some();
+        for dir in std::env::split_paths(&path) {
+            if has_ext {
+                let candidate = dir.join(name);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            } else {
+                for ext in &exts {
+                    let candidate = dir.join(format!("{name}{ext}"));
+                    if candidate.is_file() {
+                        return Some(candidate);
+                    }
+                }
+            }
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::split_paths(&path)
+            .map(|dir| dir.join(name))
+            .find(|candidate| candidate.is_file())
+    }
 }
 
 #[cfg(test)]
