@@ -4,7 +4,8 @@ version = "0.1.0"
 description = "Headless supervisor daemon for Runrail engines"
 authors = ["Runrail"]
 license = "AGPL-3.0-only"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 runrail-core = { path = "../runrail-core" }

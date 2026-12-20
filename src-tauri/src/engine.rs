@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpStream};
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -14,6 +14,12 @@ use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use runrail_core::rpc::{
+    drain_tail, error_code_in, frame_cursors, is_timeout, parse_rpc_response, rpc_timeout,
+    start_error_code, Cursor, StreamStop, BATCH_FRAMES, BATCH_INTERVAL, HANDSHAKE_TIMEOUT,
+    MAX_REQUEST_BYTES, MAX_RPC_RESPONSE_BYTES, MAX_SSE_EVENT_BYTES, MONITOR_INTERVAL,
+    REPLAY_EVENTS, RPC_TIMEOUT, STREAM_HEAD_TIMEOUT,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Map, Value};
@@ -33,58 +39,9 @@ pub type Emitter = Arc<dyn Fn(&str, Value) + Send + Sync>;
 /// Delivers one serialized `{ engineId, frames }` batch to the renderer.
 pub type BatchSink = Arc<dyn Fn(String) + Send + Sync>;
 
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(90);
-const RPC_TIMEOUT: Duration = Duration::from_secs(120);
-/// Turn-bearing methods resolve when the turn ends; cancellation goes through a second request.
-const LONG_RPC_TIMEOUT: Duration = Duration::from_secs(4 * 60 * 60);
-const MAX_RPC_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
-const MAX_REQUEST_BYTES: usize = 1024 * 1024;
-/// How long the engine has to answer the stream request with its response head.
-const STREAM_HEAD_TIMEOUT: Duration = Duration::from_secs(10);
-const BATCH_INTERVAL: Duration = Duration::from_millis(16);
-const BATCH_FRAMES: usize = 64;
-/// Server frames are capped at 1 MiB; allow the SSE field prefix on top.
-const MAX_SSE_EVENT_BYTES: usize = 1_048_576 + 4096;
-const REPLAY_EVENTS: u32 = 4096;
-const MONITOR_INTERVAL: Duration = Duration::from_millis(500);
 #[cfg(unix)]
 const STOP_GRACE: Duration = Duration::from_secs(3);
 const LOGIN_ENV_TIMEOUT: Duration = Duration::from_secs(5);
-
-const LONG_METHODS: &[&str] = &[
-    "task.start",
-    "task.enqueue",
-    "task.steer",
-    "turn.enqueue",
-    "turn.steer",
-    "agent.run",
-    "agent.runMany",
-    "git.commit",
-    "git.push",
-    "git.pr.create",
-    "check.run",
-    "eval.mine",
-    "eval.validate",
-    "memory.source.sync",
-    "session.compact",
-    "session.transcript.compact",
-    "session.import",
-    "backend.switch",
-    "provider.discover",
-    "model.discover",
-    "connector.invoke",
-    "plugin.invoke",
-    "plugins.invoke",
-    "plugin.install",
-    "plugins.install",
-    "plugin.update",
-    "plugins.update",
-    "package.install",
-    "packages.install",
-    "package.update",
-    "packages.update",
-    "share.create",
-];
 
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -354,47 +311,6 @@ struct Engine {
     stream_stop: Mutex<Option<Arc<StreamStop>>>,
     exited: AtomicBool,
     ssh_control: Option<PathBuf>,
-}
-
-/// Ends one event stream. Shutting its socket wakes a read waiting on an idle engine, so an idle
-/// stream blocks instead of waking on a timer to look at the flag.
-#[derive(Default)]
-struct StreamStop {
-    stopped: AtomicBool,
-    socket: Mutex<Option<TcpStream>>,
-}
-
-impl StreamStop {
-    fn stop(&self) {
-        self.stopped.store(true, Ordering::Release);
-        if let Ok(mut socket) = self.socket.lock() {
-            if let Some(socket) = socket.take() {
-                let _ = socket.shutdown(Shutdown::Both);
-            }
-        }
-    }
-
-    fn is_stopped(&self) -> bool {
-        self.stopped.load(Ordering::Acquire)
-    }
-
-    /// Lets `stop` reach this socket; false when the stream was stopped first. The flag is read
-    /// under the lock `stop` takes after setting it, so a stop never misses the socket.
-    fn watch(&self, stream: &TcpStream) -> std::io::Result<bool> {
-        let clone = stream.try_clone()?;
-        let mut socket = self.socket.lock().map_err(|_| std::io::Error::other("stream stop lock poisoned"))?;
-        if self.is_stopped() {
-            return Ok(false);
-        }
-        *socket = Some(clone);
-        Ok(true)
-    }
-
-    fn unwatch(&self) {
-        if let Ok(mut socket) = self.socket.lock() {
-            *socket = None;
-        }
-    }
 }
 
 impl Engine {
@@ -708,8 +624,7 @@ impl Supervisor {
             return Err(BridgeError::new("CONTROL_BODY_LIMIT", "control request is too large"));
         }
         let engine = self.engine(engine_id)?;
-        let timeout = if LONG_METHODS.contains(&method) { LONG_RPC_TIMEOUT } else { RPC_TIMEOUT };
-        let (status, bytes) = http::request(engine.address, &engine.token, "POST", "/rpc", Some(&body), timeout, MAX_RPC_RESPONSE_BYTES)?;
+        let (status, bytes) = http::request(engine.address, &engine.token, "POST", "/rpc", Some(&body), rpc_timeout(method), MAX_RPC_RESPONSE_BYTES)?;
         parse_rpc_response(status, &bytes).map_err(with_login_shell_hint)
     }
 
@@ -1417,79 +1332,6 @@ fn spawn_engine(command: &mut Command, input: EngineStartInput, forward: Option<
     })
 }
 
-/// Keeps the last 4 KiB of stderr in memory for extracting a stable error code; never logged.
-fn drain_tail(mut stderr: impl Read, tail: &Mutex<Vec<u8>>) {
-    let mut buffer = [0_u8; 4096];
-    while let Ok(count) = stderr.read(&mut buffer) {
-        if count == 0 {
-            break;
-        }
-        if let Ok(mut tail) = tail.lock() {
-            tail.extend_from_slice(&buffer[..count]);
-            let excess = tail.len().saturating_sub(4096);
-            tail.drain(..excess);
-        }
-    }
-}
-
-/// Engine start refusals the renderer handles by name; every other failure stays a start failure.
-const START_REFUSALS: [&str; 3] = ["CONNECTION_NOT_FOUND", "CONNECTION_INVALID", "ENDPOINT_DENIED"];
-
-/// A start the engine refused for a reason the person can act on keeps that reason as its code.
-fn start_error_code<'a>(code: &'a str, detail: Option<&'a str>) -> &'a str {
-    detail.filter(|detail| START_REFUSALS.contains(detail)).unwrap_or(code)
-}
-
-/// Finds the last stable error code token (for example `BEHAVIOR_CONFIG_INVALID`) in engine
-/// stderr so failures are diagnosable without surfacing free-form process output.
-fn error_code_in(bytes: &[u8]) -> Option<String> {
-    let text = String::from_utf8_lossy(bytes);
-    text.split(|char: char| !(char.is_ascii_uppercase() || char.is_ascii_digit() || char == '_'))
-        .rfind(|token| token.len() >= 6 && token.len() <= 64 && token.contains('_') && token.starts_with(|c: char| c.is_ascii_uppercase()))
-        .map(str::to_string)
-}
-
-
-fn bounded_code(value: Option<&str>) -> String {
-    value
-        .filter(|code| !code.is_empty() && code.len() <= 64 && code.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_'))
-        .unwrap_or("CONTROL_REQUEST_FAILED")
-        .to_string()
-}
-
-fn bounded_message(value: Option<&str>) -> String {
-    let message = value.unwrap_or("control request failed");
-    message.chars().filter(|char| !char.is_control()).take(512).collect()
-}
-
-fn parse_rpc_response(status: u16, bytes: &[u8]) -> BridgeResult<Value> {
-    let value: Value = serde_json::from_slice(bytes).map_err(|_| {
-        BridgeError::new("CONTROL_INVALID_RESPONSE", "control response JSON is invalid").with_status(status)
-    })?;
-    if (200..300).contains(&status) && value.get("ok").and_then(Value::as_bool) == Some(true) {
-        return value
-            .get("result")
-            .cloned()
-            .ok_or_else(|| BridgeError::new("CONTROL_INVALID_RESPONSE", "control response result is missing"));
-    }
-    let error = value.get("error");
-    let (code, message) = match error {
-        Some(Value::String(code)) => (Some(code.as_str()), None),
-        Some(Value::Object(object)) => (
-            object.get("code").and_then(Value::as_str),
-            object.get("message").and_then(Value::as_str),
-        ),
-        _ => (None, None),
-    };
-    Err(BridgeError::new(bounded_code(code), bounded_message(message)).with_status(status))
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Cursor {
-    seq: i64,
-    live: Option<u64>,
-}
-
 enum StreamEnd {
     Stopped,
     Failed(BridgeError),
@@ -1686,22 +1528,6 @@ struct BatchPayload<'a> {
     frames: &'a [BatchFrame],
 }
 
-#[derive(Deserialize, Default)]
-struct FrameCursors {
-    seq: Option<serde_json::Number>,
-    #[serde(rename = "liveSeq")]
-    live_seq: Option<serde_json::Number>,
-}
-
-/// Reads a frame's cursors without building its tree. A frame that is not an object, or whose
-/// cursors are not numbers, has none.
-fn frame_cursors(json: &str) -> FrameCursors {
-    if !json.starts_with('{') {
-        return FrameCursors::default();
-    }
-    serde_json::from_str(json).unwrap_or_default()
-}
-
 fn flush(sink: &BatchSink, engine_id: &str, batch: &mut Vec<BatchFrame>, started: &mut Option<Instant>, stopped: bool) {
     *started = None;
     if !batch.is_empty() && !stopped {
@@ -1710,10 +1536,6 @@ fn flush(sink: &BatchSink, engine_id: &str, batch: &mut Vec<BatchFrame>, started
         }
     }
     batch.clear();
-}
-
-fn is_timeout(error: &std::io::Error) -> bool {
-    matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)
 }
 
 #[cfg(test)]

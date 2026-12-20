@@ -651,6 +651,7 @@ pub fn text_pieces(text: &str) -> Result<Vec<Result<String, u32>>, String> {
     Ok(pieces)
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn pixel(value: f64) -> String {
     format!("{}", value.round().max(0.0) as u32)
 }

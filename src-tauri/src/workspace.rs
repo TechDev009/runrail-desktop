@@ -367,7 +367,7 @@ pub mod approvals {
     }
 
     fn unavailable() -> BridgeError {
-        BridgeError::new("WORKSPACE_NOT_APPROVED", "approved folders are unavailable")
+        BridgeError::unavailable("WORKSPACE_NOT_APPROVED", "approved folders are unavailable")
     }
 
     fn parse(bytes: &[u8]) -> Option<Vec<PathBuf>> {
@@ -515,11 +515,11 @@ pub mod instructions {
     }
 
     fn invalid(message: &str) -> BridgeError {
-        BridgeError::new("INSTRUCTIONS_INVALID", message)
+        BridgeError::invalid("INSTRUCTIONS_INVALID", message)
     }
 
     fn unavailable() -> BridgeError {
-        BridgeError::new("INSTRUCTIONS_UNAVAILABLE", "project instructions could not be read or saved")
+        BridgeError::unavailable("INSTRUCTIONS_UNAVAILABLE", "project instructions could not be read or saved")
     }
 
     /// A path that exists must be a plain file; a link could point the write outside the project.

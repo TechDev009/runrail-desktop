@@ -50,11 +50,11 @@ fn enabled_by_default() -> bool {
 }
 
 fn invalid(message: &str) -> BridgeError {
-    BridgeError::new("MCP_INVALID", message)
+    BridgeError::invalid("MCP_INVALID", message)
 }
 
 fn unavailable() -> BridgeError {
-    BridgeError::new("MCP_UNAVAILABLE", "MCP servers could not be read or saved")
+    BridgeError::unavailable("MCP_UNAVAILABLE", "MCP servers could not be read or saved")
 }
 
 fn valid_name(name: &str) -> bool {

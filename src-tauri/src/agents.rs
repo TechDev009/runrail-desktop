@@ -33,11 +33,11 @@ pub struct AgentDefinition {
 }
 
 fn invalid(message: &str) -> BridgeError {
-    BridgeError::new("AGENT_INVALID", message)
+    BridgeError::invalid("AGENT_INVALID", message)
 }
 
 fn unavailable() -> BridgeError {
-    BridgeError::new("AGENT_UNAVAILABLE", "subagents could not be read or saved")
+    BridgeError::unavailable("AGENT_UNAVAILABLE", "subagents could not be read or saved")
 }
 
 fn valid_name(name: &str) -> bool {

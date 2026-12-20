@@ -2,6 +2,10 @@
 resolver = "2"
 members = ["runrail-core", "runraild", "src-tauri"]
 
+[workspace.package]
+edition = "2024"
+rust-version = "1.85"
+
 # whisper.cpp built without optimization takes seconds per second of speech; development builds
 # compile it optimized too.
 [profile.dev.package.whisper-rs-sys]

@@ -1575,10 +1575,9 @@ async fn fcg_status(
         .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg status task failed"))?
 }
 
-#[allow(clippy::too_many_arguments)]
-#[tauri::command]
-async fn fcg_find(
-    state: State<'_, Arc<fcg::FcgPool>>,
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FcgFindRequest {
     root: String,
     query: String,
     kind: Option<String>,
@@ -1586,32 +1585,38 @@ async fn fcg_find(
     compact: Option<bool>,
     exact: Option<bool>,
     max_tokens: Option<u32>,
+}
+
+#[tauri::command]
+async fn fcg_find(
+    state: State<'_, Arc<fcg::FcgPool>>,
+    req: FcgFindRequest,
 ) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        fcg::validate_text(&query, "query", 512)?;
-        fcg::validate_optional_flag(kind.as_deref(), "kind", 64)?;
-        if let Some(p) = path_prefix.as_deref() {
-            let canonical = fcg::FcgPool::canonical_root(&root)?;
+        fcg::validate_text(&req.query, "query", 512)?;
+        fcg::validate_optional_flag(req.kind.as_deref(), "kind", 64)?;
+        if let Some(p) = req.path_prefix.as_deref() {
+            let canonical = fcg::FcgPool::canonical_root(&req.root)?;
             fcg::validate_relative_path(&canonical, p)?;
         }
-        let mut args = serde_json::json!({ "query": query, "json": true });
-        if let Some(k) = kind {
+        let mut args = serde_json::json!({ "query": req.query, "json": true });
+        if let Some(k) = req.kind {
             args["kind"] = Value::String(k);
         }
-        if let Some(p) = path_prefix {
+        if let Some(p) = req.path_prefix {
             args["pathPrefix"] = Value::String(p);
         }
-        if compact == Some(true) {
+        if req.compact == Some(true) {
             args["compact"] = Value::Bool(true);
         }
-        if exact == Some(true) {
+        if req.exact == Some(true) {
             args["exact"] = Value::Bool(true);
         }
-        if let Some(m) = max_tokens {
+        if let Some(m) = req.max_tokens {
             args["maxTokens"] = Value::from(m.min(4000));
         }
-        pool.call_tool(&root, "fcg_find", args)
+        pool.call_tool(&req.root, "fcg_find", args)
     })
     .await
     .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg find task failed"))?
@@ -1642,10 +1647,9 @@ async fn fcg_outline(
     .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg outline task failed"))?
 }
 
-#[allow(clippy::too_many_arguments)]
-#[tauri::command]
-async fn fcg_explore(
-    state: State<'_, Arc<fcg::FcgPool>>,
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FcgExploreRequest {
     root: String,
     query: String,
     path_prefix: Option<String>,
@@ -1653,40 +1657,45 @@ async fn fcg_explore(
     hops: Option<u8>,
     include_tests: Option<bool>,
     max_tokens: Option<u32>,
+}
+
+#[tauri::command]
+async fn fcg_explore(
+    state: State<'_, Arc<fcg::FcgPool>>,
+    req: FcgExploreRequest,
 ) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        fcg::validate_text(&query, "query", 512)?;
-        if let Some(p) = path_prefix.as_deref() {
-            let canonical = fcg::FcgPool::canonical_root(&root)?;
+        fcg::validate_text(&req.query, "query", 512)?;
+        if let Some(p) = req.path_prefix.as_deref() {
+            let canonical = fcg::FcgPool::canonical_root(&req.root)?;
             fcg::validate_relative_path(&canonical, p)?;
         }
-        let mut args = serde_json::json!({ "query": query, "json": true });
-        if let Some(p) = path_prefix {
+        let mut args = serde_json::json!({ "query": req.query, "json": true });
+        if let Some(p) = req.path_prefix {
             args["pathPrefix"] = Value::String(p);
         }
-        if let Some(e) = max_entries {
+        if let Some(e) = req.max_entries {
             args["maxEntries"] = Value::from(e.clamp(1, 8));
         }
-        if let Some(h) = hops {
+        if let Some(h) = req.hops {
             args["hops"] = Value::from(h.clamp(1, 3));
         }
-        if let Some(t) = include_tests {
+        if let Some(t) = req.include_tests {
             args["includeTests"] = Value::Bool(t);
         }
-        if let Some(m) = max_tokens {
+        if let Some(m) = req.max_tokens {
             args["maxTokens"] = Value::from(m.min(16000));
         }
-        pool.call_tool(&root, "fcg_explore", args)
+        pool.call_tool(&req.root, "fcg_explore", args)
     })
     .await
     .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg explore task failed"))?
 }
 
-#[allow(clippy::too_many_arguments)]
-#[tauri::command]
-async fn fcg_impact(
-    state: State<'_, Arc<fcg::FcgPool>>,
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FcgImpactRequest {
     root: String,
     target: String,
     direction: Option<String>,
@@ -1694,11 +1703,17 @@ async fn fcg_impact(
     include_tests: Option<bool>,
     bundle: Option<bool>,
     max_tokens: Option<u32>,
+}
+
+#[tauri::command]
+async fn fcg_impact(
+    state: State<'_, Arc<fcg::FcgPool>>,
+    req: FcgImpactRequest,
 ) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        fcg::validate_text(&target, "target", 512)?;
-        if let Some(d) = direction.as_deref() {
+        fcg::validate_text(&req.target, "target", 512)?;
+        if let Some(d) = req.direction.as_deref() {
             if !matches!(d, "callers" | "callees" | "both") {
                 return Err(BridgeError::new(
                     "FCG_INVALID_INPUT",
@@ -1706,23 +1721,23 @@ async fn fcg_impact(
                 ));
             }
         }
-        let mut args = serde_json::json!({ "target": target, "json": true });
-        if let Some(d) = direction {
+        let mut args = serde_json::json!({ "target": req.target, "json": true });
+        if let Some(d) = req.direction {
             args["direction"] = Value::String(d);
         }
-        if let Some(h) = hops {
+        if let Some(h) = req.hops {
             args["hops"] = Value::from(h.clamp(1, 4));
         }
-        if let Some(t) = include_tests {
+        if let Some(t) = req.include_tests {
             args["includeTests"] = Value::Bool(t);
         }
-        if bundle == Some(true) {
+        if req.bundle == Some(true) {
             args["bundle"] = Value::Bool(true);
         }
-        if let Some(m) = max_tokens {
+        if let Some(m) = req.max_tokens {
             args["maxTokens"] = Value::from(m.min(4000));
         }
-        pool.call_tool(&root, "fcg_impact", args)
+        pool.call_tool(&req.root, "fcg_impact", args)
     })
     .await
     .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg impact task failed"))?
@@ -2265,10 +2280,9 @@ async fn fcg_lsp_formatting(
     .map_err(|_| BridgeError::new("FCG_LSP_TASK_FAILED", "fcg lsp formatting task failed"))?
 }
 
-#[allow(clippy::too_many_arguments)]
-#[tauri::command]
-async fn fcg_lsp_code_actions(
-    state: State<'_, Arc<fcg::FcgLspPool>>,
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FcgLspCodeActionsRequest {
     root: String,
     path: String,
     line: u32,
@@ -2277,12 +2291,18 @@ async fn fcg_lsp_code_actions(
     end_col: Option<u32>,
     limit: Option<u32>,
     text: Option<String>,
+}
+
+#[tauri::command]
+async fn fcg_lsp_code_actions(
+    state: State<'_, Arc<fcg::FcgLspPool>>,
+    req: FcgLspCodeActionsRequest,
 ) -> BridgeResult<Value> {
     let pool = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        let canonical = fcg::FcgLspPool::canonical_root(&root)?;
-        fcg::validate_relative_path(&canonical, &path)?;
-        if let Some(buf) = text.as_deref() {
+        let canonical = fcg::FcgLspPool::canonical_root(&req.root)?;
+        fcg::validate_relative_path(&canonical, &req.path)?;
+        if let Some(buf) = req.text.as_deref() {
             if buf.len() > fcg::MAX_FRAME_BYTES {
                 return Err(BridgeError::new(
                     "FCG_FRAME_TOO_LARGE",
@@ -2290,20 +2310,20 @@ async fn fcg_lsp_code_actions(
                 ));
             }
         }
-        let start_line = line.max(1);
-        let start_col = col.max(1);
+        let start_line = req.line.max(1);
+        let start_col = req.col.max(1);
         let mut args = serde_json::json!({
-            "path": path,
+            "path": req.path,
             "line": start_line,
             "col": start_col,
-            "endLine": end_line.unwrap_or(start_line).max(start_line),
-            "endCol": end_col.unwrap_or(start_col).max(1),
-            "limit": limit.unwrap_or(20).clamp(1, 100)
+            "endLine": req.end_line.unwrap_or(start_line).max(start_line),
+            "endCol": req.end_col.unwrap_or(start_col).max(1),
+            "limit": req.limit.unwrap_or(20).clamp(1, 100)
         });
-        if let Some(buf) = text {
+        if let Some(buf) = req.text {
             args["text"] = Value::String(buf);
         }
-        pool.call_method(&root, "lsp/code_actions", args)
+        pool.call_method(&req.root, "lsp/code_actions", args)
     })
     .await
     .map_err(|_| BridgeError::new("FCG_LSP_TASK_FAILED", "fcg lsp code actions task failed"))?

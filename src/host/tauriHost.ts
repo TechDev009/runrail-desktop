@@ -215,25 +215,29 @@ export function createTauriHost(): Host {
     fcgStatus: (root) => call<FcgStatus>("fcg_status", { root }),
     fcgFind: ({ root, query, kind, pathPrefix, compact, exact, maxTokens }) =>
       call<FcgFindResult>("fcg_find", {
-        root,
-        query,
-        ...(kind === undefined ? {} : { kind }),
-        ...(pathPrefix === undefined ? {} : { pathPrefix }),
-        ...(compact === undefined ? {} : { compact }),
-        ...(exact === undefined ? {} : { exact }),
-        ...(maxTokens === undefined ? {} : { maxTokens }),
+        req: {
+          root,
+          query,
+          ...(kind === undefined ? {} : { kind }),
+          ...(pathPrefix === undefined ? {} : { pathPrefix }),
+          ...(compact === undefined ? {} : { compact }),
+          ...(exact === undefined ? {} : { exact }),
+          ...(maxTokens === undefined ? {} : { maxTokens }),
+        },
       }),
     fcgOutline: ({ root, paths, depth, maxTokens }) =>
       call<FcgOutlineResult>("fcg_outline", { root, paths, ...(depth === undefined ? {} : { depth }), ...(maxTokens === undefined ? {} : { maxTokens }) }),
     fcgImpact: ({ root, target, direction, hops, includeTests, bundle, maxTokens }) =>
       call<FcgImpactResult>("fcg_impact", {
-        root,
-        target,
-        ...(direction === undefined ? {} : { direction }),
-        ...(hops === undefined ? {} : { hops }),
-        ...(includeTests === undefined ? {} : { includeTests }),
-        ...(bundle === undefined ? {} : { bundle }),
-        ...(maxTokens === undefined ? {} : { maxTokens }),
+        req: {
+          root,
+          target,
+          ...(direction === undefined ? {} : { direction }),
+          ...(hops === undefined ? {} : { hops }),
+          ...(includeTests === undefined ? {} : { includeTests }),
+          ...(bundle === undefined ? {} : { bundle }),
+          ...(maxTokens === undefined ? {} : { maxTokens }),
+        },
       }),
     fcgSlice: ({ root, spans, contextLines, maxTokens }) =>
       call<FcgSliceResult>("fcg_slice", { root, spans, ...(contextLines === undefined ? {} : { contextLines }), ...(maxTokens === undefined ? {} : { maxTokens }) }),
@@ -286,14 +290,16 @@ export function createTauriHost(): Host {
       }),
     fcgLspCodeActions: ({ root, path, line, col, endLine, endCol, limit, text }) =>
       call<readonly FcgLspCodeAction[]>("fcg_lsp_code_actions", {
-        root,
-        path,
-        line,
-        col,
-        ...(endLine === undefined ? {} : { endLine }),
-        ...(endCol === undefined ? {} : { endCol }),
-        ...(limit === undefined ? {} : { limit }),
-        ...(text === undefined ? {} : { text }),
+        req: {
+          root,
+          path,
+          line,
+          col,
+          ...(endLine === undefined ? {} : { endLine }),
+          ...(endCol === undefined ? {} : { endCol }),
+          ...(limit === undefined ? {} : { limit }),
+          ...(text === undefined ? {} : { text }),
+        },
       }),
     fcgLspSymbols: ({ root, path, limit }) =>
       call<readonly FcgLspSymbol[]>("fcg_lsp_symbols", { root, path, ...(limit === undefined ? {} : { limit }) }),

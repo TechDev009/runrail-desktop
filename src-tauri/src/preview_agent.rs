@@ -132,7 +132,7 @@ pub struct Picture {
 }
 
 fn invalid(message: &str) -> BridgeError {
-    BridgeError::new("PREVIEW_INVALID_INPUT", message).with_status(400)
+    BridgeError::invalid("PREVIEW_INVALID_INPUT", message).with_status(400)
 }
 
 fn page_failed(message: &str) -> BridgeError {

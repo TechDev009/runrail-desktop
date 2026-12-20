@@ -65,7 +65,7 @@ pub struct ListenInput {
 }
 
 fn invalid(message: &str) -> BridgeError {
-    BridgeError::new("VOICE_INVALID", message)
+    BridgeError::invalid("VOICE_INVALID", message)
 }
 
 fn language_tag(tag: &str) -> bool {

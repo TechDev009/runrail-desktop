@@ -68,11 +68,11 @@ impl Drop for StoredRelay {
 }
 
 fn invalid(message: &'static str) -> BridgeError {
-    BridgeError::new("GITHUB_RELAY_INVALID", message)
+    BridgeError::invalid("GITHUB_RELAY_INVALID", message)
 }
 
 fn unavailable(message: &'static str) -> BridgeError {
-    BridgeError::new("GITHUB_RELAY_UNAVAILABLE", message)
+    BridgeError::unavailable("GITHUB_RELAY_UNAVAILABLE", message)
 }
 
 fn credential_entry() -> BridgeResult<Entry> {

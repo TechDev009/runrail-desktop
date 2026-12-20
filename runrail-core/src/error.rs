@@ -24,6 +24,14 @@ impl BridgeError {
         self.status = Some(status);
         self
     }
+
+    pub fn invalid(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::new(code, message)
+    }
+
+    pub fn unavailable(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::new(code, message)
+    }
 }
 
 impl From<std::io::Error> for BridgeError {

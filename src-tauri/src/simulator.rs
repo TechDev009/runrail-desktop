@@ -354,6 +354,7 @@ pub fn install(app: &tauri::AppHandle, udid: &str) -> BridgeResult<Option<SimApp
 // Screens and input
 
 /// The size of a capture scaled so neither side passes `max_side`.
+#[allow(clippy::cast_possible_truncation)]
 pub fn scaled(pixels: (f64, f64), max_side: f64) -> (u32, u32) {
     let scale = (max_side / pixels.0.max(pixels.1)).min(1.0);
     (((pixels.0 * scale).round() as u32).max(1), ((pixels.1 * scale).round() as u32).max(1))
@@ -499,6 +500,7 @@ pub fn text_pieces(text: &str) -> Vec<Result<String, u32>> {
     pieces
 }
 
+#[allow(clippy::cast_possible_truncation)]
 fn points_text(value: f64) -> String {
     format!("{}", value.round().max(0.0) as u32)
 }

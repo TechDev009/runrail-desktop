@@ -5,7 +5,8 @@ description = "Runrail desktop"
 authors = ["Runrail"]
 license = "AGPL-3.0-only"
 repository = "https://github.com/TechDev009/runrail-desktop"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 

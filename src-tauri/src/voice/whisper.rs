@@ -145,7 +145,7 @@ pub fn transcribe(request: &Request<'_>, audio: &[f32]) -> BridgeResult<String> 
     let mut state = context.create_state().map_err(|_| BridgeError::new("VOICE_MODEL_LOAD", "could not load the model"))?;
     let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
     let threads = std::thread::available_parallelism().map(|count| count.get().min(8)).unwrap_or(4);
-    params.set_n_threads(threads as i32);
+    params.set_n_threads(i32::try_from(threads).unwrap_or(4));
     let language = if request.english_only { Some("en".to_string()) } else { request.language.and_then(language_code) };
     params.set_language(Some(language.as_deref().unwrap_or("auto")));
     params.set_translate(false);
@@ -193,7 +193,9 @@ impl Resampler {
         }
         // `position` counts from the sample before this chunk, which is `last`.
         while self.position < input.len() as f64 {
+            #[allow(clippy::cast_possible_truncation)]
             let index = self.position.floor() as usize;
+            #[allow(clippy::cast_possible_truncation)]
             let fraction = (self.position - index as f64) as f32;
             let before = if index == 0 { self.last } else { input[index - 1] };
             let after = input[index];

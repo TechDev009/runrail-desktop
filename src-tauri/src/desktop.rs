@@ -310,7 +310,10 @@ pub mod startup {
             if timing.is_none() {
                 let now = SystemTime::now();
                 let elapsed = now.duration_since(self.started).ok().filter(|elapsed| *elapsed <= MAX_READY)?;
-                let measured = StartupTiming { ready_ms: elapsed.as_millis() as u64, at: now.duration_since(UNIX_EPOCH).map(|at| at.as_millis() as u64).unwrap_or(0) };
+                let measured = StartupTiming {
+                    ready_ms: u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
+                    at: now.duration_since(UNIX_EPOCH).map(|at| u64::try_from(at.as_millis()).unwrap_or(u64::MAX)).unwrap_or(0),
+                };
                 if let Ok(bytes) = serde_json::to_vec(&measured) {
                     let _ = write_atomic(&self.app_data.join(FILE), &bytes);
                 }
@@ -326,7 +329,7 @@ pub mod startup {
     fn process_start() -> Option<SystemTime> {
         // SAFETY: `libc::proc_bsdinfo` is a plain C struct where all-zero bytes are valid.
         let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
-        let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
+        let size = libc::c_int::try_from(size_of::<libc::proc_bsdinfo>()).ok()?;
         // SAFETY: the buffer is a zeroed `proc_bsdinfo` of exactly the size passed.
         let read = unsafe { libc::proc_pidinfo(std::process::id() as libc::c_int, libc::PROC_PIDTBSDINFO, 0, std::ptr::from_mut(&mut info).cast(), size) };
         if read != size {
@@ -450,8 +453,10 @@ pub mod login {
         use objc2::msg_send;
         use objc2_foundation::{NSAppleEventDescriptor, NSAppleEventManager, NSError};
 
+        // SAFETY: Links the ServiceManagement framework for `SMAppService` lookups.
+        #[allow(unsafe_code)]
         #[link(name = "ServiceManagement", kind = "framework")]
-        extern "C" {}
+        unsafe extern "C" {}
 
         /// `keyAEPropData` and `keyAELaunchedAsLogInItem`.
         const PROP_DATA: u32 = u32::from_be_bytes(*b"prdt");

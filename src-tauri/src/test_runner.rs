@@ -269,7 +269,7 @@ pub fn execute_scrubbed(
         exit_code,
         timed_out,
         truncated: out_trunc || err_trunc,
-        duration_ms: started.elapsed().as_millis() as u64,
+        duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         output: combined,
     })
 }

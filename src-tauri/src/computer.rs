@@ -32,6 +32,7 @@ const MAX_TEXT: usize = 2_000;
 const MAX_COORDINATE: u32 = 20_000;
 /// The longest side of a screenshot, in pixels; a smaller window is captured at one pixel per point.
 const MAX_SIDE: f64 = 1_280.0;
+const MAX_SIDE_U32: u32 = 1_280;
 const MAX_IMAGE_BASE64: usize = 900 * 1024;
 
 /// Apps that hold passwords or change security settings: no agent uses them, and quick chat never
@@ -116,7 +117,7 @@ fn parse(bytes: &[u8]) -> Option<Vec<AllowedApp>> {
 }
 
 fn unavailable() -> BridgeError {
-    BridgeError::new("COMPUTER_UNAVAILABLE", "the allowed apps could not be read")
+    BridgeError::unavailable("COMPUTER_UNAVAILABLE", "the allowed apps could not be read")
 }
 
 pub fn allowed() -> Vec<AllowedApp> {
@@ -213,7 +214,11 @@ fn refuse(code: &'static str, message: impl Into<String>) -> Refusal {
 }
 
 fn coordinate(params: &Value, name: &str) -> Result<u32, Refusal> {
-    params[name].as_u64().filter(|value| *value <= u64::from(MAX_COORDINATE)).map(|value| value as u32).ok_or_else(|| refuse("COMPUTER_FAILED", format!("{name} is invalid")))
+    params[name]
+        .as_u64()
+        .filter(|value| *value <= u64::from(MAX_COORDINATE))
+        .and_then(|value| u32::try_from(value).ok())
+        .ok_or_else(|| refuse("COMPUTER_FAILED", format!("{name} is invalid")))
 }
 
 /// The engine checked these already; a page that calls on its own gets the same checks.
@@ -252,7 +257,7 @@ fn parse_action(action: &str, params: &Value) -> Result<Action, Refusal> {
             if !(1..=20).contains(&amount) {
                 return Err(invalid("amount"));
             }
-            let amount = amount as i32;
+            let amount = i32::try_from(amount).map_err(|_| invalid("amount"))?;
             let (dx, dy) = match params["direction"].as_str() {
                 Some("up") => (0, amount),
                 Some("down") => (0, -amount),
@@ -600,7 +605,7 @@ fn run(own: &str, action: &str, params: &Value) -> ActionOutput {
 fn simulator_run(device: &crate::simulator::Device, action: &Action) -> ActionOutput {
     use crate::simulator;
     let failed = |message: String| refuse("COMPUTER_FAILED", message);
-    let side = MAX_SIDE as u32;
+    let side = MAX_SIDE_U32;
     let done = match action {
         Action::Apps | Action::Screenshot => None,
         acting => {
@@ -746,7 +751,7 @@ fn emulator_run(device: &crate::android::Device, action: &Action) -> ActionOutpu
         // The app takes a moment to draw what the input did.
         std::thread::sleep(std::time::Duration::from_millis(400));
     }
-    let screen = android::screenshot(serial, MAX_SIDE as u32).map_err(failed)?;
+    let screen = android::screenshot(serial, MAX_SIDE_U32).map_err(failed)?;
     if screen.data_base64.len() > MAX_IMAGE_BASE64 {
         return Err(refuse("COMPUTER_FAILED", "the emulator's screen is too large to capture"));
     }
@@ -764,6 +769,7 @@ fn capture(window: &Window) -> Result<(String, u32, u32), String> {
     use std::process::{Command, Stdio};
     let failed = "the window could not be captured";
     let scale = scale(&window.bounds);
+    #[allow(clippy::cast_possible_truncation)]
     let size = (((window.bounds.width * scale).round() as u32).max(1), ((window.bounds.height * scale).round() as u32).max(1));
     let folder = std::env::temp_dir().join(format!("runrail-computer-{}", std::process::id()));
     std::fs::create_dir_all(&folder).map_err(|_| failed.to_string())?;
@@ -812,8 +818,10 @@ mod mac {
 
     use super::{front_window, never, Access, FrontWindow, Rect, RunningApp, Window};
 
+    // SAFETY: External framework function declarations for Accessibility permission checks.
+    #[allow(unsafe_code)]
     #[link(name = "ApplicationServices", kind = "framework")]
-    extern "C" {
+    unsafe extern "C" {
         fn AXIsProcessTrusted() -> bool;
         fn AXIsProcessTrustedWithOptions(options: *const c_void) -> bool;
     }
@@ -936,6 +944,7 @@ mod mac {
                 continue;
             };
             let title = entry.objectForKey(&NSString::from_str("kCGWindowName")).and_then(|value| value.downcast::<NSString>().ok()).map(|name| name.to_string());
+            #[allow(clippy::cast_possible_truncation)]
             windows.push(Window { id: id as u32, pid: pid as i32, layer: number(&entry, "kCGWindowLayer").unwrap_or(0.0) as i64, alpha: number(&entry, "kCGWindowAlpha").unwrap_or(1.0), bounds: Rect { x, y, width, height }, title });
         }
         windows

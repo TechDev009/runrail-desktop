@@ -16,62 +16,21 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+use runrail_core::rpc::{
+    drain_tail, rpc_timeout, start_error_code, Cursor, HANDSHAKE_TIMEOUT, MAX_REQUEST_BYTES,
+    MAX_RPC_RESPONSE_BYTES, MONITOR_INTERVAL, RPC_TIMEOUT,
+};
+pub use runrail_core::rpc::{error_code_in, parse_rpc_response};
+
 use crate::config::{load_mcp_section, require_id, valid_method, valid_token, write_config_atomic};
 pub use crate::config::{Behavior, EngineStartInput};
 use crate::error::{BridgeError, BridgeResult};
 use crate::http;
-use crate::stream::{run_stream, Cursor};
+use crate::stream::run_stream;
 pub use crate::stream::{EventSink, StreamStop};
 
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(90);
-const RPC_TIMEOUT: Duration = Duration::from_secs(120);
-const LONG_RPC_TIMEOUT: Duration = Duration::from_secs(4 * 60 * 60);
-const MAX_RPC_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
-const MAX_REQUEST_BYTES: usize = 1024 * 1024;
-const MONITOR_INTERVAL: Duration = Duration::from_millis(500);
 #[cfg(unix)]
 const STOP_GRACE: Duration = Duration::from_secs(3);
-
-const LONG_METHODS: &[&str] = &[
-    "task.start",
-    "task.enqueue",
-    "task.steer",
-    "turn.enqueue",
-    "turn.steer",
-    "agent.run",
-    "agent.runMany",
-    "git.commit",
-    "git.push",
-    "git.pr.create",
-    "check.run",
-    "eval.mine",
-    "eval.validate",
-    "memory.source.sync",
-    "session.compact",
-    "session.transcript.compact",
-    "session.import",
-    "backend.switch",
-    "provider.discover",
-    "model.discover",
-    "connector.invoke",
-    "plugin.invoke",
-    "plugins.invoke",
-    "plugin.install",
-    "plugins.install",
-    "plugin.update",
-    "plugins.update",
-    "package.install",
-    "packages.install",
-    "package.update",
-    "packages.update",
-    "share.create",
-];
-
-const START_REFUSALS: [&str; 3] = [
-    "CONNECTION_NOT_FOUND",
-    "CONNECTION_INVALID",
-    "ENDPOINT_DENIED",
-];
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -404,18 +363,13 @@ impl EngineSupervisor {
             ));
         }
         let engine = self.engine(engine_id)?;
-        let timeout = if LONG_METHODS.contains(&method) {
-            LONG_RPC_TIMEOUT
-        } else {
-            RPC_TIMEOUT
-        };
         let (status, bytes) = http::request(
             engine.address,
             &engine.token,
             "POST",
             "/rpc",
             Some(&body),
-            timeout,
+            rpc_timeout(method),
             MAX_RPC_RESPONSE_BYTES,
         )?;
         parse_rpc_response(status, &bytes)
@@ -787,91 +741,6 @@ fn find_on_path(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&path)
         .map(|dir| dir.join(name))
         .find(|candidate| candidate.is_file())
-}
-
-fn drain_tail(mut stderr: impl Read, tail: &Mutex<Vec<u8>>) {
-    let mut buffer = [0_u8; 4096];
-    while let Ok(count) = stderr.read(&mut buffer) {
-        if count == 0 {
-            break;
-        }
-        if let Ok(mut tail) = tail.lock() {
-            tail.extend_from_slice(&buffer[..count]);
-            let excess = tail.len().saturating_sub(4096);
-            tail.drain(..excess);
-        }
-    }
-}
-
-fn start_error_code<'a>(code: &'a str, detail: Option<&'a str>) -> &'a str {
-    detail
-        .filter(|detail| START_REFUSALS.contains(detail))
-        .unwrap_or(code)
-}
-
-pub fn error_code_in(bytes: &[u8]) -> Option<String> {
-    let text = String::from_utf8_lossy(bytes);
-    text.split(|char: char| !(char.is_ascii_uppercase() || char.is_ascii_digit() || char == '_'))
-        .rfind(|token| {
-            token.len() >= 6
-                && token.len() <= 64
-                && token.contains('_')
-                && token.starts_with(|c: char| c.is_ascii_uppercase())
-        })
-        .map(str::to_string)
-}
-
-fn bounded_code(value: Option<&str>) -> String {
-    value
-        .filter(|code| {
-            !code.is_empty()
-                && code.len() <= 64
-                && code
-                    .bytes()
-                    .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_')
-        })
-        .unwrap_or("CONTROL_REQUEST_FAILED")
-        .to_string()
-}
-
-fn bounded_message(value: Option<&str>) -> String {
-    let message = value.unwrap_or("control request failed");
-    message
-        .chars()
-        .filter(|char| !char.is_control())
-        .take(512)
-        .collect()
-}
-
-pub fn parse_rpc_response(status: u16, bytes: &[u8]) -> BridgeResult<Value> {
-    let mut value: Value = serde_json::from_slice(bytes).map_err(|_| {
-        BridgeError::new(
-            "CONTROL_INVALID_RESPONSE",
-            "control response JSON is invalid",
-        )
-        .with_status(status)
-    })?;
-    if (200..300).contains(&status) && value.get("ok").and_then(Value::as_bool) == Some(true) {
-        return value
-            .as_object_mut()
-            .and_then(|object| object.remove("result"))
-            .ok_or_else(|| {
-                BridgeError::new(
-                    "CONTROL_INVALID_RESPONSE",
-                    "control response result is missing",
-                )
-            });
-    }
-    let error = value.get("error");
-    let (code, message) = match error {
-        Some(Value::String(code)) => (Some(code.as_str()), None),
-        Some(Value::Object(object)) => (
-            object.get("code").and_then(Value::as_str),
-            object.get("message").and_then(Value::as_str),
-        ),
-        _ => (None, None),
-    };
-    Err(BridgeError::new(bounded_code(code), bounded_message(message)).with_status(status))
 }
 
 #[cfg(test)]

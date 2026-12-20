@@ -50,7 +50,7 @@ pub struct CustomScreen {
 }
 
 fn invalid(message: &str) -> BridgeError {
-    BridgeError::new("CUSTOM_SCREEN_INVALID_INPUT", message).with_status(400)
+    BridgeError::invalid("CUSTOM_SCREEN_INVALID_INPUT", message).with_status(400)
 }
 
 fn failed() -> BridgeError {
