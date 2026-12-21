@@ -16,7 +16,7 @@ import {
 import { set, startSelection, toast, useApp } from "../../app/store"
 import { createWorktreeThread } from "../../app/workflows"
 import { toHostError } from "../../host"
-import { relativeTime, timeAgo } from "../../lib/format"
+import { relativeTime, shortcut, timeAgo } from "../../lib/format"
 import type { Project } from "../../app/persist"
 import type { IssueEntry, IssueMeta } from "../../protocol/schemas"
 import { Button, cx, EmptyState, IconButton, Menu, ProjectBadge, Select, Spinner, useTicker, type MenuEntry } from "../common"
@@ -1200,7 +1200,7 @@ function IssueDetailPane({
                     }}
                   />
                   <div className="issues-composer-foot">
-                    <span className="issues-composer-hint">⌘↵ to comment</span>
+                    <span className="issues-composer-hint">{shortcut("mod+enter")} to comment</span>
                     <Button
                       type="submit"
                       size="sm"

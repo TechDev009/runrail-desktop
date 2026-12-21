@@ -206,14 +206,14 @@
   text-overflow: ellipsis;
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
 .reviews-meta-item {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--sp-3);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -353,7 +353,7 @@
 .issues-bar-status {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--sp-5);
   height: 22px;
   padding: 0 var(--sp-8);
   border-radius: var(--radius-full);
@@ -375,9 +375,9 @@
 .issues-bar-link {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-6);
   min-width: 0;
-  padding: 3px var(--sp-6);
+  padding: var(--sp-3) var(--sp-6);
   margin: -3px 0;
   border-radius: var(--radius-sm);
   color: var(--text);
@@ -521,7 +521,7 @@
 .reviews-heading {
   margin: var(--sp-8) 0 var(--sp-8);
   color: var(--text);
-  font-size: 20px;
+  font-size: var(--fs-xl);
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.3;
@@ -544,15 +544,15 @@
 .reviews-branch-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--sp-5);
   max-width: 100%;
-  padding: 2px var(--sp-8);
+  padding: var(--sp-2) var(--sp-8);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   overflow: hidden;
 }
 
@@ -610,7 +610,7 @@
   gap: var(--sp-8);
   margin: 0;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -646,7 +646,7 @@
   align-items: center;
   gap: var(--sp-8);
   min-width: 0;
-  padding: 3px 0;
+  padding: var(--sp-3) 0;
 }
 
 .reviews-person-name {
@@ -1289,13 +1289,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--sp-4);
   border-radius: var(--radius-full);
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 10px;
+  font-size: var(--fs-xs);
+  line-height: 1;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -1303,7 +1304,7 @@
 .issues-close-group {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--sp-2);
 }
 
 .issues-comment-count {
@@ -1448,7 +1449,7 @@
   justify-content: space-between;
   gap: var(--sp-8);
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1487,7 +1488,7 @@
   gap: var(--sp-8);
   margin: 0;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1524,11 +1525,12 @@
   justify-content: center;
   min-width: 18px;
   height: 18px;
-  padding: 0 5px;
+  padding: 0 var(--sp-5);
   border-radius: var(--radius-full);
   background: var(--surface-3);
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
+  line-height: 1;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -1567,12 +1569,12 @@
 }
 
 .reviews-feedback-loc {
-  padding: 1px 6px;
+  padding: 1px var(--sp-6);
   border-radius: var(--radius-xs);
   background: var(--surface-3);
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .issues-comment-body {
@@ -1640,7 +1642,7 @@
 
 .issues-composer-hint {
   color: var(--text-4);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .review-comment-body {

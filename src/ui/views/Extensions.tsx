@@ -471,8 +471,12 @@ function Plugins({
             <div className="ext-title">
               <span className="ext-name">Pi extensions</span>
               {piStatus.revision !== undefined && <span className="ext-version">{piStatus.revision}</span>}
-              <span className={cx("pill", piStatus.available ? "is-ok" : "is-muted")}>{piStatus.available ? `${piStatus.extensions.length} loaded` : "Inactive"}</span>
-              {piStatus.discovered.length > 0 && <span className="chip">{piStatus.discovered.length} discovered</span>}
+              {piStatus.available ? (
+                <span className="pill is-ok">{piStatus.extensions.length} loaded</span>
+              ) : piStatus.discovered.length > 0 ? (
+                <span className="pill is-ok">{piStatus.discovered.length} found</span>
+              ) : null}
+              {piStatus.available && piStatus.discovered.length > 0 && <span className="chip">{piStatus.discovered.length} discovered</span>}
               {piStatus.tools.length > 0 && <span className="chip">{piStatus.tools.filter((tool) => tool.active).length}/{piStatus.tools.length} tools active</span>}
               {piStatus.commands.length > 0 && <span className="chip">{piStatus.commands.length} commands</span>}
               {piStatus.shortcuts.length > 0 && <span className="chip">{piStatus.shortcuts.length} shortcuts</span>}
@@ -482,8 +486,9 @@ function Plugins({
               {piStatus.entriesCount > 0 && <span className="chip">{piStatus.entriesCount} entries</span>}
             </div>
             <p className="ext-desc">
-              Runs in the Runrail native engine and Pi pass-through (not Claude Code).
-              {!piStatus.available ? " Switch this thread to the Runrail native engine to activate extensions here." : ""}
+              {piStatus.available
+                ? "Runs in the Runrail native engine and Pi pass-through (not Claude Code)."
+                : "Discovered from .pi/extensions and .pi/agent/extensions. Loaded automatically in Runrail (native) and Pi pass-through threads (not Claude Code)."}
             </p>
             {(piStatus.ui?.title !== undefined || piStatus.ui?.theme !== undefined || piStatus.ui?.workingMessage !== undefined || piStatus.ui?.header !== undefined) && (
               <p className="ext-desc">
@@ -504,14 +509,16 @@ function Plugins({
                       <span className="ext-name">{ext.id}</span>
                       {ext.path !== undefined && <span className="ext-desc" style={{ margin: 0 }}>{ext.path}</span>}
                     </span>
-                    <Button
-                      size="sm"
-                      disabled={!piStatus.available || piActionBusy !== undefined}
-                      loading={piActionBusy === `deactivate:${ext.id}`}
-                      onClick={() => void runPiAction(`deactivate:${ext.id}`, "plugin.pi.deactivate", { id: ext.id }, `Deactivated ${ext.id}`)}
-                    >
-                      Deactivate
-                    </Button>
+                    {piStatus.available && (
+                      <Button
+                        size="sm"
+                        disabled={piActionBusy !== undefined}
+                        loading={piActionBusy === `deactivate:${ext.id}`}
+                        onClick={() => void runPiAction(`deactivate:${ext.id}`, "plugin.pi.deactivate", { id: ext.id }, `Deactivated ${ext.id}`)}
+                      >
+                        Deactivate
+                      </Button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -528,15 +535,16 @@ function Plugins({
                         <span className="chip">discovered</span>
                         <span className="ext-desc" style={{ margin: 0 }}>{extPath}</span>
                       </span>
-                      <Button
-                        size="sm"
-                        disabled={!piStatus.available || piActionBusy !== undefined}
-                        loading={piActionBusy === `activate:${extPath}`}
-                        title={!piStatus.available ? "Requires the Runrail native engine" : undefined}
-                        onClick={() => activatePiExtension(extPath)}
-                      >
-                        Activate
-                      </Button>
+                      {piStatus.available && (
+                        <Button
+                          size="sm"
+                          disabled={piActionBusy !== undefined}
+                          loading={piActionBusy === `activate:${extPath}`}
+                          onClick={() => activatePiExtension(extPath)}
+                        >
+                          Activate
+                        </Button>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -563,6 +571,11 @@ function Plugins({
             )}
           </div>
           <div className="ext-actions">
+            {hideToolbarActions && (
+              <Button size="sm" icon={piBusy ? <Spinner size={12} /> : <Box size={13} />} disabled={piBusy} onClick={() => void inspectPiPackage()}>
+                Check Pi package…
+              </Button>
+            )}
             {piStatus.available && piStatus.extensions.length > 0 && (
               <Button
                 size="sm"

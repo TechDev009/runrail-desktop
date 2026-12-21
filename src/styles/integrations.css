@@ -263,6 +263,17 @@
   margin-top: var(--sp-12);
 }
 
+.integrations-extensions .view-body {
+  padding: 0;
+  overflow-y: visible;
+}
+
+.integrations-extensions .view-body > * {
+  max-width: none;
+  margin-left: 0;
+  margin-right: 0;
+}
+
 .extensions-toolbar {
   display: flex;
   flex-direction: column;
