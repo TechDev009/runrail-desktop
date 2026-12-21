@@ -33,6 +33,8 @@ All notable changes to Runrail Desktop will be documented here.
   with a capability-gated host bridge.
 - Apply Orca themes to the Runrail theme system and load Orca syntax definitions
   into the editor.
+- Add MCP Registry and Skills Marketplace tabs to Extensions, and add an Open
+  Source Libraries settings page with generated web, engine, and desktop licenses.
 
 ## [0.6.0] - 2026-12-19
 
