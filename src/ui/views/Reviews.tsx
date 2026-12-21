@@ -24,7 +24,12 @@ import {
   setReviewTab,
   setReviewTeam,
   threadForPullRequest,
+  clearDraftReview,
+  draftReviewKey,
+  isDraftReviewStale,
+  markDraftFinding,
   toggleViewed,
+  useDraftReviews,
   useReviews,
   viewedKey,
   type ReviewGroup,
@@ -571,6 +576,7 @@ function Summary({ detail, refOf, onOpenFile }: { readonly detail: ReviewDetail;
         </section>
 
         <ReviewFindings detail={detail} refOf={refOf} onOpenFile={onOpenFile} />
+        <DraftReviewFindings detail={detail} refOf={refOf} onOpenFile={onOpenFile} />
 
         <section className="issues-section-card issues-body-card">
           <h2 className="issues-section-heading">Description</h2>
@@ -625,6 +631,100 @@ function Summary({ detail, refOf, onOpenFile }: { readonly detail: ReviewDetail;
         )}
       </div>
     </div>
+  )
+}
+
+function DraftReviewFindings({
+  detail,
+  refOf,
+  onOpenFile,
+}: {
+  readonly detail: ReviewDetail
+  readonly refOf: ReviewRef
+  readonly onOpenFile: (path: string) => void
+}) {
+  const drafts = useDraftReviews((state) => state.drafts)
+  const prefix = `${reviewKey(refOf)}@`.toLowerCase()
+  const exactKey = detail.headCommit === undefined ? undefined : draftReviewKey(refOf, detail.headCommit)
+  const draft =
+    (exactKey !== undefined ? drafts[exactKey] : undefined) ??
+    Object.values(drafts)
+      .filter((entry) => entry.key.startsWith(prefix))
+      .sort((a, b) => b.createdAt - a.createdAt)[0]
+  if (draft === undefined) return null
+  const stale = isDraftReviewStale(draft, detail.headCommit)
+  const includedCount = draft.findings.filter((_, index) => draft.marks[index] === "included").length
+  return (
+    <section className="issues-section-card issues-comments-card" aria-label="Draft workflow review">
+      <h2 className="issues-section-heading">
+        <span>Draft review</span>
+        <Badge tone={stale ? "amber" : "gray"}>{stale ? "Stale" : draft.source === "workflow" ? "Workflow" : "Draft"}</Badge>
+        {draft.findings.length > 0 && (
+          <span className="reviews-section-count">
+            {includedCount}/{draft.findings.length} included
+          </span>
+        )}
+        <span className="agents-spacer" />
+        <Button size="sm" variant="secondary" onClick={() => clearDraftReview(draft.ref, draft.headCommit)}>
+          Clear draft
+        </Button>
+      </h2>
+      {stale && (
+        <p className="issues-comment-hint">
+          This draft was generated for an earlier commit ({draft.headCommit.slice(0, 7)}). Re-run the review before posting to GitHub.
+        </p>
+      )}
+      {draft.summary !== undefined && <p className="reviews-line">{draft.summary}</p>}
+      {draft.findings.length === 0 ? (
+        <p className="muted issues-meta-empty">No findings recorded in this draft.</p>
+      ) : (
+        <div className="issues-comment-list">
+          {draft.findings.map((finding, index) => {
+            const mark = draft.marks[index]
+            return (
+              <div key={`${draft.key}:${String(index)}`} className="issues-comment-card">
+                <div className="issues-comment-head">
+                  <Badge tone={finding.severity === "high" ? "red" : finding.severity === "medium" ? "amber" : "gray"}>
+                    {finding.severity}
+                  </Badge>
+                  <span className="issues-comment-author">{finding.title}</span>
+                  {finding.path !== undefined && (
+                    <button type="button" className="link-button" onClick={() => onOpenFile(finding.path!)}>
+                      <code className="reviews-feedback-loc">
+                        {finding.path}
+                        {finding.line === undefined ? "" : `:${String(finding.line)}`}
+                      </code>
+                    </button>
+                  )}
+                  {mark !== undefined && <Badge tone={mark === "included" ? "green" : "gray"}>{mark === "included" ? "Included" : "Dismissed"}</Badge>}
+                </div>
+                {finding.body !== undefined && (
+                  <div className="issues-comment-body">
+                    <Markdown text={finding.body} />
+                  </div>
+                )}
+                <div className="issues-comment-actions">
+                  <Button
+                    size="sm"
+                    variant={mark === "included" ? "primary" : "secondary"}
+                    onClick={() => markDraftFinding(draft.ref, draft.headCommit, index, mark === "included" ? undefined : "included")}
+                  >
+                    {mark === "included" ? "Included" : "Include"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => markDraftFinding(draft.ref, draft.headCommit, index, mark === "dismissed" ? undefined : "dismissed")}
+                  >
+                    {mark === "dismissed" ? "Undo dismiss" : "Dismiss"}
+                  </Button>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </section>
   )
 }
 

@@ -55,7 +55,7 @@ export function branchView(status: GitStatus | undefined, worktree: ThreadWorktr
   if (status?.initial === true) return { label: `${branch} · no commits`, worktree: worktree !== undefined, title: `${branch} has no commits yet` }
   if (worktree === undefined) return withCounts({ label: branch, worktree: false, title: tracking })
   const base = worktree.base
-  const from = base === undefined ? "" : base.kind === "pr" ? ` · PR #${String(base.number)}` : base.kind === "issue" ? ` · Issue #${String(base.number)}` : ` · from ${base.name}`
+  const from = base === undefined ? "" : base.kind === "pr" ? ` · PR #${String(base.number)}` : base.kind === "issue" ? ` · Issue #${String(base.number)}` : base.kind === "linear" ? ` · ${base.identifier}` : ` · from ${base.name}`
   return withCounts({ label: `Worktree${from}`, worktree: true, title: `Worktree on ${tracking}\n${worktree.path}` })
 }
 

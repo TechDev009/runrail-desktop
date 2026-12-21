@@ -54,6 +54,7 @@ import { toHostError } from "../../host"
 import { duration, timeAgo } from "../../lib/format"
 import { isWorkflowEvalEligible, type SetupInfo, type SetupRole, type WorkflowInfo, type WorkflowRun, type WorkflowRunRecord, type WorkflowSchedule, type WorkflowStep, type WorkflowTemplate, type WorkflowTrigger } from "../../protocol/schemas"
 import { Button, CopyButton, cx, EmptyState, IconButton, Menu, ProjectBadge, Segmented, Select, Spinner, Tabs, Toggle, useTicker } from "../common"
+import { buildWorkflowGraph } from "../../app/workflowGraph"
 import { templateDraft, WORKFLOW_TEMPLATES } from "../../app/workflowTemplates"
 import { RunsOnSelect } from "../RunsOnSelect"
 import { ProjectPicker } from "./ProjectPicker"
@@ -733,6 +734,53 @@ function stepLine(step: WorkflowStep, setups: readonly SetupInfo[]): string {
   }
 }
 
+function WorkflowFlowPreview({ draft }: { readonly draft: WorkflowDraft }) {
+  const graph = useMemo(
+    () =>
+      buildWorkflowGraph(
+        draft.trigger.kind,
+        draft.steps.map((step) => ({
+          id: step.id,
+          kind: step.kind,
+          title: step.title,
+          ...(step.kind === "agent" && step.readOnly === true ? { readOnly: true as const } : {}),
+          ...(step.kind === "decision" ? { stopWhen: step.stopWhen } : {}),
+          ...(step.kind === "check" && step.retry !== undefined ? { retry: step.retry } : {}),
+        })),
+      ),
+    [draft.trigger.kind, draft.steps],
+  )
+  const retryEdges = graph.edges.filter((edge) => edge.kind === "retry")
+  const branchEdges = graph.edges.filter((edge) => edge.kind === "branch")
+  return (
+    <details className="workflows-advanced">
+      <summary>Flow overview ({graph.nodes.length} nodes · {graph.edges.length} links)</summary>
+      <div className="agents-row" role="list" aria-label="Workflow graph preview">
+        {graph.nodes.map((node, index) => (
+          <span key={node.id} role="listitem" className="agents-row">
+            {index > 0 && <CornerDownRight size={12} className="muted" aria-hidden />}
+            <span className={cx("workflows-chip", node.readOnly === true && "is-on")}>{node.label}</span>
+          </span>
+        ))}
+      </div>
+      {(branchEdges.length > 0 || retryEdges.length > 0) && (
+        <div className="agents-row">
+          {branchEdges.map((edge) => (
+            <span key={`b:${edge.from}:${edge.to}`} className="workflows-side">
+              <CornerDownRight size={12} aria-hidden /> {edge.from} → {edge.to} ({edge.label ?? "branch"})
+            </span>
+          ))}
+          {retryEdges.map((edge) => (
+            <span key={`r:${edge.from}:${edge.to}`} className="workflows-side">
+              <Repeat size={12} aria-hidden /> {edge.from} → {edge.to} ({edge.label ?? "retry"})
+            </span>
+          ))}
+        </div>
+      )}
+    </details>
+  )
+}
+
 function WorkflowBuilder({
   projectId,
   draft,
@@ -774,6 +822,7 @@ function WorkflowBuilder({
       <section className="workflows-inspector" aria-label="Workflow basics">
         <TriggerFields draft={draft} projectId={projectId} onChange={onChange} />
       </section>
+      <WorkflowFlowPreview draft={draft} />
       <ol className="workflows-flow" aria-label="Steps">
         {draft.steps.map((step, index) => {
           const isOpen = focus === step.id

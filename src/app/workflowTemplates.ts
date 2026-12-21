@@ -17,7 +17,7 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
   {
     id: "review-prs",
     name: "Review new pull requests",
-    summary: "When a pull request is opened or gets a new commit, an agent reads it in a worktree of its own and writes findings, once per commit. It skips drafts and very large pull requests, cannot edit files or run commands, and posts nothing.",
+    summary: "When a pull request is opened or gets a new commit, an agent reads it in a worktree of its own and saves draft findings in the Reviews inbox once per commit. It skips drafts and very large pull requests, cannot edit files or run commands, and posts nothing unless you confirm.",
   },
   {
     id: "model-relay",
@@ -54,7 +54,7 @@ export function templateDraft(id: string | undefined, runsOn: SetupRole, git: bo
             FINDINGS_FORMAT,
           ].join("\n\n"),
         },
-        { id: "tell", kind: "action", action: "notify", title: "Tell me", text: "The review of {pr} is ready in Workflows." },
+        { id: "tell", kind: "action", action: "notify", title: "Tell me", text: "The draft review of {pr} is ready in Reviews." },
       ],
       budget: { maxMinutes: 30 },
     }
@@ -63,7 +63,7 @@ export function templateDraft(id: string | undefined, runsOn: SetupRole, git: bo
     return {
       id: `wf-relay-${stamp}`,
       name: "Plan, build, review",
-      description: "Each step can run on a different model or tool. They share one worktree, so later steps see the files earlier ones wrote.",
+      description: "Structured Tag Team relay: each step can run on a different model or tool in one shared worktree, passing bounded context across legs with clean stop boundaries.",
       state: "off",
       trigger: { kind: "manual" },
       where,
@@ -72,15 +72,16 @@ export function templateDraft(id: string | undefined, runsOn: SetupRole, git: bo
           id: "plan",
           kind: "agent",
           title: "Plan",
-          runsOn: { ...runsOn, access: "auto-edit" },
-          prompt: "Task: replace this line with what you want done.\n\nRead the project and write a short numbered plan to PLAN-RELAY.md in the repository root. Change nothing else.",
+          runsOn: { ...runsOn, access: "ask" },
+          readOnly: true,
+          prompt: "Task: replace this line with what you want done.\n\nInspect the project read-only and output a concise numbered plan with concrete file targets and verification steps.",
         },
         {
           id: "build",
           kind: "agent",
           title: "Build",
           runsOn: { ...runsOn, access: "auto-edit" },
-          prompt: "Read PLAN-RELAY.md in the repository root and carry out the plan. Run the project's tests when you finish.",
+          prompt: "Carry out the approved plan from the previous leg in this worktree. Run the project's checks when you finish and summarize changed files and results.",
         },
         {
           id: "review",
@@ -88,7 +89,7 @@ export function templateDraft(id: string | undefined, runsOn: SetupRole, git: bo
           title: "Review",
           runsOn: { ...runsOn, access: "ask" },
           readOnly: true,
-          prompt: ["Review the changes made in this worktree against PLAN-RELAY.md. Do not edit anything.", FINDINGS_FORMAT].join("\n\n"),
+          prompt: ["Review the changes made in this worktree against the plan from the earlier legs. Do not edit anything.", FINDINGS_FORMAT].join("\n\n"),
         },
       ],
       budget: { maxMinutes: 120 },
