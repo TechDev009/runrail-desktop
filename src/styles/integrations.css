@@ -277,8 +277,13 @@
   gap: var(--sp-12);
 }
 
-.extensions-toolbar .search-field {
+.extensions-toolbar .search-field,
+.settings-page > .search-field {
   flex: none;
+}
+
+.settings-page > .search-field {
+  margin-top: var(--sp-12);
 }
 
 .agents-note[data-setting="connectors-signin"] {

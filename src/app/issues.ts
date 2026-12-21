@@ -1,5 +1,6 @@
 import { HostError } from "../host"
-import { IssueListSchema, IssueMetaSchema, IssueViewSchema, IssueWriteResultSchema, parseOr, type IssueEntry, type IssueMeta, type IssueWriteResult } from "../protocol/schemas"
+import { IssueListSchema, IssueMetaSchema, IssueSearchSchema, IssueViewSchema, IssueWriteResultSchema, parseOr, type IssueEntry, type IssueMeta, type IssueSearch, type IssueWriteResult } from "../protocol/schemas"
+import { systemRpc } from "./connections"
 import { projectRpc } from "./engines"
 
 /** The words an issue-started thread opens with when the person typed none. */
@@ -46,6 +47,26 @@ export interface IssueListResult {
   readonly owner: string
   readonly repo: string
   readonly issues: readonly IssueEntry[]
+}
+
+export interface SearchIssuesFilter extends ListIssuesFilter {
+  readonly repos?: readonly string[]
+  readonly host?: string
+}
+
+/** Searches issues across all local and remote GitHub repositories the user's `gh` account can see. */
+export async function searchIssues(filter: SearchIssuesFilter = {}): Promise<IssueSearch> {
+  const params: Record<string, unknown> = {}
+  if (filter.host !== undefined) params.host = filter.host
+  if (filter.state !== undefined) params.state = filter.state
+  if (filter.labels !== undefined && filter.labels.length > 0) params.labels = [...filter.labels]
+  if (filter.assignee !== undefined && filter.assignee.trim().length > 0) params.assignee = filter.assignee.trim()
+  if (filter.repos !== undefined && filter.repos.length > 0) params.repos = [...filter.repos]
+  if (filter.search !== undefined && filter.search.trim().length > 0) params.query = filter.search.trim()
+  if (filter.limit !== undefined) params.limit = filter.limit
+  const read = parseOr(IssueSearchSchema, await systemRpc("git.issue.search", params))
+  if (read === undefined) throw new HostError("CONTROL_INVALID_RESPONSE", "issue search response was malformed")
+  return read
 }
 
 /** Lists issues for a project through its quiet engine. */

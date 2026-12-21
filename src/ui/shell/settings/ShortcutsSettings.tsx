@@ -3,7 +3,7 @@ import { useState } from "react"
 import { useApp } from "../../../app/store"
 import { Kbd } from "../../common"
 import { SHORTCUTS } from "../shortcuts"
-import { Head } from "./shared"
+import { Head, Section } from "./shared"
 
 export function Shortcuts() {
   const sendKey = useApp((state) => state.prefs.sendKey)
@@ -45,24 +45,18 @@ export function Shortcuts() {
         </div>
       ) : (
         sections.map((section) => (
-          <section key={section.title}>
-            <h3>
-              <span>{section.title}</span>
-              <span className="settings-pill is-count">{section.items.length}</span>
-            </h3>
-            <div className="settings-card">
-              <dl className="shortcut-list">
-                {section.items.map((item) => (
-                  <div key={item.id} className="shortcut-row">
-                    <dt>{item.label}</dt>
-                    <dd>
-                      <Kbd keys={item.keys} />
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          </section>
+          <Section key={section.title} title={section.title} count={section.items.length}>
+            <dl className="shortcut-list">
+              {section.items.map((item) => (
+                <div key={item.id} className="shortcut-row">
+                  <dt>{item.label}</dt>
+                  <dd>
+                    <Kbd keys={item.keys} />
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </Section>
         ))
       )}
     </div>

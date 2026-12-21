@@ -68,11 +68,23 @@ export function ExtensionsView({
   projectId: wantedProjectId,
   tab: controlledTab,
   hideTabs = false,
+  hideToolbarActions = false,
+  installOpen,
+  onInstallOpenChange,
+  verifySignal = 0,
+  onVerifyLoadingChange,
+  onCountsChange,
 }: {
   readonly embedded?: boolean
   readonly projectId?: string | undefined
   readonly tab?: Tab | undefined
   readonly hideTabs?: boolean | undefined
+  readonly hideToolbarActions?: boolean | undefined
+  readonly installOpen?: boolean | undefined
+  readonly onInstallOpenChange?: (open: boolean) => void
+  readonly verifySignal?: number | undefined
+  readonly onVerifyLoadingChange?: (loading: boolean) => void
+  readonly onCountsChange?: (counts: { readonly plugins: number | undefined; readonly packages: number | undefined }) => void
 } = {}) {
   const projects = useApp((state) => state.projects)
   const activeProjectId = useApp((state) => state.layout.activeProjectId)
@@ -83,6 +95,13 @@ export function ExtensionsView({
   const [query, setQuery] = useState("")
   const plugins = useListing(projectId, "plugin.list", parsePlugins)
   const packages = useListing(projectId, "package.list", parsePackages)
+
+  useEffect(() => {
+    onCountsChange?.({
+      plugins: plugins.loading && plugins.items.length === 0 ? undefined : plugins.items.length,
+      packages: packages.loading && packages.items.length === 0 ? undefined : packages.items.length,
+    })
+  }, [plugins.loading, plugins.items.length, packages.loading, packages.items.length, onCountsChange])
 
   useEffect(() => {
     if (wantedProjectId !== undefined) setProjectId(wantedProjectId)
@@ -137,8 +156,28 @@ export function ExtensionsView({
         </div>
       </div>
       <div className="view-body">
-        {tab === "plugins" && <Plugins projectId={projectId} listing={plugins} query={query} />}
-        {tab === "packages" && <Packages projectId={projectId} listing={packages} query={query} />}
+        {tab === "plugins" && (
+          <Plugins
+            projectId={projectId}
+            listing={plugins}
+            query={query}
+            hideToolbarActions={hideToolbarActions}
+            installOpen={installOpen}
+            onInstallOpenChange={onInstallOpenChange}
+          />
+        )}
+        {tab === "packages" && (
+          <Packages
+            projectId={projectId}
+            listing={packages}
+            query={query}
+            hideToolbarActions={hideToolbarActions}
+            installOpen={installOpen}
+            onInstallOpenChange={onInstallOpenChange}
+            verifySignal={verifySignal}
+            onVerifyLoadingChange={onVerifyLoadingChange}
+          />
+        )}
       </div>
     </div>
   )
@@ -178,16 +217,35 @@ function ListState<T>({ listing, kind, empty, children }: { readonly listing: Li
   return <>{children}</>
 }
 
-function InstallBar({ label, onInstall }: { readonly label: string; readonly onInstall: (source: string) => Promise<void> }) {
-  const [open, setOpen] = useState(false)
+function InstallBar({
+  label,
+  onInstall,
+  open: controlledOpen,
+  onOpenChange,
+  hideTrigger = false,
+}: {
+  readonly label: string
+  readonly onInstall: (source: string) => Promise<void>
+  readonly open?: boolean | undefined
+  readonly onOpenChange?: (open: boolean) => void
+  readonly hideTrigger?: boolean | undefined
+}) {
+  const [internalOpen, setInternalOpen] = useState(false)
+  const open = controlledOpen ?? internalOpen
+  const setOpen = (next: boolean): void => {
+    setInternalOpen(next)
+    onOpenChange?.(next)
+  }
   const [source, setSource] = useState("")
   const [busy, setBusy] = useState(false)
-  if (!open)
+  if (!open) {
+    if (hideTrigger) return null
     return (
       <Button size="sm" variant="secondary" icon={<Plus size={14} />} onClick={() => setOpen(true)}>
         Install {label}
       </Button>
     )
+  }
   const submit = async (): Promise<void> => {
     if (source.trim().length === 0) return
     setBusy(true)
@@ -229,7 +287,21 @@ function InstallBar({ label, onInstall }: { readonly label: string; readonly onI
   )
 }
 
-function Plugins({ projectId, listing, query }: { readonly projectId: string; readonly listing: Listing<PluginEntry>; readonly query: string }) {
+function Plugins({
+  projectId,
+  listing,
+  query,
+  hideToolbarActions = false,
+  installOpen,
+  onInstallOpenChange,
+}: {
+  readonly projectId: string
+  readonly listing: Listing<PluginEntry>
+  readonly query: string
+  readonly hideToolbarActions?: boolean
+  readonly installOpen?: boolean | undefined
+  readonly onInstallOpenChange?: (open: boolean) => void
+}) {
   const [busy, setBusy] = useState<string | undefined>()
   const visible = useMemo(() => filterBy(listing.items, query, (item) => `${item.manifest.id} ${item.manifest.description ?? ""}`), [listing.items, query])
 
@@ -253,6 +325,9 @@ function Plugins({ projectId, listing, query }: { readonly projectId: string; re
         <p className="ext-lead">Plugins add tools, commands, and hooks to the agent. Each package is integrity-checked before it loads; updates keep the previous version for rollback.</p>
         <InstallBar
           label="plugin"
+          hideTrigger={hideToolbarActions}
+          open={installOpen}
+          onOpenChange={onInstallOpenChange}
           onInstall={async (source) => {
             try {
               await projectRpc(projectId, "plugin.install", { source })
@@ -385,7 +460,25 @@ function Plugins({ projectId, listing, query }: { readonly projectId: string; re
   )
 }
 
-function Packages({ projectId, listing, query }: { readonly projectId: string; readonly listing: Listing<PackageEntry>; readonly query: string }) {
+function Packages({
+  projectId,
+  listing,
+  query,
+  hideToolbarActions = false,
+  installOpen,
+  onInstallOpenChange,
+  verifySignal = 0,
+  onVerifyLoadingChange,
+}: {
+  readonly projectId: string
+  readonly listing: Listing<PackageEntry>
+  readonly query: string
+  readonly hideToolbarActions?: boolean
+  readonly installOpen?: boolean | undefined
+  readonly onInstallOpenChange?: (open: boolean) => void
+  readonly verifySignal?: number
+  readonly onVerifyLoadingChange?: (loading: boolean) => void
+}) {
   const [busy, setBusy] = useState<string | undefined>()
   const [verify, setVerify] = useState<{ loading: boolean; results?: readonly { id: string; integrity: string; signature?: string }[] }>({ loading: false })
   const visible = useMemo(() => filterBy(listing.items, query, (item) => `${item.manifest.displayName ?? item.manifest.id} ${item.manifest.description ?? ""} ${(item.manifest.tags ?? []).join(" ")}`), [listing.items, query])
@@ -405,8 +498,9 @@ function Packages({ projectId, listing, query }: { readonly projectId: string; r
     }
   }
 
-  const runVerify = async (): Promise<void> => {
+  const runVerify = useCallback(async (): Promise<void> => {
     setVerify({ loading: true })
+    onVerifyLoadingChange?.(true)
     try {
       const value = await projectRpc(projectId, "package.verify")
       const list = Array.isArray(value) ? value : Array.isArray((value as { packages?: unknown }).packages) ? (value as { packages: unknown[] }).packages : []
@@ -421,18 +515,29 @@ function Packages({ projectId, listing, query }: { readonly projectId: string; r
     } catch (error) {
       setVerify({ loading: false })
       toast("error", explain(error))
+    } finally {
+      onVerifyLoadingChange?.(false)
     }
-  }
+  }, [projectId, onVerifyLoadingChange])
+
+  useEffect(() => {
+    if (verifySignal > 0 && listing.items.length > 0) void runVerify()
+  }, [verifySignal]) // eslint-disable-line react-hooks/exhaustive-deps -- run only when header Verify all button is clicked
 
   return (
     <section className="ext-section">
       <div className="ext-toolbar">
         <p className="ext-lead">Packages bundle skills, prompts, agents, and plugins. Activation checks the lockfile and each package's digest.</p>
-        <Button size="sm" icon={<ShieldCheck size={14} />} loading={verify.loading} disabled={listing.items.length === 0} onClick={() => void runVerify()}>
-          Verify all
-        </Button>
+        {!hideToolbarActions && (
+          <Button size="sm" icon={<ShieldCheck size={14} />} loading={verify.loading} disabled={listing.items.length === 0} onClick={() => void runVerify()}>
+            Verify all
+          </Button>
+        )}
         <InstallBar
           label="package"
+          hideTrigger={hideToolbarActions}
+          open={installOpen}
+          onOpenChange={onInstallOpenChange}
           onInstall={async (source) => {
             try {
               await projectRpc(projectId, "package.install", { source })

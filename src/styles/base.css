@@ -803,7 +803,7 @@ select:focus-visible {
 .callout {
   display: flex;
   gap: var(--sp-10);
-  align-items: flex-start;
+  align-items: center;
   padding: var(--sp-10) var(--sp-12);
   border-radius: var(--radius);
   border: 1px solid var(--border);
@@ -962,21 +962,22 @@ select:focus-visible {
 
 /* ---------- Page tabs ---------- */
 
-/* Plain labels on a hairline; the open one is underlined, and the line slides between them. */
+/* Refined underline tabs (Linear-style): subtle hover pill, pill counts, and a sliding accent ink bar. */
 .page-tabs {
   position: relative;
   display: flex;
   align-items: stretch;
-  gap: var(--sp-20);
+  gap: var(--sp-2);
   border-bottom: 1px solid var(--border);
 }
 
 .page-tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--sp-6);
   height: var(--control-h);
-  padding: 0 0 var(--sp-2);
+  padding: 0 var(--sp-10);
   color: var(--text-3);
   font-size: var(--fs-ui);
   font-weight: 500;
@@ -984,19 +985,56 @@ select:focus-visible {
   transition: color var(--t-fast) var(--ease);
 }
 
+.page-tab::before {
+  content: "";
+  position: absolute;
+  inset: var(--sp-4) 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  transition: background var(--t-fast) var(--ease);
+  pointer-events: none;
+}
+
+.page-tab > * {
+  position: relative;
+  z-index: 1;
+}
+
 .page-tab:hover {
-  color: var(--text-2);
+  color: var(--text);
+}
+
+.page-tab:hover::before {
+  background: var(--surface-hover);
 }
 
 .page-tab.is-active {
   color: var(--text);
+  font-weight: 600;
 }
 
 .page-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 var(--sp-6);
+  border-radius: var(--radius-full);
+  background: var(--surface-3);
   color: var(--text-3);
   font-size: var(--fs-xs);
-  font-weight: 400;
+  font-weight: 500;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
+  transition:
+    background var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease);
+}
+
+.page-tab.is-active .page-tab-count {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .page-tabs-ink {
@@ -1005,10 +1043,22 @@ select:focus-visible {
   bottom: -1px;
   height: 2px;
   border-radius: var(--radius-full);
-  background: var(--text);
+  background: var(--accent);
   transition:
     transform var(--t) var(--ease),
     width var(--t) var(--ease);
+}
+
+/* Before the ink bar is measured (first paint), the active underline still shows. */
+.page-tabs:not(.has-ink) .page-tab.is-active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,21 +1,17 @@
-import { Brain, CircleAlert, CircleDot, FileText, FolderOpen, Pencil, Pin, Plus, RefreshCw, Rss, Search, Settings2, Sparkles, Trash2, X } from "lucide-react"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { Brain, CircleAlert, Pencil, Pin, Plus, Search, Settings2, Sparkles, Trash2, X } from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { confirmAction } from "../../app/actions"
 import { useCatalog } from "../../app/catalog"
 import {
   addMemory,
-  addSource,
   forgetMemory,
   loadMemories,
   loadMemory,
   memoryLabel,
   readSettings,
   refreshMemoryStatus,
-  removeSource,
   saveSettings,
   setEmbeddingModel,
-  sourceEntries,
-  syncSource,
   testRecall,
   togglePin,
   updateMemory,
@@ -26,27 +22,22 @@ import {
 import { useMcpServers } from "../../app/mcp"
 import { useWords } from "../../app/platformWords"
 import { activeProject, set, setPrefs, toast, useApp } from "../../app/store"
-import { getHost, toHostError } from "../../host"
+import { toHostError } from "../../host"
 import { timeAgo } from "../../lib/format"
-import type { MemoryInfo, MemorySettings, MemorySourceInfo, RecallHitInfo } from "../../protocol/schemas"
+import type { MemoryInfo, MemorySettings, RecallHitInfo } from "../../protocol/schemas"
 import { Button, cx, EmptyState, IconButton, Select, Spinner, Tabs, Toggle, useTicker } from "../common"
 import { ProjectPicker } from "./ProjectPicker"
 
 /**
- * Memory: what Runrail remembers across all scopes, for this project, for the person,
- * and from external servers, the sources that feed it, and where it is kept.
+ * Memory: facts Runrail remembers per project and across all projects, plus recall settings.
  */
 
 type DisplayScope = "all" | ScopeName | "external"
-type OriginFilter = "all" | "curated" | "pinned" | "sources"
-type ViewMode = "browse" | "recall"
-type Selected = { readonly kind: "scope"; readonly scope: DisplayScope } | { readonly kind: "source"; readonly id: string } | { readonly kind: "add-source" } | { readonly kind: "settings" }
+type SettingsTab = "project" | "person" | "settings"
+type Selected = { readonly kind: "scope"; readonly scope: DisplayScope } | { readonly kind: "settings" }
 
-const SOURCE_ICONS = { folder: <FolderOpen size={14} />, github: <CircleDot size={14} />, feed: <Rss size={14} /> } as const
 const CURATED_KINDS: readonly SourceKind[] = ["manual", "suggested"]
-const SYNCED_KINDS: readonly SourceKind[] = ["folder", "github", "feed"]
 const PAGE_SIZE = 50
-const SOURCE_PAGE_SIZE = 50
 
 /** Memory section rendered inside Settings → Memory. */
 export function MemorySettingsSection() {
@@ -54,15 +45,24 @@ export function MemorySettingsSection() {
   const projects = useApp((state) => state.projects)
   const words = useWords()
   const [projectId, setProjectId] = useState(() => activeProject()?.id ?? projects[0]?.id)
+  const [tab, setTab] = useState<SettingsTab>("project")
+  const [addOpen, setAddOpen] = useState(false)
+  const [query, setQuery] = useState("")
   const { servers } = useMcpServers()
   const [settings, setSettings] = useState<MemorySettings>()
   const [savingProvider, setSavingProvider] = useState(false)
+  const memory = useMemory((state) => (projectId === undefined ? undefined : state.byProject[projectId]))
+  const now = useTicker(true, 30_000)
 
   useEffect(() => {
     if (projectId === undefined) return
     void loadMemory(projectId)
     void readSettings(projectId).then(setSettings)
   }, [projectId])
+
+  const counts = memory?.status?.counts
+  const projectCount = counts === undefined ? undefined : (counts.curatedProject ?? counts.project)
+  const personCount = counts === undefined ? undefined : (counts.curatedPerson ?? counts.person)
 
   const currentProviderValue = (() => {
     const provider = settings?.provider
@@ -101,28 +101,65 @@ export function MemorySettingsSection() {
 
   return (
     <div className="settings-page" data-setting="memory">
-      <h2>Memory</h2>
-      <p className="settings-lead">Facts Runrail remembers per project and across all your projects, plus synced note sources.</p>
-      <div className="setting-row" data-setting="memory-recall">
-        <div className="setting-text">
-          <div className="setting-label">Recall memories</div>
-          <div className="setting-hint">Attach pinned rules plus up to three memories a message shares words or meaning with, shown on the message.</div>
+      <div className="settings-head-row">
+        <div className="settings-title-wrap">
+          <h2>Memory</h2>
         </div>
-        <div className="setting-control">
-          <Toggle label="Recall memories" checked={prefs.memory.recall} onChange={(recall) => setPrefs({ memory: { ...prefs.memory, recall } })} />
-        </div>
+        {tab !== "settings" && projectId !== undefined && (
+          <div className="settings-head-actions">
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Plus size={14} />}
+              onClick={() => setAddOpen(true)}
+            >
+              Add memory
+            </Button>
+          </div>
+        )}
       </div>
-      <div className="setting-row" data-setting="memory-suggest">
-        <div className="setting-text">
-          <div className="setting-label">Offer to remember</div>
-          <div className="setting-hint">After two turns, offer to suggest facts to keep from a thread.</div>
+      <p className="settings-lead">Facts Runrail remembers per project and across all your projects.</p>
+
+      <Tabs
+        label="Memory sections"
+        value={tab}
+        onChange={(next) => {
+          setTab(next)
+          setAddOpen(false)
+        }}
+        options={[
+          { value: "project", label: "Project", ...(projectCount === undefined ? {} : { count: projectCount }) },
+          { value: "person", label: "Global", ...(personCount === undefined ? {} : { count: personCount }) },
+          { value: "settings", label: "Settings" },
+        ]}
+      />
+
+      {projectId === undefined ? (
+        <div className="agents-empty">
+          <EmptyState icon={<Brain size={20} />} title="Add a project first">
+            Memory is kept for each project and across all your projects. Add a project from the threads list.
+          </EmptyState>
         </div>
-        <div className="setting-control">
-          <Toggle label="Offer to remember" checked={prefs.memory.suggest} onChange={(suggest) => setPrefs({ memory: { ...prefs.memory, suggest } })} />
-        </div>
-      </div>
-      {projectId !== undefined && (
-        <>
+      ) : tab === "settings" ? (
+        <div className="memory-settings-tab">
+          <div className="setting-row" data-setting="memory-recall">
+            <div className="setting-text">
+              <div className="setting-label">Recall memories</div>
+              <div className="setting-hint">Attach pinned rules plus up to three memories a message shares words or meaning with, shown on the message.</div>
+            </div>
+            <div className="setting-control">
+              <Toggle label="Recall memories" checked={prefs.memory.recall} onChange={(recall) => setPrefs({ memory: { ...prefs.memory, recall } })} />
+            </div>
+          </div>
+          <div className="setting-row" data-setting="memory-suggest">
+            <div className="setting-text">
+              <div className="setting-label">Offer to remember</div>
+              <div className="setting-hint">After two turns, offer to suggest facts to keep from a thread.</div>
+            </div>
+            <div className="setting-control">
+              <Toggle label="Offer to remember" checked={prefs.memory.suggest} onChange={(suggest) => setPrefs({ memory: { ...prefs.memory, suggest } })} />
+            </div>
+          </div>
           <RecallByMeaning
             projectId={projectId}
             {...(settings?.embeddings === undefined ? {} : { choice: settings.embeddings })}
@@ -149,11 +186,55 @@ export function MemorySettingsSection() {
               </Select>
             </div>
           </div>
-        </>
+          <TestRecallPanel projectId={projectId} now={now} />
+        </div>
+      ) : (
+        <div className="memory-tab-body">
+          {memory?.state === "error" && <p className="agents-note is-error">{memory.message}</p>}
+          {addOpen && (
+            <QuickAddMemory
+              projectId={projectId}
+              scope={tab}
+              onAdded={() => setAddOpen(false)}
+              onCancel={() => setAddOpen(false)}
+            />
+          )}
+          <div className="memory-search-row">
+            {tab === "project" && projects.length > 1 && (
+              <Select label="Project" value={projectId} onChange={setProjectId}>
+                {projects.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+            <div className="search-field">
+              <Search size={14} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Search memories"
+                placeholder={tab === "project" ? "Search project memories…" : "Search global memories…"}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              {query.length > 0 && (
+                <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery("")}>
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+          </div>
+          <GroupedMemoryList
+            key={`${projectId}:${tab}`}
+            projectId={projectId}
+            scopes={[tab]}
+            query={query}
+            now={now}
+            emptyText={tab === "project" ? "Nothing remembered for this project yet." : "Nothing remembered globally yet."}
+          />
+        </div>
       )}
-      <div className="memory-settings-embed">
-        <MemoryView embedded projectId={projectId} onProjectChange={setProjectId} />
-      </div>
     </div>
   )
 }
@@ -162,12 +243,10 @@ export function MemoryView({
   projectId: wantedProjectId,
   scope: wantedScope,
   embedded = false,
-  onProjectChange,
 }: {
   readonly projectId?: string | undefined
   readonly scope?: DisplayScope | undefined
   readonly embedded?: boolean
-  readonly onProjectChange?: ((projectId: string) => void) | undefined
 } = {}) {
   const words = useWords()
   const projects = useApp((state) => state.projects)
@@ -198,105 +277,10 @@ export function MemoryView({
     )
 
   const counts = memory?.status?.counts
-  const totalCount = counts === undefined ? undefined : counts.project + counts.person
-  const curatedCount =
-    counts === undefined
-      ? undefined
-      : counts.curatedProject !== undefined && counts.curatedPerson !== undefined
-        ? counts.curatedProject + counts.curatedPerson
-        : totalCount
+  const projectCount = counts === undefined ? undefined : (counts.curatedProject ?? counts.project)
+  const personCount = counts === undefined ? undefined : (counts.curatedPerson ?? counts.person)
+  const totalCount = projectCount === undefined || personCount === undefined ? undefined : projectCount + personCount
   const externalCount = (memory?.memories ?? []).filter((item) => item.scope === "external").length
-  const sources = memory?.sources ?? []
-
-  if (embedded) {
-    const embeddedTab: "memories" | "sources" = selected.kind === "scope" ? "memories" : "sources"
-    const activeScope: DisplayScope = selected.kind === "scope" && selected.scope === "person" ? "person" : "project"
-    const activeSource = selected.kind === "source" && selected.id.length > 0 ? sources.find((source) => source.id === selected.id) : undefined
-
-    return (
-      <div className="memory-embedded" aria-label="Memory">
-        <div className="memory-embedded-head">
-          <Tabs
-            label="Memory section"
-            value={embeddedTab}
-            onChange={(next) => {
-              if (next === "memories") setSelected({ kind: "scope", scope: activeScope })
-              else setSelected({ kind: "source", id: "" })
-            }}
-            options={[
-              { value: "memories", label: "Memories", ...(curatedCount === undefined ? {} : { count: curatedCount }) },
-              { value: "sources", label: "Sources", count: sources.length },
-            ]}
-          />
-        </div>
-        {memory?.state === "error" && <p className="agents-note is-error">{memory.message}</p>}
-        <div className="memory-embedded-body">
-          {selected.kind === "scope" ? (
-            <ScopeDetail
-              key={`${projectId}:${activeScope}`}
-              projectId={projectId}
-              scope={activeScope}
-              embedded
-              projects={projects}
-              onSelectScope={(next) => {
-                if (next === "person") {
-                  setSelected({ kind: "scope", scope: "person" })
-                } else {
-                  setProjectId(next)
-                  onProjectChange?.(next)
-                  setSelected({ kind: "scope", scope: "project" })
-                }
-              }}
-              externalMemories={(memory?.memories ?? []).filter((item) => item.scope === "external")}
-              now={now}
-            />
-          ) : selected.kind === "settings" ? (
-            <SettingsDetail projectId={projectId} />
-          ) : selected.kind === "add-source" ? (
-            <AddSource
-              projectId={projectId}
-              onCancel={() => setSelected({ kind: "source", id: "" })}
-              onAdded={(added) => setSelected(added === undefined ? { kind: "source", id: "" } : { kind: "source", id: added.id })}
-            />
-          ) : (
-            <>
-              <div className="memory-filters">
-                <span className="form-hint">
-                  {sources.length === 0 ? "No sources yet. A folder of notes, a repository's issues, or a feed can feed memory." : `${String(sources.length)} synced source${sources.length === 1 ? "" : "s"}.`}
-                </span>
-                <span className="agents-spacer" />
-                <Button size="sm" variant="primary" icon={<Plus size={14} />} onClick={() => setSelected({ kind: "add-source" })}>
-                  Add source
-                </Button>
-              </div>
-              {sources.length > 0 && (
-                <ul className="memory-source-list">
-                  {sources.map((source) => (
-                    <li key={source.id}>
-                      <button
-                        type="button"
-                        className={cx("memory-source-row", activeSource?.id === source.id && "is-active")}
-                        onClick={() => setSelected({ kind: "source", id: activeSource?.id === source.id ? "" : source.id })}
-                      >
-                        <span className="memory-source-row-main">
-                          {SOURCE_ICONS[source.kind]}
-                          <span>{source.name}</span>
-                        </span>
-                        <span className={cx("memory-source-row-meta", source.lastSync?.ok === false && "tone-red")}>{sourceLine(source, now)}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {activeSource !== undefined && (
-                <SourceDetail key={activeSource.id} projectId={projectId} source={activeSource} now={now} onRemoved={() => setSelected({ kind: "source", id: "" })} />
-              )}
-            </>
-          )}
-        </div>
-      </div>
-    )
-  }
 
   return (
     <Wrap className={cx("agents", embedded && "is-embedded")} aria-label="Memory">
@@ -319,34 +303,21 @@ export function MemoryView({
           <span className="agents-item-title">All memories</span>
           <span className="agents-item-meta">{totalCount === undefined ? "…" : `${String(totalCount)} total${counts?.pinned ? ` · ${String(counts.pinned)} pinned` : ""}`}</span>
         </button>
-        {(["project", "person"] as const).map((scope) => (
-          <button key={scope} type="button" className={cx("agents-item", selected.kind === "scope" && selected.scope === scope && "is-active")} onClick={() => setSelected({ kind: "scope", scope })}>
-            <span className="agents-item-title">{scope === "project" ? "This project" : "All my projects"}</span>
-            <span className="agents-item-meta">{counts === undefined ? "…" : `${String(counts[scope])} memor${counts[scope] === 1 ? "y" : "ies"}`}</span>
-          </button>
-        ))}
+        {(["project", "person"] as const).map((scope) => {
+          const count = scope === "project" ? projectCount : personCount
+          return (
+            <button key={scope} type="button" className={cx("agents-item", selected.kind === "scope" && selected.scope === scope && "is-active")} onClick={() => setSelected({ kind: "scope", scope })}>
+              <span className="agents-item-title">{scope === "project" ? "This project" : "All my projects"}</span>
+              <span className="agents-item-meta">{count === undefined ? "…" : `${String(count)} memor${count === 1 ? "y" : "ies"}`}</span>
+            </button>
+          )
+        })}
         {externalCount > 0 && (
           <button type="button" className={cx("agents-item", selected.kind === "scope" && selected.scope === "external" && "is-active")} onClick={() => setSelected({ kind: "scope", scope: "external" })}>
             <span className="agents-item-title">External / MCP</span>
             <span className="agents-item-meta">{`${String(externalCount)} memor${externalCount === 1 ? "y" : "ies"}`}</span>
           </button>
         )}
-        <div className="agents-section">
-          <span>Sources</span>
-          <IconButton label="Add a source" size="sm" onClick={() => setSelected({ kind: "add-source" })}>
-            <Plus size={14} />
-          </IconButton>
-        </div>
-        {sources.length === 0 && <p className="agents-note">No sources. A folder of notes, a repository's issues, or a feed can feed memory.</p>}
-        {sources.map((source) => (
-          <button key={source.id} type="button" className={cx("agents-item", selected.kind === "source" && selected.id === source.id && "is-active")} onClick={() => setSelected({ kind: "source", id: source.id })}>
-            <span className="agents-item-title">
-              {SOURCE_ICONS[source.kind]}
-              <span className="agents-item-text">{source.name}</span>
-            </span>
-            <span className={cx("agents-item-meta", source.lastSync?.ok === false && "tone-red")}>{sourceLine(source, now)}</span>
-          </button>
-        ))}
         <div className="agents-section">
           <span>Settings</span>
         </div>
@@ -364,64 +335,124 @@ export function MemoryView({
         <div className="agents-detail-top" data-tauri-drag-region />
         {selected.kind === "scope" ? (
           <ScopeDetail key={`${projectId}:${selected.scope}`} projectId={projectId} scope={selected.scope} externalMemories={(memory?.memories ?? []).filter((item) => item.scope === "external")} now={now} />
-        ) : selected.kind === "source" ? (
-          <SourceDetail key={selected.id} projectId={projectId} source={sources.find((source) => source.id === selected.id)} now={now} onRemoved={() => setSelected({ kind: "scope", scope: "project" })} />
-        ) : selected.kind === "add-source" ? (
-          <AddSource projectId={projectId} onAdded={(added) => setSelected(added === undefined ? { kind: "scope", scope: "project" } : { kind: "source", id: added.id })} />
         ) : (
-          <SettingsDetail projectId={projectId} />
+          <SettingsDetail projectId={projectId} now={now} />
         )}
       </section>
     </Wrap>
   )
 }
 
-function sourceLine(source: MemorySourceInfo, now: number): string {
-  if (source.lastSync === undefined) return "Not synced yet"
-  if (!source.lastSync.ok) return source.lastSync.error ?? "Sync failed"
-  return `${String(source.entries)} entr${source.entries === 1 ? "y" : "ies"} · synced ${timeAgo(source.lastSync.at, now)}`
-}
-
 // ---------------------------------------------------------------------------------------------
 
-function ScopeDetail({
+function QuickAddMemory({
   projectId,
   scope,
-  externalMemories,
-  now,
-  embedded = false,
-  projects,
-  onSelectScope,
+  onAdded,
+  onCancel,
 }: {
   readonly projectId: string
-  readonly scope: DisplayScope
-  readonly externalMemories: readonly MemoryInfo[]
-  readonly now: number
-  readonly embedded?: boolean
-  readonly projects?: readonly { readonly id: string; readonly name: string }[]
-  readonly onSelectScope?: (value: string) => void
+  readonly scope: ScopeName
+  readonly onAdded?: () => void
+  readonly onCancel?: () => void
 }) {
-  const byMeaning = useMemory((state) => state.byProject[projectId]?.status?.semantic !== undefined)
-  const storeUpdated = useMemory((state) => state.byProject[projectId]?.memories)
   const [text, setText] = useState("")
-  const [addScope, setAddScope] = useState<ScopeName>(scope === "person" ? "person" : "project")
-  const [addPinned, setAddPinned] = useState(false)
-  const [busyAdd, setBusyAdd] = useState(false)
-  const [addError, setAddError] = useState<string>()
+  const [pinned, setPinned] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const inputRef = useRef<HTMLInputElement>(null)
 
-  const [mode, setMode] = useState<ViewMode>("browse")
-  const [origin, setOrigin] = useState<OriginFilter>("curated")
-  const [query, setQuery] = useState("")
+  useEffect(() => {
+    inputRef.current?.focus()
+  }, [])
+
+  const submit = async (): Promise<void> => {
+    if (text.trim().length === 0) return
+    setBusy(true)
+    setError(undefined)
+    try {
+      await addMemory(projectId, scope, text.trim(), "manual", pinned)
+      setText("")
+      setPinned(false)
+      onAdded?.()
+    } catch (cause) {
+      setError(toHostError(cause).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="memory-quick-add">
+      <div className="memory-quick-add-row">
+        <input
+          ref={inputRef}
+          type="text"
+          className="memory-quick-add-input"
+          maxLength={4_000}
+          value={text}
+          aria-label="Remember a fact"
+          placeholder={scope === "project" ? "Add a project fact… e.g. Releases are cut from main on Tuesdays." : "Add a global preference… e.g. I prefer small pull requests."}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault()
+              void submit()
+            } else if (event.key === "Escape" && onCancel !== undefined) {
+              onCancel()
+            }
+          }}
+        />
+        <IconButton
+          size="sm"
+          label={pinned ? "Pinned (always attached to every message)" : "Pin (always attached to every message)"}
+          aria-pressed={pinned}
+          className={cx("memory-pin-btn", pinned && "is-active")}
+          onClick={() => setPinned((prev) => !prev)}
+        >
+          <Pin size={13} />
+        </IconButton>
+      </div>
+      <div className="memory-quick-add-meta">
+        <span>{pinned ? "Pinned: always attached to every message." : "Recalled when a message shares its words or meaning."}</span>
+        <span className="agents-spacer" />
+        {onCancel !== undefined && (
+          <Button size="sm" disabled={busy} onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
+        <Button variant="primary" size="sm" loading={busy} disabled={text.trim().length === 0} onClick={() => void submit()}>
+          Add
+        </Button>
+      </div>
+      {error !== undefined && (
+        <p className="form-warning" role="alert">
+          <CircleAlert size={14} /> {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function GroupedMemoryList({
+  projectId,
+  scopes,
+  query,
+  now,
+  emptyText,
+}: {
+  readonly projectId: string
+  readonly scopes: readonly ScopeName[]
+  readonly query: string
+  readonly now: number
+  readonly emptyText: string
+}) {
+  const storeUpdated = useMemory((state) => state.byProject[projectId]?.memories)
   const [debouncedQuery, setDebouncedQuery] = useState("")
-  const [includeThirdParty, setIncludeThirdParty] = useState(true)
-
   const [items, setItems] = useState<readonly MemoryInfo[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
-  const [recallHits, setRecallHits] = useState<readonly RecallHitInfo[]>([])
-  const [recallFellBack, setRecallFellBack] = useState<string>()
-  const [recalling, setRecalling] = useState(false)
   const [queryError, setQueryError] = useState<string>()
 
   useEffect(() => {
@@ -429,32 +460,16 @@ function ScopeDetail({
     return () => clearTimeout(handle)
   }, [query])
 
-  const queryScopes = useMemo<readonly ScopeName[] | undefined>(
-    () => (scope === "project" ? ["project"] : scope === "person" ? ["person"] : scope === "all" ? ["project", "person"] : undefined),
-    [scope],
-  )
-
   const fetchPage = useCallback(
     async (offset: number, append: boolean): Promise<void> => {
-      if (scope === "external") return
       if (append) setLoadingMore(true)
       else setLoading(true)
       setQueryError(undefined)
       try {
         const page = await loadMemories(projectId, {
-          ...(queryScopes === undefined ? {} : { scopes: queryScopes }),
+          scopes,
           ...(debouncedQuery.length === 0 ? {} : { query: debouncedQuery }),
-          ...(embedded
-            ? origin === "pinned"
-              ? { sourceKinds: CURATED_KINDS, pinned: true }
-              : { sourceKinds: CURATED_KINDS }
-            : origin === "curated"
-              ? { sourceKinds: CURATED_KINDS }
-              : origin === "sources"
-                ? { sourceKinds: SYNCED_KINDS }
-                : origin === "pinned"
-                  ? { pinned: true }
-                  : {}),
+          sourceKinds: CURATED_KINDS,
           limit: PAGE_SIZE,
           offset,
         })
@@ -467,65 +482,100 @@ function ScopeDetail({
         setLoadingMore(false)
       }
     },
-    [projectId, scope, queryScopes, debouncedQuery, origin, embedded],
+    [projectId, scopes.join(","), debouncedQuery],
   )
 
   useEffect(() => {
-    if (scope === "external" || mode !== "browse") return
     void fetchPage(0, false)
-  }, [scope, mode, fetchPage, storeUpdated])
+  }, [fetchPage, storeUpdated])
 
-  useEffect(() => {
-    if (scope === "external" || mode !== "recall") return
-    if (debouncedQuery.length === 0) {
-      setRecallHits([])
-      setRecallFellBack(undefined)
-      setQueryError(undefined)
-      return
-    }
-    let cancelled = false
-    setRecalling(true)
-    setQueryError(undefined)
-    void testRecall(projectId, debouncedQuery, queryScopes, includeThirdParty, 10)
-      .then((result) => {
-        if (cancelled) return
-        setRecallHits(result.hits)
-        setRecallFellBack(result.fellBack)
-      })
-      .catch((cause: unknown) => {
-        if (!cancelled) setQueryError(toHostError(cause).message)
-      })
-      .finally(() => {
-        if (!cancelled) setRecalling(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [projectId, scope, mode, debouncedQuery, queryScopes, includeThirdParty])
+  const pinnedItems = useMemo(() => items.filter((item) => item.pinned === true), [items])
+  const rememberedItems = useMemo(() => items.filter((item) => item.pinned !== true), [items])
 
-  const shownExternal = useMemo(() => {
-    const words = debouncedQuery.toLowerCase().split(/\s+/).filter(Boolean)
-    return words.length === 0 ? externalMemories : externalMemories.filter((item) => words.every((word) => item.text.toLowerCase().includes(word)))
-  }, [externalMemories, debouncedQuery])
-
-  const writable = scope !== "external"
-
-  const add = async (): Promise<void> => {
-    if (!writable || text.trim().length === 0) return
-    setBusyAdd(true)
-    setAddError(undefined)
-    try {
-      const targetScope: ScopeName = scope === "all" ? addScope : scope
-      await addMemory(projectId, targetScope, text.trim(), "manual", addPinned)
-      setText("")
-      setAddPinned(false)
-    } catch (cause) {
-      setAddError(toHostError(cause).message)
-    } finally {
-      setBusyAdd(false)
-    }
+  if (queryError !== undefined) {
+    return (
+      <p className="form-warning" role="alert">
+        <CircleAlert size={14} /> {queryError}
+      </p>
+    )
   }
 
+  if (loading && items.length === 0) {
+    return (
+      <p className="form-hint" role="status">
+        <Spinner size={12} /> Reading memory…
+      </p>
+    )
+  }
+
+  if (items.length === 0) {
+    return <p className="form-hint">{debouncedQuery.length > 0 ? "No memories match." : emptyText}</p>
+  }
+
+  return (
+    <div className="memory-groups">
+      {pinnedItems.length > 0 && (
+        <section className="memory-group" aria-label="Pinned memories">
+          <div className="memory-group-head">
+            <Pin size={12} aria-hidden="true" />
+            <span>Pinned</span>
+            <span className="memory-group-count">{String(pinnedItems.length)}</span>
+          </div>
+          <ul className="memory-list">
+            {pinnedItems.map((item) => (
+              <MemoryRow key={item.id} projectId={projectId} item={item} now={now} onChanged={() => void fetchPage(0, false)} />
+            ))}
+          </ul>
+        </section>
+      )}
+      {rememberedItems.length > 0 && (
+        <section className="memory-group" aria-label="Remembered facts">
+          <div className="memory-group-head">
+            <span>Remembered</span>
+            <span className="memory-group-count">{String(rememberedItems.length)}</span>
+          </div>
+          <ul className="memory-list">
+            {rememberedItems.map((item) => (
+              <MemoryRow key={item.id} projectId={projectId} item={item} now={now} onChanged={() => void fetchPage(0, false)} />
+            ))}
+          </ul>
+        </section>
+      )}
+      {items.length < total && (
+        <div className="memory-footer">
+          <span className="form-hint">
+            Showing {String(items.length)} of {String(total)}
+          </span>
+          <Button size="sm" variant="secondary" loading={loadingMore} onClick={() => void fetchPage(items.length, true)}>
+            Load more
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ScopeDetail({
+  projectId,
+  scope,
+  externalMemories,
+  now,
+}: {
+  readonly projectId: string
+  readonly scope: DisplayScope
+  readonly externalMemories: readonly MemoryInfo[]
+  readonly now: number
+}) {
+  const [query, setQuery] = useState("")
+  const [addScope, setAddScope] = useState<ScopeName>(scope === "person" ? "person" : "project")
+  const [addOpen, setAddOpen] = useState(false)
+
+  const shownExternal = useMemo(() => {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    return words.length === 0 ? externalMemories : externalMemories.filter((item) => words.every((word) => item.text.toLowerCase().includes(word)))
+  }, [externalMemories, query])
+
+  const writable = scope !== "external"
   const title = scope === "all" ? "All memories" : scope === "project" ? "This project" : scope === "person" ? "All my projects" : "External / MCP"
   const subtitle =
     scope === "all"
@@ -536,216 +586,57 @@ function ScopeDetail({
           ? "How you like to work, recalled in every project."
           : "Read-only entries returned by your configured external memory server."
 
-  const refreshAfterEdit = (): void => {
-    if (mode === "browse") void fetchPage(0, false)
-  }
+  const queryScopes: readonly ScopeName[] = scope === "project" ? ["project"] : scope === "person" ? ["person"] : ["project", "person"]
 
   return (
     <div className="agents-body">
       <div className="form">
-        {!embedded && (
-          <header className="agents-run-head">
+        <header className="agents-run-head">
+          <div className="settings-head-row">
             <h1>{title}</h1>
-            <p className="muted">{subtitle}</p>
-          </header>
-        )}
-
-        {writable && (
-          <div className={cx("memory-quick-add", embedded && "is-slim")}>
-            <div className="memory-quick-add-row">
-              <input
-                type="text"
-                className="memory-quick-add-input"
-                maxLength={4_000}
-                value={text}
-                aria-label="Remember a fact"
-                placeholder={addScope === "project" ? "Add a project fact… e.g. Releases are cut from main on Tuesdays." : "Add a personal preference… e.g. I prefer small pull requests."}
-                onChange={(event) => setText(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey) {
-                    event.preventDefault()
-                    void add()
-                  }
-                }}
-              />
-              {!embedded && scope === "all" && (
-                <Select value={addScope} label="Scope" onChange={(next) => setAddScope(next as ScopeName)}>
-                  <option value="project">This project</option>
-                  <option value="person">All my projects</option>
-                </Select>
-              )}
-              {embedded && (
-                <IconButton
-                  size="sm"
-                  label={addPinned ? "Pinned (always attached to every message)" : "Pin (always attached to every message)"}
-                  aria-pressed={addPinned}
-                  className={cx("memory-pin-btn", addPinned && "is-active")}
-                  onClick={() => setAddPinned((prev) => !prev)}
-                >
-                  <Pin size={13} />
-                </IconButton>
-              )}
-              <Button variant="primary" size="sm" icon={<Plus size={14} />} loading={busyAdd} disabled={text.trim().length === 0} onClick={() => void add()}>
-                Add
+            {writable && (
+              <Button size="sm" variant="primary" icon={<Plus size={14} />} onClick={() => setAddOpen(true)}>
+                Add memory
               </Button>
-            </div>
-            {!embedded && (
-              <div className="memory-quick-add-meta">
-                <label className="memory-recall-toggle">
-                  <input type="checkbox" checked={addPinned} onChange={(event) => setAddPinned(event.target.checked)} />
-                  <Pin size={11} aria-hidden="true" />
-                  <span>Pin (always attached to every message)</span>
-                </label>
-                <span className="agents-spacer" />
-                <span>Otherwise recalled by words{byMeaning ? " or meaning" : ""}.</span>
-              </div>
             )}
-            {addError !== undefined && (
-              <p className="form-warning" role="alert">
-                <CircleAlert size={14} /> {addError}
-              </p>
+          </div>
+          <p className="muted">{subtitle}</p>
+        </header>
+
+        {writable && addOpen && (
+          <div className="memory-tab-body">
+            {scope === "all" && (
+              <Select value={addScope} label="Scope" onChange={(next) => setAddScope(next as ScopeName)}>
+                <option value="project">This project</option>
+                <option value="person">All my projects</option>
+              </Select>
             )}
+            <QuickAddMemory projectId={projectId} scope={scope === "all" ? addScope : scope} onAdded={() => setAddOpen(false)} onCancel={() => setAddOpen(false)} />
           </div>
         )}
 
-        <div className="memory-toolbar">
-          {embedded && projects !== undefined && onSelectScope !== undefined && (
-            <Select label="Memory scope" value={scope === "person" ? "person" : projectId} onChange={onSelectScope}>
-              <option value="person">All my projects</option>
-              {projects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.name}
-                </option>
-              ))}
-            </Select>
-          )}
-          <div className="search-field">
-            <Search size={14} aria-hidden="true" />
-            <input
-              type="search"
-              aria-label={mode === "recall" ? "Test recall query" : "Search memories"}
-              placeholder={mode === "recall" ? "Type a sample message to test what gets recalled…" : "Search memories…"}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-            {query.length > 0 && (
-              <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery("")}>
-                <X size={12} />
-              </button>
-            )}
-          </div>
-          {writable && (
-            <div className="memory-segmented" role="tablist" aria-label="Memory mode">
-              <button type="button" role="tab" aria-selected={mode === "browse"} className={cx("memory-seg-btn", mode === "browse" && "is-active")} onClick={() => setMode("browse")}>
-                <Search size={12} aria-hidden="true" />
-                Browse
-              </button>
-              <button type="button" role="tab" aria-selected={mode === "recall"} className={cx("memory-seg-btn", mode === "recall" && "is-active")} onClick={() => setMode("recall")}>
-                <Sparkles size={12} aria-hidden="true" />
-                Test recall
-              </button>
-            </div>
+        <div className="search-field">
+          <Search size={14} aria-hidden="true" />
+          <input type="search" aria-label="Search memories" placeholder="Search memories…" value={query} onChange={(event) => setQuery(event.target.value)} />
+          {query.length > 0 && (
+            <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery("")}>
+              <X size={12} />
+            </button>
           )}
         </div>
 
-        {writable && mode === "browse" && (
-          <div className="memory-filters">
-            {(embedded
-              ? ([
-                  ["curated", "All"],
-                  ["pinned", "Pinned"],
-                ] as const)
-              : ([
-                  ["curated", "Curated"],
-                  ["pinned", "Pinned"],
-                  ["sources", "Sources"],
-                  ["all", "All"],
-                ] as const)
-            ).map(([value, label]) => (
-              <button key={value} type="button" className={cx("memory-pill", origin === value && "is-active")} onClick={() => setOrigin(value)}>
-                {value === "pinned" && <Pin size={11} aria-hidden="true" />}
-                {label}
-              </button>
-            ))}
-            <span className="agents-spacer" />
-            <span className="form-hint">
-              {loading && items.length === 0 ? "Loading…" : `${String(items.length)} of ${String(total)} shown`}
-            </span>
-          </div>
-        )}
-
-        {writable && mode === "recall" && (
-          <div className="memory-filters">
-            <label className="memory-recall-toggle">
-              <input type="checkbox" checked={includeThirdParty} onChange={(event) => setIncludeThirdParty(event.target.checked)} />
-              <span>Include third-party sources (GitHub / feeds)</span>
-            </label>
-            <span className="agents-spacer" />
-            <span className="form-hint">{recalling ? "Running recall…" : debouncedQuery.length === 0 ? "Enter a message above" : `${String(recallHits.length)} hit${recallHits.length === 1 ? "" : "s"}`}</span>
-          </div>
-        )}
-
-        {recallFellBack !== undefined && (
-          <p className="form-warning" role="status">
-            <CircleAlert size={14} /> Fell back to local recall: {recallFellBack}
-          </p>
-        )}
-        {queryError !== undefined && (
-          <p className="form-warning" role="alert">
-            <CircleAlert size={14} /> {queryError}
-          </p>
-        )}
-
         {scope === "external" ? (
           shownExternal.length === 0 ? (
-            <p className="form-hint">{debouncedQuery.length > 0 ? "Nothing matches." : "No external memories returned."}</p>
+            <p className="form-hint">{query.trim().length > 0 ? "No memories match." : "No external memories returned."}</p>
           ) : (
             <ul className="memory-list">
               {shownExternal.map((item) => (
-                <MemoryRow key={item.id} projectId={projectId} item={item} now={now} onChanged={refreshAfterEdit} />
+                <MemoryRow key={item.id} projectId={projectId} item={item} now={now} />
               ))}
             </ul>
           )
-        ) : mode === "recall" ? (
-          recalling ? (
-            <p className="form-hint" role="status">
-              <Spinner size={12} /> Testing recall…
-            </p>
-          ) : debouncedQuery.length === 0 ? (
-            <p className="form-hint">Runs the real engine recall pipeline (keyword + meaning if enabled) and shows what would attach to a message.</p>
-          ) : recallHits.length === 0 ? (
-            <p className="form-hint">No memories clear the recall floor for this query.</p>
-          ) : (
-            <ul className="memory-list">
-              {recallHits.map((hit) => (
-                <MemoryRow key={hit.id} projectId={projectId} item={hit} recallHit={hit} now={now} onChanged={refreshAfterEdit} />
-              ))}
-            </ul>
-          )
-        ) : loading && items.length === 0 ? (
-          <p className="form-hint" role="status">
-            <Spinner size={12} /> Reading memory…
-          </p>
-        ) : items.length === 0 ? (
-          <p className="form-hint">{debouncedQuery.length > 0 ? "Nothing matches." : origin === "pinned" ? "No pinned memories yet. Pin a standing rule to attach it to every message." : origin === "sources" ? "No synced source entries in this scope." : "Nothing remembered yet."}</p>
         ) : (
-          <>
-            <ul className="memory-list">
-              {items.map((item) => (
-                <MemoryRow key={item.id} projectId={projectId} item={item} now={now} onChanged={refreshAfterEdit} />
-              ))}
-            </ul>
-            {items.length < total && (
-              <div className="memory-footer">
-                <span className="form-hint">
-                  Showing {String(items.length)} of {String(total)}
-                </span>
-                <Button size="sm" variant="secondary" loading={loadingMore} onClick={() => void fetchPage(items.length, true)}>
-                  Load more
-                </Button>
-              </div>
-            )}
-          </>
+          <GroupedMemoryList projectId={projectId} scopes={queryScopes} query={query} now={now} emptyText="Nothing remembered yet." />
         )}
       </div>
     </div>
@@ -766,8 +657,6 @@ function MemoryRow({
   readonly onChanged?: () => void
 }) {
   const [editing, setEditing] = useState<string>()
-  const fromSource = item.source.kind === "folder" || item.source.kind === "github" || item.source.kind === "feed"
-  const isThirdParty = item.source.kind === "github" || item.source.kind === "feed"
   const isPinned = item.pinned === true
 
   const save = async (): Promise<void> => {
@@ -797,33 +686,29 @@ function MemoryRow({
           <div className="memory-item-main">
             <p className="memory-text">{item.text}</p>
             <div className="memory-meta">
-              {isPinned && (
-                <span className="memory-badge is-pinned">
-                  <Pin size={10} aria-hidden="true" /> Pinned
-                </span>
-              )}
               {recallHit !== undefined && (
                 <>
                   <span className="memory-badge">{Math.round(recallHit.score * 100)}%</span>
                   {recallHit.match !== undefined && <span className="memory-badge">{recallHit.match}</span>}
                   <span className={cx("memory-badge", recallHit.wouldAttach ? "is-good" : "is-warn")}>
-                    {recallHit.wouldAttach ? "Would attach" : isThirdParty ? "On-demand only" : "Below top 3"}
+                    {recallHit.wouldAttach ? "Would attach" : "Below top 3"}
                   </span>
                 </>
               )}
               <span className="muted">
-                {memoryLabel(item)}
-                {item.source.kind === "suggested" ? " · suggested" : ""} · {timeAgo(item.updatedAt, now)}
+                {recallHit !== undefined ? `${memoryLabel(item)} · ` : ""}
+                {item.source.kind === "suggested" ? "suggested · " : ""}
+                {timeAgo(item.updatedAt, now)}
               </span>
             </div>
           </div>
           <div className="memory-item-actions">
-            {item.scope !== "external" && !isThirdParty && (
+            {item.scope !== "external" && (
               <IconButton size="sm" label={isPinned ? "Unpin" : "Pin"} className={cx("memory-pin-toggle", isPinned && "is-active")} onClick={() => void flipPin()}>
                 <Pin size={13} />
               </IconButton>
             )}
-            {!fromSource && item.scope !== "external" && (
+            {item.scope !== "external" && (
               <IconButton size="sm" label="Edit" onClick={() => setEditing(item.text)}>
                 <Pencil size={13} />
               </IconButton>
@@ -866,239 +751,94 @@ function MemoryRow({
   )
 }
 
-// ---------------------------------------------------------------------------------------------
-
-function SourceDetail({ projectId, source, now, onRemoved }: { readonly projectId: string; readonly source: MemorySourceInfo | undefined; readonly now: number; readonly onRemoved: () => void }) {
-  const syncing = useMemory((state) => (source === undefined ? false : state.syncing[source.id] === true))
-  const [entries, setEntries] = useState<readonly MemoryInfo[]>()
-  const [total, setTotal] = useState(0)
+function TestRecallPanel({ projectId, now }: { readonly projectId: string; readonly now: number }) {
   const [query, setQuery] = useState("")
   const [debouncedQuery, setDebouncedQuery] = useState("")
-  const [loadingMore, setLoadingMore] = useState(false)
+  const [hits, setHits] = useState<readonly RecallHitInfo[]>([])
+  const [fellBack, setFellBack] = useState<string>()
+  const [recalling, setRecalling] = useState(false)
+  const [error, setError] = useState<string>()
 
   useEffect(() => {
-    const handle = setTimeout(() => setDebouncedQuery(query.trim()), 180)
+    const handle = setTimeout(() => setDebouncedQuery(query.trim()), 200)
     return () => clearTimeout(handle)
   }, [query])
 
-  const loadPage = useCallback(
-    async (offset: number, append: boolean): Promise<void> => {
-      if (source === undefined) return
-      if (append) setLoadingMore(true)
-      try {
-        const page = await sourceEntries(projectId, source.id, { ...(debouncedQuery.length === 0 ? {} : { query: debouncedQuery }), limit: SOURCE_PAGE_SIZE, offset })
-        setEntries((prev) => (append && prev !== undefined ? [...prev, ...page.memories] : page.memories))
-        setTotal(page.total)
-      } catch {
-        if (!append) setEntries([])
-      } finally {
-        setLoadingMore(false)
-      }
-    },
-    [projectId, source?.id, debouncedQuery],
-  )
-
   useEffect(() => {
-    void loadPage(0, false)
-  }, [loadPage, source?.lastSync?.at])
-
-  const grouped = useMemo(() => {
-    const groups = new Map<string, MemoryInfo[]>()
-    for (const item of entries ?? []) {
-      const ref = item.source.ref ?? source?.name ?? "Entry"
-      const list = groups.get(ref) ?? []
-      list.push(item)
-      groups.set(ref, list)
+    if (debouncedQuery.length === 0) {
+      setHits([])
+      setFellBack(undefined)
+      setError(undefined)
+      return
     }
-    return [...groups.entries()]
-  }, [entries, source?.name])
-
-  if (source === undefined) return null
-  const isThirdParty = source.kind === "github" || source.kind === "feed"
-
-  return (
-    <div className="agents-body">
-      <div className="form">
-        <header className="agents-run-head">
-          <div className="agents-run-title">
-            {SOURCE_ICONS[source.kind]}
-            <h1>{source.name}</h1>
-            <span className={cx("memory-badge", isThirdParty ? "is-warn" : "is-good")}>
-              {isThirdParty ? "Third-party · on-demand only" : "Auto-recalled on messages"}
-            </span>
-          </div>
-          <p className="muted">
-            <span className="mono">{source.target}</span> · {source.scope === "project" ? "this project" : "all my projects"}
-          </p>
-          <p className={cx("muted", source.lastSync?.ok === false && "tone-red")}>
-            {sourceLine(source, now)}
-            {source.lastSync?.ok === true && ` (${String(source.lastSync.added)} added, ${String(source.lastSync.removed)} removed, ${String(source.lastSync.kept)} unchanged)`}
-          </p>
-        </header>
-        <div className="agents-row">
-          <Button variant="secondary" icon={<RefreshCw size={14} />} loading={syncing} onClick={() => void syncSource(projectId, source.id).catch((cause: unknown) => toast("error", toHostError(cause).message))}>
-            Sync now
-          </Button>
-          <span className="form-hint">Synced every hour while Runrail is open.</span>
-          <span className="agents-spacer" />
-          <Button
-            icon={<Trash2 size={14} />}
-            onClick={() =>
-              confirmAction({
-                title: `Remove ${source.name}?`,
-                body: `Its ${String(source.entries)} entr${source.entries === 1 ? "y is" : "ies are"} forgotten. The ${source.kind === "folder" ? "files" : source.kind === "github" ? "issues" : "feed"} stay as they are.`,
-                confirm: "Remove",
-                danger: true,
-                onConfirm: () => void removeSource(projectId, source.id).then(onRemoved),
-              })
-            }
-          >
-            Remove
-          </Button>
-        </div>
-
-        <div className="memory-source-toolbar">
-          <div className="search-field">
-            <Search size={14} aria-hidden="true" />
-            <input type="search" aria-label="Search source entries" placeholder={`Search inside ${source.name}…`} value={query} onChange={(event) => setQuery(event.target.value)} />
-            {query.length > 0 && (
-              <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery("")}>
-                <X size={12} />
-              </button>
-            )}
-          </div>
-          {entries !== undefined && <span className="form-hint">{`${String(entries.length)} of ${String(total)}`}</span>}
-        </div>
-
-        {entries === undefined ? (
-          <p className="form-hint" role="status">
-            <Spinner size={12} /> Reading entries…
-          </p>
-        ) : entries.length === 0 ? (
-          <p className="form-hint">{debouncedQuery.length > 0 ? "No entries match." : "No entries synced yet."}</p>
-        ) : (
-          <>
-            {grouped.map(([ref, group]) => (
-              <div key={ref} className="memory-ref-group">
-                <div className="memory-ref-head">
-                  <FileText size={12} aria-hidden="true" />
-                  <span className="mono">{ref}</span>
-                  {group.length > 1 && <span className="muted">({String(group.length)} chunks)</span>}
-                </div>
-                <ul className="memory-list">
-                  {group.map((item) => (
-                    <li key={item.id} className="memory-item">
-                      <p className="memory-text is-clamped">{item.text}</p>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-            {entries.length < total && (
-              <div className="memory-footer">
-                <span className="form-hint">
-                  Showing {String(entries.length)} of {String(total)}
-                </span>
-                <Button size="sm" variant="secondary" loading={loadingMore} onClick={() => void loadPage(entries.length, true)}>
-                  Load more
-                </Button>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-    </div>
-  )
-}
-
-const TARGET_HINTS = {
-  folder: { label: "Folder", placeholder: "/Users/me/notes", hint: "Notes only (.md, .txt, .rst and the like). Hidden files, dependency folders and credential files are never read." },
-  github: { label: "Repository", placeholder: "owner/name", hint: "Read through your GitHub CLI (gh); the newest 100 issues, then those that change." },
-  feed: { label: "Feed URL", placeholder: "https://example.com/feed.xml", hint: "An RSS or Atom feed; its newest 100 items." },
-} as const
-
-function AddSource({ projectId, onAdded, onCancel }: { readonly projectId: string; readonly onAdded: (source: MemorySourceInfo | undefined) => void; readonly onCancel?: () => void }) {
-  const words = useWords()
-  const [kind, setKind] = useState<MemorySourceInfo["kind"]>("folder")
-  const [target, setTarget] = useState("")
-  const [scope, setScope] = useState<ScopeName>("project")
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string>()
-  const hint = TARGET_HINTS[kind]
-  const add = async (): Promise<void> => {
-    setBusy(true)
+    let cancelled = false
+    setRecalling(true)
     setError(undefined)
-    try {
-      const added = await addSource(projectId, { kind, scope, target: target.trim() })
-      onAdded(added)
-    } catch (cause) {
-      setError(toHostError(cause).message)
-    } finally {
-      setBusy(false)
+    void testRecall(projectId, debouncedQuery, ["project", "person"], false, 10)
+      .then((result) => {
+        if (cancelled) return
+        setHits(result.hits)
+        setFellBack(result.fellBack)
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) setError(toHostError(cause).message)
+      })
+      .finally(() => {
+        if (!cancelled) setRecalling(false)
+      })
+    return () => {
+      cancelled = true
     }
-  }
+  }, [projectId, debouncedQuery])
+
   return (
-    <div className="agents-body">
-      <div className="form">
-        <header className="agents-run-head">
-          <h1>Add a source</h1>
-          <p className="muted">Runrail reads it into memory on this {words.computer} and keeps it up to date.</p>
-        </header>
-        <div className="field-row">
-          <label className="field">
-            <span className="field-label">Kind</span>
-            <Select value={kind} onChange={(next) => setKind(next as MemorySourceInfo["kind"])}>
-              <option value="folder">A folder of notes</option>
-              <option value="github">GitHub issues</option>
-              <option value="feed">A feed</option>
-            </Select>
-          </label>
-          <label className="field">
-            <span className="field-label">For</span>
-            <Select value={scope} onChange={(next) => setScope(next as ScopeName)}>
-              <option value="project">This project</option>
-              <option value="person">All my projects</option>
-            </Select>
-          </label>
+    <section className="memory-test-recall" data-setting="memory-test-recall">
+      <div className="memory-test-recall-head">
+        <div className="setting-label">
+          <Sparkles size={13} aria-hidden="true" />
+          <span>Test recall</span>
         </div>
-        <label className="field">
-          <span className="field-label">{hint.label}</span>
-          <div className="agents-row">
-            <input className="input mono grow" value={target} spellCheck={false} placeholder={hint.placeholder} onChange={(event) => setTarget(event.target.value)} />
-            {kind === "folder" && (
-              <Button
-                size="sm"
-                icon={<FolderOpen size={14} />}
-                onClick={() =>
-                  void getHost()
-                    .workspacePick()
-                    .then((picked) => picked !== null && setTarget(picked.path))
-                }
-              >
-                Choose…
-              </Button>
-            )}
-          </div>
-          <span className="form-hint">{hint.hint}</span>
-        </label>
-        {error !== undefined && (
-          <p className="form-warning" role="alert">
-            <CircleAlert size={14} /> {error}
-          </p>
-        )}
-        <div className="agents-row">
-          <span className="agents-spacer" />
-          {onCancel !== undefined && (
-            <Button disabled={busy} onClick={onCancel}>
-              Cancel
-            </Button>
-          )}
-          <Button variant="primary" loading={busy} disabled={target.trim().length === 0} onClick={() => void add()}>
-            Add and sync
-          </Button>
-        </div>
+        <div className="setting-hint">Type a sample message to see which pinned and matched memories would attach.</div>
       </div>
-    </div>
+      <div className="search-field">
+        <Search size={14} aria-hidden="true" />
+        <input
+          type="search"
+          aria-label="Test recall query"
+          placeholder="e.g. How do we cut a release?"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        {query.length > 0 && (
+          <button type="button" className="search-clear" aria-label="Clear test query" onClick={() => setQuery("")}>
+            <X size={12} />
+          </button>
+        )}
+      </div>
+      {fellBack !== undefined && (
+        <p className="form-warning" role="status">
+          <CircleAlert size={14} /> Fell back to local recall: {fellBack}
+        </p>
+      )}
+      {error !== undefined && (
+        <p className="form-warning" role="alert">
+          <CircleAlert size={14} /> {error}
+        </p>
+      )}
+      {recalling ? (
+        <p className="form-hint" role="status">
+          <Spinner size={12} /> Testing recall…
+        </p>
+      ) : debouncedQuery.length === 0 ? null : hits.length === 0 ? (
+        <p className="form-hint">No memories clear the recall floor for this query.</p>
+      ) : (
+        <ul className="memory-list">
+          {hits.map((hit) => (
+            <MemoryRow key={hit.id} projectId={projectId} item={hit} recallHit={hit} now={now} />
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 
@@ -1106,7 +846,7 @@ function AddSource({ projectId, onAdded, onCancel }: { readonly projectId: strin
 
 type ProviderChoice = "local" | "server-memory" | "custom"
 
-function SettingsDetail({ projectId }: { readonly projectId: string }) {
+function SettingsDetail({ projectId, now }: { readonly projectId: string; readonly now: number }) {
   const words = useWords()
   const status = useMemory((state) => state.byProject[projectId]?.status)
   const [settings, setSettings] = useState<MemorySettings>()
@@ -1174,7 +914,7 @@ function SettingsDetail({ projectId }: { readonly projectId: string }) {
             <span>
               <strong>MCP memory server</strong>
               <span className="form-hint">
-                The official knowledge-graph server, started with <span className="mono">npx -y @modelcontextprotocol/server-memory</span>. Sources stay on this {words.computer}.
+                The official knowledge-graph server, started with <span className="mono">npx -y @modelcontextprotocol/server-memory</span>.
               </span>
             </span>
           </label>
@@ -1185,7 +925,7 @@ function SettingsDetail({ projectId }: { readonly projectId: string }) {
               <span className="form-hint">
                 Its command or URL, and which of its tools recall, add, forget and list. Manage shared servers in{" "}
                 <button type="button" className="link-button" onClick={() => set({ settings: "mcp" })}>
-                  Settings → Connectors &amp; MCP
+                  Settings → Connectors &amp; Extensions
                 </button>
                 .
               </span>
@@ -1218,6 +958,7 @@ function SettingsDetail({ projectId }: { readonly projectId: string }) {
           </Button>
         </div>
         <RecallByMeaning projectId={projectId} {...(settings?.embeddings === undefined ? {} : { choice: settings.embeddings })} onChanged={() => void readSettings(projectId).then(setSettings)} />
+        <TestRecallPanel projectId={projectId} now={now} />
       </div>
     </div>
   )

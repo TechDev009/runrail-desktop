@@ -1967,6 +1967,7 @@ class FakeEngine {
           ],
         }
       }
+      case "git.issue.search":
       case "git.issue.list":
       case "git.issue.view":
       case "git.issue.meta":
@@ -1986,6 +1987,23 @@ class FakeEngine {
               { name: "docs", color: "0075ca", description: "Documentation" },
             ],
             assignees: ["mira", "devon", "sam"],
+          }
+        }
+        if (method === "git.issue.search") {
+          const stateFilter = typeof params.state === "string" ? params.state : "open"
+          const search = typeof params.query === "string" ? params.query.trim().toLowerCase() : ""
+          const assignee = typeof params.assignee === "string" ? params.assignee.trim().toLowerCase() : ""
+          const labels = Array.isArray(params.labels) ? params.labels.filter((item): item is string => typeof item === "string").map((item) => item.toLowerCase()) : []
+          const filtered = fakeIssues.filter((issue) => {
+            if (stateFilter !== "all" && issue.state !== stateFilter) return false
+            if (assignee.length > 0 && !issue.assignees.some((login) => login.toLowerCase() === assignee)) return false
+            if (labels.length > 0 && !labels.every((label) => issue.labels.some((item) => item.toLowerCase() === label))) return false
+            if (search.length > 0 && !`${issue.title} ${issue.body} ${issue.author}`.toLowerCase().includes(search)) return false
+            return true
+          })
+          return {
+            total: filtered.length,
+            issues: filtered.map(({ body: _body, comments, ...rest }) => ({ ...rest, owner: "example", repo: "project", commentsCount: comments.length })),
           }
         }
         if (method === "git.issue.list") {

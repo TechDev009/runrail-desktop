@@ -738,6 +738,16 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
   return (
     <div className="composer-wrap">
       {threadId !== undefined && <Strips threadId={threadId} />}
+      {hint !== undefined && (
+        <div className="composer-hint is-warn" role="status">
+          <span className="composer-hint-warn">{hint}</span>
+          {(problem === "connection-removed" || (problem === "no-model" && !connected)) && (
+            <Button size="sm" onClick={() => connectModel(picker.backend === "native" ? {} : { tool: picker.backend })}>
+              Connect
+            </Button>
+          )}
+        </div>
+      )}
       {threadId !== undefined && <ThreadBar threadId={threadId} />}
       {threadId === undefined && project?.git === true && (
         <div className="thread-bar" role="toolbar" aria-label="Git">
@@ -898,18 +908,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
           </div>
         </div>
       </div>
-      {hint !== undefined ? (
-        <div className="composer-hint is-warn" role="status">
-          <span className="composer-hint-warn">{hint}</span>
-          {(problem === "connection-removed" || (problem === "no-model" && !connected)) && (
-            <Button size="sm" onClick={() => connectModel(picker.backend === "native" ? {} : { tool: picker.backend })}>
-              Connect
-            </Button>
-          )}
-        </div>
-      ) : (
-        <div className="composer-hint" aria-hidden="true" />
-      )}
+      {hint === undefined && <div className="composer-hint" aria-hidden="true" />}
     </div>
   )
 }

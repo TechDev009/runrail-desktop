@@ -31,7 +31,7 @@ import { SHORTCUTS, type ShortcutId } from "./shortcuts"
 import { Sidebar, SIDEBAR_SEARCH_ID } from "./Sidebar"
 import { Toasts } from "./Toasts"
 import { Onboarding } from "../onboarding/Onboarding"
-import { closeIdeTab, openIdeBottomTab, setIdeQuickOpen, setIdeSidebarTab, setIdeTerminalOpen, toggleWorkspaceMode, useIde } from "../../app/ide"
+import { closeIdeTab, exitIdeMode, openIdeBottomTab, setIdeQuickOpen, setIdeSidebarTab, setIdeTerminalOpen, toggleWorkspaceMode, useIde } from "../../app/ide"
 import { setIdeSwarmBoardOpen, useIdeSwarm } from "../../app/ideSwarm"
 
 // Secondary surfaces load on first use to keep the first paint small.
@@ -454,9 +454,11 @@ function run(id: ShortcutId): void {
       set({ view: { kind: "today" } })
       return
     case "go-machines":
+      exitIdeMode()
       set({ view: { kind: "machines" } })
       return
     case "go-usage":
+      exitIdeMode()
       set({ view: { kind: "usage" } })
       return
     case "go-integrations":

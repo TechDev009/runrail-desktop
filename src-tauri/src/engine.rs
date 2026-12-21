@@ -2300,7 +2300,7 @@ mod tests {
             remote: None,
             no_nifra: false,
         };
-        let server = crate::mcp::McpServer { name: "docs".into(), command: "npx".into(), args: vec!["-y".into(), "docs-mcp".into()], env: vec!["DOCS_TOKEN".into()], url: None, bearer_env: None, project: None, enabled: false };
+        let server = crate::mcp::McpServer { name: "docs".into(), command: "npx".into(), args: vec!["-y".into(), "docs-mcp".into()], env: vec!["DOCS_TOKEN".into()], url: None, bearer_env: None, project: None, read_only_tools: Vec::new(), enabled: false };
         McpStore::new(&root.join("appdata")).save(server, None, |_| true).unwrap();
         let info = supervisor.start(input.clone()).expect("engine starts");
         assert_eq!(info.state, "running");

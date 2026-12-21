@@ -1,15 +1,19 @@
-import { Cable, CircleAlert, CircleCheck, Download, KeyRound, MoreHorizontal, Plus, Sparkles } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { ArrowLeft, Cable, CircleAlert, CircleCheck, Download, KeyRound, MoreHorizontal, Plus, Search, ShieldCheck, Sparkles, X } from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { confirmAction, openDialog } from "../../app/actions"
 import { applyMcpVariables, checkMcpServer, clearMcpApp, listMcpVariables, variableNames, HOSTED_SERVERS, joinArgs, listMcpSignIns, mcpFailureText, removeMcpServer, saveMcpServer, setMcpApp, setMcpEnabled, signInAddress, signInMcpServer, signOutMcpServer, signsIn, splitArgs, useMcpServers, type McpApp, type McpSignIn, type McpStatus } from "../../app/mcp"
 import { useWords } from "../../app/platformWords"
 import type { SignInRun, SignInView } from "../../app/signIn"
-import { restartEngines } from "../../app/engines"
+import { projectRpc, restartEngines } from "../../app/engines"
+import { GRANT_LABELS, GRANT_ROLES, grantOf, GRANTS, mcpKey, ROLE_DEFAULTS, setGrant } from "../../app/integrations"
+import type { IntegrationGrant } from "../../app/persist"
 import { nifraOn, NIFRA_SETTING_HINT } from "../../app/nifra"
 import { setPrefs, toast, useApp } from "../../app/store"
 import { toHostError, type McpServer } from "../../host"
 import { basename, plural } from "../../lib/format"
+import { fuzzyScore } from "../../lib/fuzzy"
+import { PackageEntrySchema, parseList, PluginEntrySchema } from "../../protocol/schemas"
 import { Button, cx, Menu, Segmented, Select, Spinner, Tabs, Toggle } from "../common"
 import { signInProblem } from "../connections/text"
 import { ExtensionsView } from "../views/Extensions"
@@ -91,7 +95,7 @@ interface FormProject {
   readonly path: string
 }
 
-function Form({ initial, previous, enabled, project, onDone, onCancel }: { readonly initial: Draft; readonly previous?: string; readonly enabled: boolean; readonly project: FormProject | undefined; readonly onDone: (servers: readonly McpServer[]) => void; readonly onCancel: () => void }) {
+function Form({ id, initial, previous, enabled, project, onDone, onDraftChange, onSavingChange, hideActions }: { readonly id: string; readonly initial: Draft; readonly previous?: string; readonly enabled: boolean; readonly project: FormProject | undefined; readonly onDone: (servers: readonly McpServer[]) => void; readonly onDraftChange?: (draft: Draft) => void; readonly onSavingChange?: (saving: boolean) => void; readonly hideActions?: boolean }) {
   const [draft, setDraft] = useState(initial)
   const [error, setError] = useState<string | undefined>()
   const [saving, setSaving] = useState(false)
@@ -119,6 +123,7 @@ function Form({ initial, previous, enabled, project, onDone, onCancel }: { reado
     if (Object.values(typed).some((value) => value.length > 4_096 || /[\0-\x1f\x7f]/.test(value))) return setError("A value is too long, or has a line break. Paste the key on its own.")
     setError(undefined)
     setSaving(true)
+    onSavingChange?.(true)
     saveMcpServer(parsed, previous)
       .then(async (servers) => {
         try {
@@ -136,10 +141,17 @@ function Form({ initial, previous, enabled, project, onDone, onCancel }: { reado
         const failure = toHostError(caught)
         if (failure.code !== "MCP_DECLINED") setError(failure.message)
       })
-      .finally(() => setSaving(false))
+      .finally(() => {
+        setSaving(false)
+        onSavingChange?.(false)
+      })
   }
+  useEffect(() => {
+    onDraftChange?.(draft)
+  }, [draft, onDraftChange])
   return (
     <form
+      id={id}
       className="entry-form"
       onSubmit={(event) => {
         event.preventDefault()
@@ -237,15 +249,14 @@ function Form({ initial, previous, enabled, project, onDone, onCancel }: { reado
           {error}
         </p>
       )}
-      <div className="entry-form-actions">
-        <span className="entry-field-hint">You confirm the exact {draft.transport === "program" ? "command" : "address"} in the next step.</span>
-        <Button size="sm" type="button" onClick={onCancel} disabled={saving}>
-          Cancel
-        </Button>
-        <Button size="sm" variant="primary" type="submit" loading={saving}>
-          {previous === undefined ? "Add server" : "Save"}
-        </Button>
-      </div>
+      {hideActions !== true && (
+        <div className="entry-form-actions">
+          <span className="entry-field-hint">You confirm the exact {draft.transport === "program" ? "command" : "address"} in the next step.</span>
+          <Button size="sm" variant="primary" type="submit" loading={saving}>
+            {previous === undefined ? "Add server" : "Save"}
+          </Button>
+        </div>
+      )}
     </form>
   )
 }
@@ -366,6 +377,156 @@ function AppForm({ server, app, onSaved, onCancel }: { readonly server: McpServe
   )
 }
 
+function hasCustomRoleGrants(grants: ReturnType<typeof useApp.getState>["prefs"]["integrationGrants"], serverName: string): boolean {
+  const key = mcpKey(serverName)
+  return GRANT_ROLES.some(({ role }) => grantOf(grants, role, key) !== ROLE_DEFAULTS[role])
+}
+
+function McpRoleGrants({ serverName }: { readonly serverName: string }) {
+  const grants = useApp((state) => state.prefs.integrationGrants)
+  const key = mcpKey(serverName)
+  return (
+    <section className="settings-card" data-setting="mcp-role-grants">
+      <div className="settings-card-row">
+        <div className="settings-card-row-copy">
+          <div className="settings-card-row-title">Permissions by role</div>
+          <span className="settings-card-row-hint">
+            Off hides this server, Read exposes only confirmed read-only tools, Ask waits before every call, and Write still asks before writes.
+          </span>
+        </div>
+      </div>
+      {GRANT_ROLES.map(({ role, label }) => {
+        const value = grantOf(grants, role, key)
+        return (
+          <div key={role} className="settings-card-row">
+            <span className="settings-card-row-title">{label}</span>
+            <Select
+              className={cx("select-sm integrations-grant", `is-${value}`)}
+              label={`${serverName} for ${label}`}
+              value={value}
+              onChange={(next) => setGrant(role, key, next as IntegrationGrant)}
+            >
+              {GRANTS.map((grant) => (
+                <option key={grant} value={grant}>
+                  {GRANT_LABELS[grant]}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )
+      })}
+    </section>
+  )
+}
+
+function ReadOnlyToolsEditor({
+  server,
+  projectId,
+  status,
+  checking,
+  onCheck,
+  onSaved,
+}: {
+  readonly server: McpServer
+  readonly projectId: string | undefined
+  readonly status: McpStatus | undefined
+  readonly checking: boolean
+  readonly onCheck: () => void
+  readonly onSaved: (servers: readonly McpServer[]) => void
+}) {
+  const initial = server.readOnlyTools ?? []
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(initial))
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    setSelected(new Set(server.readOnlyTools ?? []))
+  }, [server.name, server.readOnlyTools])
+
+  const discovered = status?.toolDetails ?? []
+  const allNames = [...new Set([...discovered.map((t) => t.name), ...selected])]
+  const hintMap = new Map(discovered.map((t) => [t.name, t]))
+  const dirty =
+    selected.size !== initial.length ||
+    initial.some((name) => !selected.has(name))
+
+  const toggle = (name: string): void => {
+    setSelected((current) => {
+      const next = new Set(current)
+      if (next.has(name)) next.delete(name)
+      else next.add(name)
+      return next
+    })
+  }
+
+  const save = (): void => {
+    setSaving(true)
+    const nextList = [...selected].sort()
+    saveMcpServer({ ...server, readOnlyTools: nextList }, server.name)
+      .then((list) => {
+        onSaved(list)
+        toast("success", `Updated read-only tools for ${server.name}.`)
+      })
+      .catch((caught: unknown) => toast("error", toHostError(caught).message))
+      .finally(() => setSaving(false))
+  }
+
+  return (
+    <section className="settings-card" data-setting="mcp-readonly-tools">
+      <div className="settings-card-row">
+        <div className="settings-card-row-copy">
+          <div className="settings-card-row-title">Read-only tools</div>
+          <span className="settings-card-row-hint">
+            Only tools you confirm here run without asking and remain available to roles set to Read (such as Planner and Reviewer).
+          </span>
+        </div>
+        <Button
+          size="sm"
+          loading={checking}
+          disabled={projectId === undefined || checking}
+          title={projectId === undefined ? "Open a project to check tools" : "Start once and list tools"}
+          onClick={onCheck}
+        >
+          Check tools
+        </Button>
+      </div>
+      {allNames.length === 0 ? (
+        <div className="settings-card-row">
+          <span className="settings-card-row-hint">No tools listed yet. Click Check tools to discover them.</span>
+        </div>
+      ) : (
+        <>
+          {allNames.map((name) => {
+            const info = hintMap.get(name)
+            const suggested = info?.readOnlyHint === true && info.destructiveHint !== true
+            const destructive = info?.destructiveHint === true
+            return (
+              <label key={name} className="settings-card-row">
+                <span className="settings-card-row-main">
+                  <input
+                    type="checkbox"
+                    checked={selected.has(name)}
+                    onChange={() => toggle(name)}
+                  />
+                  <code className="entry-secret-name">{name}</code>
+                  {suggested && !destructive && <span className="settings-pill is-ok">Suggested read-only</span>}
+                  {destructive && <span className="settings-pill is-failed">Destructive</span>}
+                </span>
+              </label>
+            )
+          })}
+          {dirty && (
+            <div className="settings-card-row">
+              <span className="settings-card-row-hint">{plural(selected.size, "tool")} selected</span>
+              <Button size="sm" variant="primary" loading={saving} onClick={save}>
+                Save read-only tools
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
+
 export function McpSection() {
   const { servers, loading, error, set } = useMcpServers()
   const project = useApp(useShallow((state) => state.projects.find((item) => item.id === (state.layout.activeProjectId ?? state.projects[0]?.id))))
@@ -378,9 +539,41 @@ export function McpSection() {
   const [appFor, setAppFor] = useState<string | undefined>()
   const [connecting, setConnecting] = useState<string | undefined>()
   const [seed, setSeed] = useState<Draft>(EMPTY)
+  const [formSaving, setFormSaving] = useState(false)
+  const [formTransport, setFormTransport] = useState<"program" | "address">("program")
   const [tab, setTab] = useState<UnifiedTab>("connectors")
+  const [mcpQuery, setMcpQuery] = useState("")
+  const [pluginInstallOpen, setPluginInstallOpen] = useState(false)
+  const [packageInstallOpen, setPackageInstallOpen] = useState(false)
+  const [verifySignal, setVerifySignal] = useState(0)
+  const [verifyingPackages, setVerifyingPackages] = useState(false)
+  const [extCounts, setExtCounts] = useState<{ readonly plugins: number | undefined; readonly packages: number | undefined }>({ plugins: undefined, packages: undefined })
   const run = useRef<SignInRun | undefined>(undefined)
   const nifra = useApp((state) => nifraOn(state.prefs))
+  const grants = useApp((state) => state.prefs.integrationGrants)
+  const handleCountsChange = useCallback((counts: { readonly plugins: number | undefined; readonly packages: number | undefined }) => {
+    setExtCounts((current) => (current.plugins === counts.plugins && current.packages === counts.packages ? current : counts))
+  }, [])
+  const handleDraftChange = useCallback((draft: Draft) => {
+    setFormTransport(draft.transport)
+  }, [])
+  useEffect(() => {
+    const id = project?.id
+    if (id === undefined) {
+      setExtCounts({ plugins: undefined, packages: undefined })
+      return
+    }
+    let live = true
+    Promise.all([
+      projectRpc(id, "plugin.list").then((value) => parseList(PluginEntrySchema, value).length).catch(() => undefined),
+      projectRpc(id, "package.list").then((value) => parseList(PackageEntrySchema, value).length).catch(() => undefined),
+    ]).then(([plugins, packages]) => {
+      if (live) setExtCounts({ plugins, packages })
+    })
+    return () => {
+      live = false
+    }
+  }, [project?.id])
 
   const refreshSignIns = (): void => {
     listMcpSignIns()
@@ -461,12 +654,86 @@ export function McpSection() {
   }
 
   const availableHosted = HOSTED_SERVERS.filter((hosted) => !servers.some((server) => server.name === hosted.name || server.url === hosted.url))
+  const visibleServers = useMemo(() => {
+    const q = mcpQuery.trim()
+    if (q.length === 0) return servers
+    return servers.filter((server) => fuzzyScore(q, `${server.name} ${whereItRuns(server)}`) !== -1)
+  }, [servers, mcpQuery])
+  const visibleHosted = useMemo(() => {
+    const q = mcpQuery.trim()
+    if (q.length === 0) return availableHosted
+    return availableHosted.filter((hosted) => fuzzyScore(q, `${hosted.label} ${hosted.name} ${hosted.url}`) !== -1)
+  }, [availableHosted, mcpQuery])
+  const editingTarget = editing === undefined || editing === "new" ? undefined : servers.find((server) => server.name === editing)
+  if (tab === "mcp" && (editing === "new" || editingTarget !== undefined)) {
+    const target = editing === "new" ? undefined : editingTarget
+    return (
+      <div className="settings-page" data-setting="mcp-servers">
+        <div className="settings-head-row">
+          <div className="settings-title-wrap">
+            <Button
+              size="sm"
+              icon={<ArrowLeft size={14} />}
+              onClick={() => setEditing(undefined)}
+            >
+              Back
+            </Button>
+            <h2>{target === undefined ? "Add MCP server" : `Edit ${target.name}`}</h2>
+          </div>
+        </div>
+        <p className="settings-lead">
+          {target === undefined
+            ? "Add a local program or remote address that speaks Model Context Protocol."
+            : "Update how Runrail connects to this server and which variables it receives."}
+        </p>
+        <Form
+          id="mcp-server-form"
+          initial={target === undefined ? seed : draftOf(target)}
+          previous={target?.name}
+          enabled={target?.enabled ?? true}
+          project={project}
+          hideActions
+          onDraftChange={handleDraftChange}
+          onSavingChange={setFormSaving}
+          onDone={(list) => {
+            set(list)
+            setEditing(undefined)
+            if (target !== undefined) setStatuses({})
+          }}
+        />
+        {target !== undefined && (
+          <>
+            <McpRoleGrants serverName={target.name} />
+            <ReadOnlyToolsEditor
+              server={target}
+              projectId={project?.id}
+              status={statuses[target.name]}
+              checking={checking === target.name}
+              onCheck={() => check(target.name)}
+              onSaved={(list) => {
+                set(list)
+                setStatuses({})
+              }}
+            />
+          </>
+        )}
+        <div className="entry-form-actions">
+          <span className="entry-field-hint">You confirm the exact {formTransport === "program" ? "command" : "address"} in the next step.</span>
+          <Button size="sm" type="button" onClick={() => setEditing(undefined)} disabled={formSaving}>
+            Cancel
+          </Button>
+          <Button size="sm" variant="primary" type="submit" form="mcp-server-form" loading={formSaving}>
+            {target === undefined ? "Add server" : "Save"}
+          </Button>
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="settings-page" data-setting="mcp-servers">
       <div className="settings-head-row">
         <div className="settings-title-wrap">
           <h2>Connectors &amp; Extensions</h2>
-          {tab === "mcp" && !loading && <span className="settings-pill is-accent is-count">{servers.length}</span>}
         </div>
         {tab === "mcp" && (
           <div className="settings-head-actions">
@@ -494,6 +761,41 @@ export function McpSection() {
             </Button>
           </div>
         )}
+        {tab === "plugins" && (
+          <div className="settings-head-actions">
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Plus size={14} />}
+              disabled={project === undefined}
+              onClick={() => setPluginInstallOpen(true)}
+            >
+              Install plugin
+            </Button>
+          </div>
+        )}
+        {tab === "packages" && (
+          <div className="settings-head-actions">
+            <Button
+              size="sm"
+              icon={<ShieldCheck size={14} />}
+              loading={verifyingPackages}
+              disabled={project === undefined || (extCounts.packages ?? 0) === 0}
+              onClick={() => setVerifySignal((n) => n + 1)}
+            >
+              Verify all
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Plus size={14} />}
+              disabled={project === undefined}
+              onClick={() => setPackageInstallOpen(true)}
+            >
+              Install package
+            </Button>
+          </div>
+        )}
       </div>
       <p className="settings-lead">Built-in connectors, Model Context Protocol servers, plugins, and packages for Runrail.</p>
       <Tabs
@@ -503,23 +805,55 @@ export function McpSection() {
         options={[
           { value: "connectors", label: "Connectors" },
           { value: "mcp", label: "MCP", ...(loading ? {} : { count: servers.length }) },
-          { value: "plugins", label: "Plugins" },
-          { value: "packages", label: "Packages" },
+          { value: "plugins", label: "Plugins", ...(extCounts.plugins === undefined ? {} : { count: extCounts.plugins }) },
+          { value: "packages", label: "Packages", ...(extCounts.packages === undefined ? {} : { count: extCounts.packages }) },
         ]}
       />
       {tab === "connectors" && <ConnectorsSection onOpenMcp={() => setTab("mcp")} />}
       {tab === "plugins" && (
         <div data-setting="plugins-packages">
-          <ExtensionsView embedded hideTabs tab="plugins" projectId={project?.id} />
+          <ExtensionsView
+            embedded
+            hideTabs
+            hideToolbarActions
+            tab="plugins"
+            projectId={project?.id}
+            installOpen={pluginInstallOpen}
+            onInstallOpenChange={setPluginInstallOpen}
+            onCountsChange={handleCountsChange}
+          />
         </div>
       )}
       {tab === "packages" && (
         <div data-setting="plugins-packages">
-          <ExtensionsView embedded hideTabs tab="packages" projectId={project?.id} />
+          <ExtensionsView
+            embedded
+            hideTabs
+            hideToolbarActions
+            tab="packages"
+            projectId={project?.id}
+            installOpen={packageInstallOpen}
+            onInstallOpenChange={setPackageInstallOpen}
+            verifySignal={verifySignal}
+            onVerifyLoadingChange={setVerifyingPackages}
+            onCountsChange={handleCountsChange}
+          />
         </div>
       )}
       {tab === "mcp" && (
       <>
+      {!loading && error === undefined && (servers.length > 0 || availableHosted.length > 0) && (
+        <div className="search-field">
+          <Search size={14} />
+          <input value={mcpQuery} placeholder="Filter MCP servers" aria-label="Filter MCP servers" onChange={(event) => setMcpQuery(event.target.value)} />
+          {mcpQuery.length > 0 && (
+            <button type="button" className="search-clear" aria-label="Clear filter" onClick={() => setMcpQuery("")}>
+              <X size={12} />
+            </button>
+          )}
+        </div>
+      )}
+      {(mcpQuery.trim().length === 0 || fuzzyScore(mcpQuery.trim(), "nifra mcp server") !== -1) && (
       <div className="settings-card" data-setting="nifra">
         <div className="settings-card-row">
           <div className="settings-card-row-main">
@@ -546,6 +880,7 @@ export function McpSection() {
           />
         </div>
       </div>
+      )}
       {loading ? (
         <div className="pane-loading">
           <Spinner size={12} /> Loading servers…
@@ -554,15 +889,21 @@ export function McpSection() {
         <p className="setting-hint is-error">{error}</p>
       ) : (
         <>
-          {servers.length === 0 && editing !== "new" && (
+          {servers.length === 0 && editing !== "new" && mcpQuery.trim().length === 0 && (
             <div className="entry-empty">
               <Cable size={18} />
               <span>No servers yet. Add one to give the agent tools such as GitHub, a database, or your docs.</span>
             </div>
           )}
-          {servers.length > 0 && (
+          {mcpQuery.trim().length > 0 && visibleServers.length === 0 && visibleHosted.length === 0 && fuzzyScore(mcpQuery.trim(), "nifra mcp server") === -1 && (
+            <div className="entry-empty">
+              <Search size={16} />
+              <span>No MCP servers match “{mcpQuery.trim()}”.</span>
+            </div>
+          )}
+          {visibleServers.length > 0 && (
             <ul className="entry-list">
-              {servers.map((server) =>
+              {visibleServers.map((server) =>
                 appFor === server.name && server.url !== undefined ? (
                   <li key={server.name} className="entry-row is-editing">
                     <AppForm
@@ -576,21 +917,6 @@ export function McpSection() {
                       }}
                     />
                   </li>
-                ) : editing === server.name ? (
-                  <li key={server.name} className="entry-row is-editing">
-                    <Form
-                      initial={draftOf(server)}
-                      previous={server.name}
-                      enabled={server.enabled}
-                      project={project}
-                      onCancel={() => setEditing(undefined)}
-                      onDone={(list) => {
-                        set(list)
-                        setEditing(undefined)
-                        setStatuses({})
-                      }}
-                    />
-                  </li>
                 ) : (
                   <li key={server.name} className={cx("entry-row", !server.enabled && "is-off")}>
                     <span className="entry-mark" aria-hidden="true">
@@ -601,6 +927,7 @@ export function McpSection() {
                         <span className="entry-name">{server.name}</span>
                         {signing?.name !== server.name && <StatusLine server={server} status={statuses[server.name]} checking={checking === server.name} />}
                         {server.project !== undefined && <span className="settings-pill">Only in {server.project === project?.path ? project.name : basename(server.project)}</span>}
+                        {hasCustomRoleGrants(grants, server.name) && <span className="settings-pill is-accent">Custom permissions</span>}
                         {signsIn(server) && entryOf(server) !== undefined && (
                           <span className={cx("settings-pill", entryOf(server)?.signedIn === true && "is-ok")}>
                             {entryOf(server)?.signedIn === true ? (entryOf(server)?.client === undefined ? "Signed in" : "Signed in · your app") : "Your app"}
@@ -679,50 +1006,41 @@ export function McpSection() {
               )}
             </ul>
           )}
-          {editing === "new" && (
-            <div className="settings-card">
-              <div className="entry-row is-editing">
-                <Form
-                  initial={seed}
-                  enabled
-                  project={project}
-                  onCancel={() => setEditing(undefined)}
-                  onDone={(list) => {
-                    set(list)
-                    setEditing(undefined)
-                  }}
-                />
-              </div>
-            </div>
-          )}
           {servers.length >= 16 && <p className="setting-hint">At most 16 servers.</p>}
-          {editing === undefined && servers.length < 16 && availableHosted.length > 0 && (
+          {editing === undefined && servers.length < 16 && visibleHosted.length > 0 && (
             <div className="entry-hosted" data-setting="mcp-hosted">
               <div className="entry-hosted-copy">
-                <span className="entry-hosted-title">Connect with a browser sign-in</span>
+                <span className="entry-hosted-title">Popular MCP servers</span>
                 <span className="entry-hosted-hint">No key to paste. Confirm the address, then sign in on the provider's page.</span>
               </div>
-              <div className="entry-hosted-grid">
-                {availableHosted.map((hosted) => (
-                  <div key={hosted.name} className="entry-hosted-card">
-                    <div className="entry-hosted-card-copy">
-                      <span className="entry-hosted-card-name">{hosted.label}</span>
-                      <span className="entry-hosted-card-url" title={hosted.ownApp === true ? `${hosted.url} (needs an app you register with GitHub)` : hosted.url}>
-                        {hosted.url.replace(/^https?:\/\//, "")}
+              <ul className="entry-list">
+                {visibleHosted.map((hosted) => (
+                  <li key={hosted.name} className="entry-row">
+                    <span className="entry-mark" aria-hidden="true">
+                      <Cable size={14} />
+                    </span>
+                    <span className="entry-text">
+                      <span className="entry-head">
+                        <span className="entry-name">{hosted.label}</span>
                       </span>
-                    </div>
-                    <Button
-                      size="sm"
-                      icon={<KeyRound size={12} />}
-                      loading={connecting === hosted.name}
-                      disabled={connecting !== undefined || signing !== undefined}
-                      onClick={() => connectHosted(hosted)}
-                    >
-                      Connect
-                    </Button>
-                  </div>
+                      <code className="entry-command" title={hosted.ownApp === true ? `${hosted.url} (needs an app you register with GitHub)` : hosted.url}>
+                        {hosted.url.replace(/^https?:\/\//, "")}
+                      </code>
+                    </span>
+                    <span className="entry-actions">
+                      <Button
+                        size="sm"
+                        icon={<KeyRound size={12} />}
+                        loading={connecting === hosted.name}
+                        disabled={connecting !== undefined || signing !== undefined}
+                        onClick={() => connectHosted(hosted)}
+                      >
+                        Connect
+                      </Button>
+                    </span>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </div>
           )}
         </>

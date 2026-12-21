@@ -12,11 +12,19 @@ import { get } from "./store"
  * a command; every engine reads the list when it starts, so a change restarts the engines.
  */
 
+export const McpToolSummarySchema = z.object({
+  name: z.string().max(128),
+  readOnlyHint: z.boolean().optional(),
+  destructiveHint: z.boolean().optional(),
+})
+export type McpToolSummary = z.infer<typeof McpToolSummarySchema>
+
 export const McpStatusSchema = z.object({
   name: z.string().max(64),
   state: z.enum(["ready", "failed", "off"]),
   tools: z.number().int().min(0).max(10_000),
   code: z.string().max(64).optional(),
+  toolDetails: z.array(McpToolSummarySchema).max(256).optional(),
 })
 export type McpStatus = z.infer<typeof McpStatusSchema>
 

@@ -452,7 +452,7 @@ fn convert(original: &str, raw: RawServer) -> (Option<McpServer>, Vec<String>) {
     if !valued.is_empty() {
         left_out.push(format!("the values of {}; set them in your shell", valued.join(", ")));
     }
-    let mut server = McpServer { name: server_name(original), command: String::new(), args: Vec::new(), env: Vec::new(), url: None, bearer_env: None, project: None, enabled: !raw.disabled };
+    let mut server = McpServer { name: server_name(original), command: String::new(), args: Vec::new(), env: Vec::new(), url: None, bearer_env: None, project: None, read_only_tools: Vec::new(), enabled: !raw.disabled };
     if let Some(url) = raw.url {
         let (url, dropped) = without_secret_query(&url);
         if !dropped.is_empty() {

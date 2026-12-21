@@ -1,5 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { Check, ChevronDown, ChevronRight, ChevronsUpDown, CircleCheck, CircleDashed, CircleX, ExternalLink, FolderGit2, GitBranch, GitMerge, GitPullRequest, LoaderCircle, MessagesSquare, RefreshCw, ScanSearch, Search, Users } from "lucide-react"
+import { Check, ChevronDown, ChevronRight, ChevronsUpDown, CircleCheck, CircleDashed, CircleX, ExternalLink, FolderGit2, GitBranch, GitMerge, GitPullRequest, LoaderCircle, MessagesSquare, RefreshCw, ScanSearch, Search, User, Users, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { openUrl } from "../../app/actions"
 import {
@@ -102,6 +102,7 @@ function ReviewList({ switcher }: { readonly switcher?: ReactNode }) {
     return [...seen.values()].sort((a, b) => a.localeCompare(b))
   }, [groups, gitProjects])
   const [projectFilterId, setProjectFilterId] = useState<string>("all")
+  const [groupFilter, setGroupFilter] = useState<"all" | ReviewGroup>("all")
   const repoFilter = useMemo<RepoFilter | undefined>(() => {
     if (projectFilterId === "all") return undefined
     if (projectFilterId.startsWith("repo:")) {
@@ -130,6 +131,34 @@ function ReviewList({ switcher }: { readonly switcher?: ReactNode }) {
     void loadReviews()
   }
 
+  const selected = useReviews((state) => state.selected)
+  const visibleEntries = useMemo(() => {
+    const activeGroups = REVIEW_GROUPS.filter((group) => groupFilter === "all" || group.id === groupFilter)
+    const seen = new Set<string>()
+    const merged: ReviewEntry[] = []
+    for (const def of activeGroups) {
+      for (const entry of groups[def.id].entries) {
+        if (hideDrafts && entry.draft) continue
+        if (repoFilter !== undefined && !repoFilter.match(entry)) continue
+        const key = reviewKey(entry)
+        if (seen.has(key)) continue
+        seen.add(key)
+        merged.push(entry)
+      }
+    }
+    return merged.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+  }, [groups, groupFilter, repoFilter, hideDrafts])
+  const activeGroupStates = REVIEW_GROUPS.filter((group) => groupFilter === "all" || group.id === groupFilter).map((def) => groups[def.id])
+  const anyLoading = activeGroupStates.some((group) => group.state === "loading")
+  const firstError = activeGroupStates.find((group) => group.state === "error")?.message
+  const hasMore = repoFilter === undefined && activeGroupStates.some((group) => group.state === "ready" && group.total > group.entries.length)
+  const emptyText =
+    repoFilter !== undefined
+      ? `No pull requests in ${repoFilter.label}`
+      : groupFilter === "all"
+        ? "No open pull requests"
+        : (REVIEW_GROUPS.find((group) => group.id === groupFilter)?.empty ?? "No pull requests")
+
   return (
     <aside className="reviews-list" aria-label="Pull requests">
       <div className="reviews-list-top" data-tauri-drag-region>
@@ -148,7 +177,7 @@ function ReviewList({ switcher }: { readonly switcher?: ReactNode }) {
             <option value="all">All repositories</option>
             {gitProjects.map((project) => (
               <option key={project.id} value={project.id}>
-                {project.name}
+                {project.connectedTo?.path !== undefined ? `${project.name} · ${project.connectedTo.path}` : project.name}
               </option>
             ))}
             {extraRepos.map((full) => (
@@ -172,30 +201,75 @@ function ReviewList({ switcher }: { readonly switcher?: ReactNode }) {
         <input
           value={query}
           maxLength={200}
-          placeholder="Search, or paste a pull request link"
+          placeholder="Search, or paste a PR link"
           aria-label="Search pull requests, or paste a pull request link"
           disabled={connection.state !== "ready"}
           onChange={(event) => setReviewQuery(event.target.value)}
         />
         {link !== undefined && <span className="reviews-search-hint">Enter opens #{link.number}</span>}
-      </form>
-      <div className="reviews-groups">
-        {connection.state === "ready" && (
-          <div className="reviews-note">
-            <label className="reviews-viewed">
-              <input type="checkbox" checked={hideDrafts} onChange={(event) => setHideDrafts(event.target.checked)} />
-              Hide drafts
-            </label>
-          </div>
+        {query.length > 0 && (
+          <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setReviewQuery("")}>
+            <X size={12} />
+          </button>
         )}
+      </form>
+      {connection.state === "ready" && (
+        <div className="github-filter-bar">
+          <div className="github-filter-pills" role="group" aria-label="Pull request group">
+            {(
+              [
+                { value: "all", label: "All" },
+                { value: "review-requested", label: "Review" },
+                { value: "authored", label: "Mine" },
+                { value: "team", label: "Team" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                className={cx("issues-state-pill", groupFilter === opt.value && "is-active")}
+                aria-pressed={groupFilter === opt.value}
+                onClick={() => setGroupFilter(opt.value)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          {groupFilter === "team" && <TeamFilter />}
+          <label className="reviews-viewed" title="Hide draft pull requests">
+            <input type="checkbox" checked={hideDrafts} onChange={(event) => setHideDrafts(event.target.checked)} />
+            No drafts
+          </label>
+        </div>
+      )}
+      <div className="reviews-groups">
         {connection.state === "checking" ? (
           <div className="reviews-note">
             <Spinner size={12} /> Checking GitHub…
           </div>
         ) : connection.state !== "ready" ? (
           <div className="reviews-note">Connect GitHub to see your pull requests here.</div>
+        ) : firstError !== undefined && visibleEntries.length === 0 ? (
+          <div className="reviews-note is-error">{firstError}</div>
+        ) : anyLoading && visibleEntries.length === 0 ? (
+          <div className="reviews-note">
+            <Spinner size={12} /> Reading pull requests…
+          </div>
+        ) : visibleEntries.length === 0 ? (
+          <div className="reviews-note">{emptyText}</div>
         ) : (
-          REVIEW_GROUPS.map((group) => <Group key={group.id} id={group.id} label={group.label} empty={group.empty} filter={repoFilter} hideDrafts={hideDrafts} />)
+          <ul className="reviews-rows">
+            {visibleEntries.map((entry) => (
+              <Row
+                key={reviewKey(entry)}
+                entry={entry}
+                showRepo={projectFilterId === "all"}
+                active={selected !== undefined && reviewKey(selected) === reviewKey(entry)}
+                now={now}
+              />
+            ))}
+            {hasMore && <li className="reviews-more">More on GitHub; search to narrow</li>}
+          </ul>
         )}
       </div>
       {connection.state === "ready" && (
@@ -207,49 +281,7 @@ function ReviewList({ switcher }: { readonly switcher?: ReactNode }) {
   )
 }
 
-function Group({ id, label, empty, filter, hideDrafts }: { readonly id: ReviewGroup; readonly label: string; readonly empty: string; readonly filter?: RepoFilter | undefined; readonly hideDrafts: boolean }) {
-  const group = useReviews((state) => state.groups[id])
-  const selected = useReviews((state) => state.selected)
-  const [open, setOpen] = useState(true)
-  const now = useTicker(true, 60_000)
-  const visibleEntries = useMemo(
-    () =>
-      group.entries.filter((entry) => {
-        if (hideDrafts && entry.draft) return false
-        return filter === undefined ? true : filter.match(entry)
-      }),
-    [group.entries, filter, hideDrafts],
-  )
-  const displayCount = filter === undefined && !hideDrafts ? group.total : visibleEntries.length
-  return (
-    <section className="reviews-group" aria-label={label}>
-      <div className="reviews-group-head">
-        <button type="button" className="reviews-group-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-          <span>{label}</span>
-          {group.state === "ready" && <span className="reviews-count">{displayCount}</span>}
-          {group.state === "loading" && <Spinner size={12} />}
-        </button>
-        {id === "team" && <TeamFilter />}
-      </div>
-      {open &&
-        (group.state === "error" ? (
-          <div className="reviews-note is-error">{group.message ?? "Could not read this list."}</div>
-        ) : group.state === "ready" && visibleEntries.length === 0 ? (
-          <div className="reviews-note">{filter === undefined ? empty : `No pull requests in ${filter.label}`}</div>
-        ) : (
-          <ul className="reviews-rows">
-            {visibleEntries.map((entry) => (
-              <Row key={reviewKey(entry)} entry={entry} active={selected !== undefined && reviewKey(selected) === reviewKey(entry)} now={now} />
-            ))}
-            {filter === undefined && group.state === "ready" && group.total > group.entries.length && <li className="reviews-more">{group.total - group.entries.length} more on GitHub; search to narrow</li>}
-          </ul>
-        ))}
-    </section>
-  )
-}
-
-function Row({ entry, active, now }: { readonly entry: ReviewEntry; readonly active: boolean; readonly now: number }) {
+function Row({ entry, showRepo, active, now }: { readonly entry: ReviewEntry; readonly showRepo: boolean; readonly active: boolean; readonly now: number }) {
   const checks = checksBadge(entry.checks)
   const review = reviewBadge(entry)
   return (
@@ -257,13 +289,20 @@ function Row({ entry, active, now }: { readonly entry: ReviewEntry; readonly act
       <button type="button" className={cx("reviews-row", active && "is-active")} aria-current={active ? "true" : undefined} onClick={() => selectReview(entry)}>
         <span className="reviews-row-title">{entry.title ?? `Pull request #${String(entry.number)}`}</span>
         <span className="reviews-row-meta">
-          <span>
-            {entry.repo} #{entry.number}
+          <span className="reviews-row-meta-main">
+            {checks !== undefined && <ChecksIcon state={entry.checks} label={checks.text} />}
+            {review !== undefined && <Badge tone={review.tone}>{review.text}</Badge>}
+            <span className="reviews-meta-id">{showRepo ? `${entry.repo} #${entry.number}` : `#${entry.number}`}</span>
+            {entry.author !== undefined && (
+              <span className="reviews-meta-item">
+                <User size={11} aria-hidden="true" />
+                <span>{entry.author}</span>
+              </span>
+            )}
           </span>
-          {entry.author !== undefined && <span>· {entry.author}</span>}
-          {entry.updatedAt !== undefined && <span>· {relativeTime(entry.updatedAt, now)}</span>}
-          {review !== undefined && <Badge tone={review.tone}>{review.text}</Badge>}
-          {checks !== undefined && <ChecksIcon state={entry.checks} label={checks.text} />}
+          <span className="reviews-row-meta-end">
+            {entry.updatedAt !== undefined && <span className="reviews-meta-time">{relativeTime(entry.updatedAt, now)}</span>}
+          </span>
         </span>
       </button>
     </li>
@@ -426,9 +465,9 @@ function Detail() {
         <span className="reviews-bar-spacer" />
         {state?.state === "error" && <span className="reviews-note is-error">Could not read it again: {state.message}</span>}
         {detail.url !== undefined && (
-          <Button size="sm" icon={<ExternalLink size={14} />} onClick={() => detail.url !== undefined && void openUrl(detail.url)}>
-            GitHub
-          </Button>
+          <IconButton label="Open on GitHub" size="sm" onClick={() => detail.url !== undefined && void openUrl(detail.url)}>
+            <ExternalLink size={14} />
+          </IconButton>
         )}
         {detail.state === "open" && mayMerge(detail) && (
           <Button size="sm" icon={<GitMerge size={14} />} disabled={detail.draft} title={detail.draft ? "A draft cannot be merged" : undefined} onClick={() => setDialog("merge")}>
@@ -475,37 +514,79 @@ function Summary({ detail, refOf, onOpenFile }: { readonly detail: ReviewDetail;
   const checks = detail.checks
   const total = checks.passed + checks.failed + checks.pending + checks.skipped
   return (
-    <div className="reviews-summary">
-      <article className="reviews-main">
-        <div className="reviews-kicker">
-          <Badge tone={detail.state === "merged" ? "purple" : detail.state === "closed" ? "gray" : detail.draft ? "gray" : "green"}>{detail.state === "open" ? (detail.draft ? "Draft" : "Open") : detail.state === "merged" ? "Merged" : "Closed"}</Badge>
-          <span>
-            {detail.owner}/{detail.repo} #{detail.number}
-          </span>
-        </div>
-        <h1 className="reviews-heading">{detail.title ?? `Pull request #${String(detail.number)}`}</h1>
-        <p className="reviews-byline">
-          {detail.author ?? "Someone"} opened it{detail.createdAt === undefined ? "" : ` ${timeAgo(detail.createdAt, now)}`}
-          {detail.head !== undefined && detail.base !== undefined && (
-            <>
-              {" · "}
-              <GitBranch size={12} aria-hidden="true" /> <code>{detail.headRepository === undefined ? detail.head : `${detail.headRepository}:${detail.head}`}</code> → <code>{detail.base}</code>
-            </>
-          )}
-        </p>
-        <ReviewFindings detail={detail} refOf={refOf} onOpenFile={onOpenFile} />
-        {detail.body.trim().length === 0 ? <p className="muted">No description.</p> : <Markdown text={detail.body} />}
-        {detail.bodyTruncated && <p className="setting-hint">The description is longer than this; the rest is on GitHub.</p>}
-      </article>
-      <aside className="reviews-side" aria-label="Status">
-        <section>
-          <h2>Merge status</h2>
-          <p className={cx("reviews-line", `tone-${merge.tone}`)}>{merge.text}</p>
+    <div className="reviews-summary is-single">
+      <div className="issues-single-stack">
+        <section className="issues-section-card issues-head-card">
+          <div className="reviews-kicker">
+            <Badge tone={detail.state === "merged" ? "purple" : detail.state === "closed" ? "gray" : detail.draft ? "gray" : "green"}>
+              {detail.state === "open" ? (detail.draft ? "Draft" : "Open") : detail.state === "merged" ? "Merged" : "Closed"}
+            </Badge>
+            <span className="reviews-meta-id">
+              {detail.owner}/{detail.repo} #{detail.number}
+            </span>
+          </div>
+          <h1 className="reviews-heading">{detail.title ?? `Pull request #${String(detail.number)}`}</h1>
+          <div className="reviews-byline">
+            <span className="reviews-byline-author">{detail.author ?? "Someone"}</span>
+            {detail.createdAt !== undefined && <span>opened {timeAgo(detail.createdAt, now)}</span>}
+            {detail.head !== undefined && detail.base !== undefined && (
+              <span className="reviews-branch-pill">
+                <GitBranch size={11} aria-hidden="true" />
+                <code>{detail.headRepository === undefined ? detail.head : `${detail.headRepository}:${detail.head}`}</code>
+                <span className="reviews-branch-arrow" aria-hidden="true">→</span>
+                <code>{detail.base}</code>
+              </span>
+            )}
+          </div>
         </section>
-        <section>
-          <h2>Checks {total > 0 && <span className="muted">{checks.passed + checks.skipped} of {total} passed</span>}</h2>
+
+        <section className="issues-section-card issues-meta-card" aria-label="Pull request status">
+          <div className="issues-meta-group">
+            <h2 className="issues-section-heading">Merge status</h2>
+            <p className={cx("reviews-line", `tone-${merge.tone}`)}>{merge.text}</p>
+          </div>
+          <div className="issues-meta-group">
+            <h2 className="issues-section-heading">Reviewers</h2>
+            {detail.reviews.length === 0 && detail.requested.length === 0 ? (
+              <span className="muted issues-meta-empty">No reviewers yet</span>
+            ) : (
+              <ul className="reviews-people">
+                {detail.reviews.map((review, index) => (
+                  <li key={`r-${String(index)}`}>
+                    <span>{review.author ?? "Someone"}</span>
+                    <Badge tone={review.state === "approved" ? "green" : review.state === "changes-requested" ? "red" : "gray"}>
+                      {review.state === "approved" ? "Approved" : review.state === "changes-requested" ? "Changes" : review.state === "commented" ? "Commented" : review.state === "dismissed" ? "Dismissed" : "Pending"}
+                    </Badge>
+                  </li>
+                ))}
+                {detail.requested.map((request) => (
+                  <li key={request.kind === "user" ? request.login : `${request.org}/${request.slug}`}>
+                    <span>{request.kind === "user" ? request.login : `${request.org}/${request.slug}`}</span>
+                    <Badge tone="amber">Requested</Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+
+        <ReviewFindings detail={detail} refOf={refOf} onOpenFile={onOpenFile} />
+
+        <section className="issues-section-card issues-body-card">
+          <h2 className="issues-section-heading">Description</h2>
+          <div className="reviews-description">
+            {detail.body.trim().length === 0 ? <p className="muted">No description provided.</p> : <Markdown text={detail.body} />}
+            {detail.bodyTruncated && <p className="setting-hint">The description is longer than this; the rest is on GitHub.</p>}
+          </div>
+        </section>
+
+        <section className="issues-section-card">
+          <h2 className="issues-section-heading">
+            <span>Checks</span>
+            {total > 0 && <span className="reviews-section-count">{checks.passed + checks.skipped}/{total}</span>}
+          </h2>
           {total === 0 ? (
-            <p className="muted">No checks on the head commit</p>
+            <p className="muted issues-meta-empty">No checks on head commit</p>
           ) : (
             <ul className="reviews-checks">
               {checks.items.map((item, index) => (
@@ -526,42 +607,23 @@ function Summary({ detail, refOf, onOpenFile }: { readonly detail: ReviewDetail;
             </ul>
           )}
         </section>
-        <section>
-          <h2>Reviews</h2>
-          {detail.reviews.length === 0 && detail.requested.length === 0 ? (
-            <p className="muted">No reviews yet</p>
-          ) : (
-            <ul className="reviews-people">
-              {detail.reviews.map((review, index) => (
-                <li key={`r-${String(index)}`}>
-                  <span>{review.author ?? "Someone"}</span>
-                  <Badge tone={review.state === "approved" ? "green" : review.state === "changes-requested" ? "red" : "gray"}>{review.state === "approved" ? "Approved" : review.state === "changes-requested" ? "Changes requested" : review.state === "commented" ? "Commented" : review.state === "dismissed" ? "Dismissed" : "Pending"}</Badge>
-                </li>
-              ))}
-              {detail.requested.map((request) => (
-                <li key={request.kind === "user" ? request.login : `${request.org}/${request.slug}`}>
-                  <span>{request.kind === "user" ? request.login : `${request.org}/${request.slug}`}</span>
-                  <Badge tone="amber">Requested</Badge>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+
         <ReviewFeedback detail={detail} refOf={refOf} threads={threads} />
-        <section>
-          <h2>In Runrail</h2>
-          {thread === undefined && reviews.length === 0 ? (
-            <p className="muted">No thread here opened or reviewed this pull request.</p>
-          ) : (
-            [...(thread === undefined ? [] : [thread]), ...reviews].map((item) => (
-              <button key={item.id} type="button" className="reviews-thread" onClick={() => openThread(item.id)}>
-                <MessagesSquare size={14} aria-hidden="true" />
-                <span>{item.title}</span>
-              </button>
-            ))
-          )}
-        </section>
-      </aside>
+
+        {(thread !== undefined || reviews.length > 0) && (
+          <section className="issues-section-card">
+            <h2 className="issues-section-heading">In Runrail</h2>
+            <div className="reviews-thread-list">
+              {[...(thread === undefined ? [] : [thread]), ...reviews].map((item) => (
+                <button key={item.id} type="button" className="reviews-thread" onClick={() => openThread(item.id)}>
+                  <MessagesSquare size={13} aria-hidden="true" />
+                  <span>{item.title}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
     </div>
   )
 }
@@ -574,46 +636,62 @@ function ReviewFeedback({ detail, refOf, threads }: { readonly detail: ReviewDet
   const result = state?.result
   const feedback = result?.threads.flatMap((thread) => thread.comments.map((comment) => ({ thread, comment }))) ?? []
   const owner = threadForPullRequest(threads, detail.url)
+  if (result !== undefined && feedback.length === 0 && state?.state !== "error") return null
   return (
-    <section>
-      <h2>Review feedback</h2>
+    <section className="issues-section-card issues-comments-card">
+      <h2 className="issues-section-heading">
+        <span>Inline feedback</span>
+        {feedback.length > 0 && <span className="reviews-section-count">{feedback.length}</span>}
+      </h2>
       {state?.state === "error" && <p className="reviews-note is-error">{state.message ?? "Could not read review feedback."}</p>}
-      {(state === undefined || (state.state === "loading" && result === undefined)) && <p className="muted"><Spinner size={12} /> Reading inline comments…</p>}
-      {result !== undefined && feedback.length === 0 && <p className="muted">No inline review comments</p>}
+      {(state === undefined || (state.state === "loading" && result === undefined)) && (
+        <p className="muted">
+          <Spinner size={12} /> Reading inline comments…
+        </p>
+      )}
       {feedback.length > 0 && result !== undefined && (
-        <ul className="reviews-people">
+        <div className="issues-comment-list">
           {feedback.map(({ thread, comment }) => {
             const line = thread.line ?? thread.originalLine
             const stale = reviewFeedbackIsStale(thread, comment, detail.headCommit, result.headCommit)
             const action = feedbackAddressAction(threads, detail.url, refOf, detail.headCommit, result, thread, comment)
             return (
-              <li key={`${thread.id}:${comment.id}`}>
-                <div>
-                  <p className="muted">{thread.path}{line === undefined ? "" : `:${String(line)}`} · {comment.author ?? "Someone"}</p>
+              <div key={`${thread.id}:${comment.id}`} className="issues-comment-card">
+                <div className="issues-comment-head">
+                  <span className="issues-comment-author">{comment.author ?? "Someone"}</span>
+                  <code className="reviews-feedback-loc">
+                    {thread.path}
+                    {line === undefined ? "" : `:${String(line)}`}
+                  </code>
+                  {thread.isResolved && <Badge tone="gray">Resolved</Badge>}
+                  {stale && <Badge tone="amber">Stale</Badge>}
+                </div>
+                <div className="issues-comment-body">
                   <Markdown text={comment.body} />
-                  {stale ? (
-                    <p className="reviews-note">Stale feedback: the pull request head has moved since this comment. Refresh before addressing it.</p>
-                  ) : thread.isResolved ? (
-                    <p className="muted">Resolved on GitHub.</p>
-                  ) : detail.headCommit === undefined ? (
-                    <p className="muted">The current PR head SHA is unavailable; refresh before addressing this comment.</p>
-                  ) : owner === undefined ? (
-                    <p className="muted">No Runrail thread owns this pull request.</p>
-                  ) : line === undefined ? (
-                    <p className="muted">This feedback has no current or original line to send as context.</p>
-                  ) : action !== undefined ? (
-                    <Button size="sm" variant="secondary" icon={<MessagesSquare size={12} />} onClick={() => {
-                      openThread(action.threadId)
-                      send(action.threadId, { text: action.text })
-                    }}>
+                </div>
+                {stale ? (
+                  <p className="issues-comment-hint">The PR head has moved since this comment. Refresh before addressing it.</p>
+                ) : thread.isResolved ? null : detail.headCommit === undefined ? (
+                  <p className="issues-comment-hint">Current PR head SHA unavailable; refresh before addressing.</p>
+                ) : owner === undefined ? null : line === undefined ? null : action !== undefined ? (
+                  <div className="issues-comment-actions">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={<MessagesSquare size={12} />}
+                      onClick={() => {
+                        openThread(action.threadId)
+                        send(action.threadId, { text: action.text })
+                      }}
+                    >
                       Address feedback
                     </Button>
-                  ) : null}
-                </div>
-              </li>
+                  </div>
+                ) : null}
+              </div>
             )
           })}
-        </ul>
+        </div>
       )}
     </section>
   )

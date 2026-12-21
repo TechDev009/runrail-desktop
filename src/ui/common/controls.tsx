@@ -114,7 +114,7 @@ export function Tabs<T extends string>({
   const track = useRef<HTMLDivElement>(null)
   const ink = useThumb(track, ".page-tab.is-active", shapeOf(options, value))
   return (
-    <div ref={track} className="page-tabs" role="tablist" aria-label={label} onKeyDown={(event) => arrowStep(event, options, value, onChange)}>
+    <div ref={track} className={cx("page-tabs", ink !== undefined && "has-ink")} role="tablist" aria-label={label} onKeyDown={(event) => arrowStep(event, options, value, onChange)}>
       {options.map((option) => (
         <button
           key={option.value}

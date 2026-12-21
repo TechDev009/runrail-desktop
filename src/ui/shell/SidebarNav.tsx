@@ -2,8 +2,9 @@ import { Building2, CalendarDays, Gauge, Search, Server, Settings, Workflow } fr
 import type { ReactNode } from "react"
 import { useBotsStatus } from "../../app/bots"
 import { useEvals } from "../../app/evals"
+import { exitIdeMode } from "../../app/ide"
 import { unreadCount, useInbox } from "../../app/inbox"
-import { ariaKeys, navItems, navSections, placeOf, type PinnedPlace } from "../../app/nav"
+import { ariaKeys, navItems, navSections, type PinnedPlace } from "../../app/nav"
 import { showOffice } from "../../app/office"
 import { useReviews } from "../../app/reviews"
 import { useSetups } from "../../app/setups"
@@ -101,7 +102,10 @@ export function SidebarAccount() {
       icon: ACCOUNT_ICONS[section.view.kind],
       checked: section.view.kind === view.kind,
       hint: <Kbd keys={section.keys} />,
-      onSelect: () => set({ view: section.view }),
+      onSelect: () => {
+        exitIdeMode()
+        set({ view: section.view })
+      },
     })),
     { separator: true, id: "separator-pages" },
     ...appItems,
@@ -115,7 +119,7 @@ export function SidebarAccount() {
         className="account-menu"
         items={items}
         trigger={({ open, toggle, ref }) => (
-          <button ref={ref} type="button" className={cx("sidebar-account-menu", (open || placeOf(view) === "account") && "is-active")} onClick={toggle} aria-haspopup="menu" aria-expanded={open} aria-label={unread > 0 ? `Runrail menu, ${String(unread)} new notifications` : "Runrail menu"}>
+          <button ref={ref} type="button" className={cx("sidebar-account-menu", open && "is-active")} onClick={toggle} aria-haspopup="menu" aria-expanded={open} aria-label={unread > 0 ? `Runrail menu, ${String(unread)} new notifications` : "Runrail menu"}>
             <Mark unread={unread > 0} />
             <span className="sidebar-nav-label">Runrail</span>
           </button>

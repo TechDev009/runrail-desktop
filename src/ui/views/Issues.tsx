@@ -1,6 +1,6 @@
-import { Bot, CircleCheck, CircleDot, CircleX, ExternalLink, GitBranch, MessageSquare, Pencil, Plus, RefreshCw, Search, Tag, User, Workflow, X } from "lucide-react"
+import { Bot, Check, ChevronsUpDown, CircleCheck, CircleDot, CircleX, ExternalLink, FolderGit2, GitBranch, MessageSquare, MoreHorizontal, Pencil, Plus, RefreshCw, Search, SlidersHorizontal, Tag, User, Workflow, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { openUrl } from "../../app/actions"
+import { openUrl, pickProject } from "../../app/actions"
 import { send } from "../../app/engines"
 import {
   commentIssue,
@@ -10,18 +10,42 @@ import {
   listIssues,
   readIssue,
   readIssueMeta,
+  searchIssues,
   setIssueState,
 } from "../../app/issues"
 import { set, startSelection, toast, useApp } from "../../app/store"
 import { createWorktreeThread } from "../../app/workflows"
 import { toHostError } from "../../host"
 import { relativeTime, timeAgo } from "../../lib/format"
+import type { Project } from "../../app/persist"
 import type { IssueEntry, IssueMeta } from "../../protocol/schemas"
-import { Button, cx, EmptyState, IconButton, Menu, Select, Spinner, Tabs, useTicker } from "../common"
+import { Button, cx, EmptyState, IconButton, Menu, ProjectBadge, Select, Spinner, useTicker, type MenuEntry } from "../common"
 import { Markdown } from "../thread/Markdown"
-import { ProjectPicker } from "./ProjectPicker"
 
 type StateFilter = "open" | "closed" | "all"
+
+interface ScopedIssue extends IssueEntry {
+  /** Local project id when the repository is open in Runrail; undefined for remote-only repositories. */
+  readonly projectId?: string
+  readonly owner: string
+  readonly repo: string
+}
+
+function issueSlug(owner: string, repo: string): string {
+  return `${owner}/${repo}`
+}
+
+function issueKey(issue: Pick<ScopedIssue, "owner" | "repo" | "number">): string {
+  return `${issue.owner.toLowerCase()}/${issue.repo.toLowerCase()}#${String(issue.number)}`
+}
+
+function entryMatchesProject(owner: string, repo: string, project: Project): boolean {
+  const full = `${owner}/${repo}`.toLowerCase()
+  const connected = project.connectedTo
+  if (connected?.path !== undefined && connected.path.toLowerCase() === full) return true
+  if (connected?.upstream !== undefined && connected.upstream.toLowerCase() === full) return true
+  return repo.toLowerCase() === project.name.toLowerCase()
+}
 
 /**
  * Issues: full GitHub Issues view (list, filter, read, create, edit, comment,
@@ -30,32 +54,28 @@ type StateFilter = "open" | "closed" | "all"
  */
 export function IssuesView({ switcher }: { readonly switcher?: ReactNode } = {}) {
   const projects = useApp((state) => state.projects)
-  const activeProjectId = useApp((state) => state.layout.activeProjectId)
   const gitProjects = useMemo(() => projects.filter((project) => project.git), [projects])
 
-  const [projectId, setProjectId] = useState<string | undefined>(() => {
-    if (activeProjectId !== undefined && gitProjects.some((project) => project.id === activeProjectId)) return activeProjectId
-    return gitProjects[0]?.id
-  })
+  const [repoFilter, setRepoFilter] = useState<string>("all")
 
-  useEffect(() => {
-    if (projectId !== undefined && gitProjects.some((project) => project.id === projectId)) return
-    setProjectId(gitProjects[0]?.id)
-  }, [gitProjects, projectId])
+  const [repoOptions, setRepoOptions] = useState<readonly string[]>([])
+
+  const localProjectFor = (owner: string, repo: string): Project | undefined =>
+    gitProjects.find((project) => entryMatchesProject(owner, repo, project))
 
   const [stateFilter, setStateFilter] = useState<StateFilter>("open")
   const [searchText, setSearchText] = useState("")
   const [labelFilter, setLabelFilter] = useState("")
   const [assigneeFilter, setAssigneeFilter] = useState("")
 
+  const [issues, setIssues] = useState<readonly ScopedIssue[]>([])
   const [ownerRepo, setOwnerRepo] = useState<{ readonly owner: string; readonly repo: string } | undefined>()
-  const [issues, setIssues] = useState<readonly IssueEntry[]>([])
   const [meta, setMeta] = useState<IssueMeta | undefined>()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | undefined>()
   const [readAt, setReadAt] = useState<number | undefined>()
 
-  const [selectedNumber, setSelectedNumber] = useState<number | undefined>()
+  const [selectedRef, setSelectedRef] = useState<{ readonly projectId?: string; readonly number: number; readonly owner: string; readonly repo: string } | undefined>()
   const [detail, setDetail] = useState<IssueEntry | undefined>()
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | undefined>()
@@ -66,32 +86,91 @@ export function IssuesView({ switcher }: { readonly switcher?: ReactNode } = {})
   const metaSeqRef = useRef(0)
   const detailSeqRef = useRef(0)
 
-  const loadList = async (targetProjectId: string | undefined = projectId): Promise<void> => {
-    if (targetProjectId === undefined) return
+  const selectedRepoParts = repoFilter === "all" ? undefined : repoFilter.split("/")
+  const selectedProject =
+    selectedRepoParts !== undefined && selectedRepoParts.length === 2
+      ? localProjectFor(selectedRepoParts[0]!, selectedRepoParts[1]!)
+      : undefined
+  const activeProjectId = selectedProject?.id ?? selectedRef?.projectId ?? gitProjects[0]?.id
+
+  const loadList = async (targetRepo: string = repoFilter): Promise<void> => {
     const seq = ++listSeqRef.current
     setLoading(true)
     setError(undefined)
+    const filter = {
+      state: stateFilter,
+      search: searchText,
+      labels: labelFilter.length > 0 ? [labelFilter] : undefined,
+      assignee: assigneeFilter.length > 0 ? assigneeFilter : undefined,
+      limit: 50,
+    }
     try {
-      const result = await listIssues(targetProjectId, {
-        state: stateFilter,
-        search: searchText,
-        labels: labelFilter.length > 0 ? [labelFilter] : undefined,
-        assignee: assigneeFilter.length > 0 ? assigneeFilter : undefined,
-        limit: 50,
-      })
+      const result = await searchIssues(
+        targetRepo === "all" ? filter : { ...filter, repos: [targetRepo] },
+      )
       if (seq !== listSeqRef.current) return
-      setOwnerRepo({ owner: result.owner, repo: result.repo })
-      setIssues(result.issues)
+      const mapped = result.issues.map<ScopedIssue>((issue) => ({
+        ...issue,
+        projectId: localProjectFor(issue.owner, issue.repo)?.id,
+        owner: issue.owner,
+        repo: issue.repo,
+      }))
+      if (targetRepo === "all") {
+        const discovered = new Map<string, string>()
+        for (const issue of mapped) {
+          const slug = issueSlug(issue.owner, issue.repo)
+          const key = slug.toLowerCase()
+          if (!discovered.has(key)) discovered.set(key, slug)
+        }
+        setRepoOptions((prev) => {
+          const next = new Map<string, string>()
+          for (const slug of prev) next.set(slug.toLowerCase(), slug)
+          for (const [key, slug] of discovered) next.set(key, slug)
+          return [...next.values()].sort((a, b) => a.localeCompare(b))
+        })
+        setOwnerRepo(undefined)
+      } else {
+        const [owner = "", repo = ""] = targetRepo.split("/")
+        setOwnerRepo({ owner, repo })
+      }
+      setIssues(mapped)
       setReadAt(Date.now())
     } catch (caught) {
       if (seq !== listSeqRef.current) return
-      setError(toHostError(caught).message)
+      const hostErr = toHostError(caught)
+      // Fallback to local fan-out only when connected to an older engine without git.issue.search.
+      if (hostErr.code === "CONTROL_UNKNOWN_METHOD" && gitProjects.length > 0) {
+        const settled = await Promise.allSettled(
+          gitProjects.map(async (project) => {
+            const local = await listIssues(project.id, filter)
+            return local.issues.map<ScopedIssue>((issue) => ({ ...issue, projectId: project.id, owner: local.owner, repo: local.repo }))
+          }),
+        )
+        if (seq !== listSeqRef.current) return
+        const byKey = new Map<string, ScopedIssue>()
+        let firstError: string | undefined
+        for (const item of settled) {
+          if (item.status === "fulfilled") {
+            for (const issue of item.value) byKey.set(issueKey(issue), issue)
+          } else if (firstError === undefined) {
+            firstError = toHostError(item.reason).message
+          }
+        }
+        const merged = [...byKey.values()].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+        setRepoOptions([...new Set(merged.map((issue) => issueSlug(issue.owner, issue.repo)))].sort((a, b) => a.localeCompare(b)))
+        setOwnerRepo(undefined)
+        setIssues(targetRepo === "all" ? merged : merged.filter((issue) => issueSlug(issue.owner, issue.repo).toLowerCase() === targetRepo.toLowerCase()))
+        if (merged.length === 0 && firstError !== undefined) setError(firstError)
+        setReadAt(Date.now())
+      } else {
+        setError(hostErr.message)
+      }
     } finally {
       if (seq === listSeqRef.current) setLoading(false)
     }
   }
 
-  const loadMeta = async (targetProjectId: string | undefined = projectId): Promise<void> => {
+  const loadMeta = async (targetProjectId: string | undefined): Promise<void> => {
     if (targetProjectId === undefined) return
     const seq = ++metaSeqRef.current
     try {
@@ -103,8 +182,15 @@ export function IssuesView({ switcher }: { readonly switcher?: ReactNode } = {})
     }
   }
 
-  const loadDetail = async (targetProjectId: string, number: number): Promise<void> => {
+  const loadDetail = async (targetProjectId: string | undefined, owner: string, repo: string, number: number): Promise<void> => {
     const seq = ++detailSeqRef.current
+    if (targetProjectId === undefined) {
+      const found = issues.find((item) => item.owner.toLowerCase() === owner.toLowerCase() && item.repo.toLowerCase() === repo.toLowerCase() && item.number === number)
+      setDetailLoading(false)
+      setDetailError(undefined)
+      setDetail(found)
+      return
+    }
     setDetailLoading(true)
     setDetailError(undefined)
     try {
@@ -120,30 +206,32 @@ export function IssuesView({ switcher }: { readonly switcher?: ReactNode } = {})
   }
 
   useEffect(() => {
-    if (projectId === undefined) return
-    setSelectedNumber(undefined)
+    setSelectedRef(undefined)
     setDetail(undefined)
     setMeta(undefined)
     setCreating(false)
-    void loadMeta(projectId)
+    setLabelFilter("")
+    setAssigneeFilter("")
+    if (selectedProject !== undefined) void loadMeta(selectedProject.id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId])
+  }, [repoFilter])
 
   useEffect(() => {
-    if (projectId === undefined) return
     const timer = setTimeout(() => {
-      void loadList(projectId)
+      void loadList(repoFilter)
     }, searchText.length === 0 ? 0 : 300)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, stateFilter, labelFilter, assigneeFilter, searchText])
+  }, [repoFilter, gitProjects.length, stateFilter, labelFilter, assigneeFilter, searchText])
 
   useEffect(() => {
-    if (projectId === undefined || selectedNumber === undefined) return
-    void loadDetail(projectId, selectedNumber)
-  }, [projectId, selectedNumber])
+    if (selectedRef === undefined) return
+    void loadDetail(selectedRef.projectId, selectedRef.owner, selectedRef.repo, selectedRef.number)
+    if (repoFilter === "all" && selectedRef.projectId !== undefined) void loadMeta(selectedRef.projectId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedRef?.projectId, selectedRef?.owner, selectedRef?.repo, selectedRef?.number])
 
-  if (gitProjects.length === 0 || projectId === undefined) {
+  if (gitProjects.length === 0 && issues.length === 0 && repoOptions.length === 0 && !loading && error === undefined) {
     return (
       <main className="reviews" aria-label={switcher !== undefined ? "GitHub" : "Issues"}>
         {switcher !== undefined && (
@@ -152,29 +240,69 @@ export function IssuesView({ switcher }: { readonly switcher?: ReactNode } = {})
               <span className="reviews-title">GitHub</span>
             </div>
             {switcher}
+            <div className="reviews-groups">
+              <div className="reviews-note">Add a git repository to browse and triage its issues here.</div>
+            </div>
           </aside>
         )}
         <section className="reviews-detail">
           <div className="reviews-detail-top" data-tauri-drag-region />
-          <div className="reviews-empty">
-            <EmptyState icon={<CircleDot size={20} />} title="Open a git project first">
-              Issues read and update GitHub issues for a project connected to GitHub via <code>gh</code>.
-            </EmptyState>
+          <div className="reviews-connect">
+            <section className="reviews-connect-card" aria-labelledby="issues-connect-title">
+              <div className="reviews-connect-hero">
+                <span className="reviews-connect-mark" aria-hidden="true">
+                  <CircleDot size={20} />
+                </span>
+                <h1 id="issues-connect-title">Open a git project for Issues</h1>
+                <p>Issues read, create, comment on, and start worktree threads for repositories connected to GitHub through your local <code>gh</code> sign-in.</p>
+              </div>
+              <div className="reviews-connect-actions">
+                <Button variant="primary" icon={<Plus size={14} />} onClick={() => void pickProject()}>
+                  Add project
+                </Button>
+              </div>
+            </section>
           </div>
         </section>
       </main>
     )
   }
 
-  const handleCreated = async (number: number): Promise<void> => {
+  const handleCreated = async (projectId: string, number: number): Promise<void> => {
     setCreating(false)
-    await loadList(projectId)
-    setSelectedNumber(number)
+    await loadList(repoFilter)
+    const match = issues.find((item) => item.projectId === projectId && item.number === number)
+    const owner = match?.owner ?? ownerRepo?.owner ?? ""
+    const repo = match?.repo ?? ownerRepo?.repo ?? ""
+    setSelectedRef({ projectId, number, owner, repo })
   }
 
-  const handleUpdated = async (number: number): Promise<void> => {
-    await Promise.all([loadList(projectId), loadDetail(projectId, number)])
+  const handleUpdated = async (projectId: string | undefined, owner: string, repo: string, number: number): Promise<void> => {
+    await Promise.all([loadList(repoFilter), loadDetail(projectId, owner, repo, number)])
   }
+
+  const activeFilterCount = (labelFilter.length > 0 ? 1 : 0) + (assigneeFilter.length > 0 ? 1 : 0)
+  const filterItems: MenuEntry[] = [
+    ...(activeFilterCount > 0
+      ? [{ id: "clear", label: "Clear label & assignee filters", onSelect: () => { setLabelFilter(""); setAssigneeFilter("") } }]
+      : []),
+    { id: "labels-heading", heading: "Label" },
+    { id: "label-all", label: "All labels", ...(labelFilter === "" ? { hint: <Check size={14} /> } : {}), onSelect: () => setLabelFilter("") },
+    ...(meta?.labels ?? []).map((label) => ({
+      id: `label:${label.name}`,
+      label: label.name,
+      ...(labelFilter === label.name ? { hint: <Check size={14} /> } : {}),
+      onSelect: () => setLabelFilter(labelFilter === label.name ? "" : label.name),
+    })),
+    { id: "assignees-heading", heading: "Assignee" },
+    { id: "assignee-all", label: "Anyone", ...(assigneeFilter === "" ? { hint: <Check size={14} /> } : {}), onSelect: () => setAssigneeFilter("") },
+    ...(meta?.assignees ?? []).map((login) => ({
+      id: `assignee:${login}`,
+      label: login,
+      ...(assigneeFilter === login ? { hint: <Check size={14} /> } : {}),
+      onSelect: () => setAssigneeFilter(assigneeFilter === login ? "" : login),
+    })),
+  ]
 
   return (
     <main className="reviews" aria-label={switcher !== undefined ? "GitHub" : "Issues"}>
@@ -182,7 +310,7 @@ export function IssuesView({ switcher }: { readonly switcher?: ReactNode } = {})
         <div className="reviews-list-top" data-tauri-drag-region>
           <span className="reviews-title">{switcher !== undefined ? "GitHub" : "Issues"}</span>
           <span className="issues-header-actions">
-            <IconButton label="Refresh issues" size="sm" disabled={loading} onClick={() => void loadList(projectId)}>
+            <IconButton label="Refresh issues" size="sm" disabled={loading} onClick={() => void loadList(repoFilter)}>
               {loading ? <Spinner size={14} /> : <RefreshCw size={14} />}
             </IconButton>
             <IconButton
@@ -191,7 +319,7 @@ export function IssuesView({ switcher }: { readonly switcher?: ReactNode } = {})
               active={creating}
               onClick={() => {
                 setCreating(true)
-                setSelectedNumber(undefined)
+                setSelectedRef(undefined)
                 setDetail(undefined)
               }}
             >
@@ -201,60 +329,84 @@ export function IssuesView({ switcher }: { readonly switcher?: ReactNode } = {})
         </div>
         {switcher}
 
-        <ProjectPicker projects={gitProjects} value={projectId} onChange={setProjectId} />
+        <label className="agents-project-row" title="Filter issues by repository">
+          {selectedProject !== undefined ? <ProjectBadge id={selectedProject.id} name={selectedProject.name} size="sm" /> : <FolderGit2 size={14} aria-hidden />}
+          <Select plain className="agents-project-select" label="Repository" value={repoFilter} onChange={setRepoFilter}>
+            <option value="all">All repositories</option>
+            {repoOptions.map((slug) => (
+              <option key={slug} value={slug}>
+                {slug}
+              </option>
+            ))}
+          </Select>
+          <ChevronsUpDown size={12} className="agents-project-chevron" aria-hidden />
+        </label>
 
-        <div className="issues-controls">
-          <div className="issues-tabs-wrap">
-            <Tabs
-              label="Issue state"
-              value={stateFilter}
-              onChange={setStateFilter}
-              options={[
+        <form
+          className="reviews-search"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void loadList(repoFilter)
+          }}
+        >
+          <Search size={14} aria-hidden="true" />
+          <input
+            value={searchText}
+            maxLength={200}
+            placeholder="Search issues…"
+            aria-label="Search issues"
+            onChange={(event) => setSearchText(event.target.value)}
+          />
+          {searchText.length > 0 && (
+            <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setSearchText("")}>
+              <X size={12} />
+            </button>
+          )}
+        </form>
+
+        <div className="github-filter-bar">
+          <div className="github-filter-pills" role="group" aria-label="Issue state">
+            {(
+              [
                 { value: "open", label: "Open" },
                 { value: "closed", label: "Closed" },
                 { value: "all", label: "All" },
-              ]}
-            />
-          </div>
-          <form
-            className="reviews-search"
-            onSubmit={(event) => {
-              event.preventDefault()
-              void loadList(projectId)
-            }}
-          >
-            <Search size={14} aria-hidden="true" />
-            <input
-              value={searchText}
-              maxLength={200}
-              placeholder="Search issues…"
-              aria-label="Search issues"
-              onChange={(event) => setSearchText(event.target.value)}
-            />
-            {searchText.length > 0 && (
-              <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setSearchText("")}>
-                <X size={12} />
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                className={cx("issues-state-pill", stateFilter === opt.value && "is-active")}
+                aria-pressed={stateFilter === opt.value}
+                onClick={() => setStateFilter(opt.value)}
+              >
+                {opt.label}
               </button>
-            )}
-          </form>
-          <div className="issues-filters">
-            <Select label="Filter by label" value={labelFilter} onChange={setLabelFilter}>
-              <option value="">All labels</option>
-              {(meta?.labels ?? []).map((label) => (
-                <option key={label.name} value={label.name}>
-                  {label.name}
-                </option>
-              ))}
-            </Select>
-            <Select label="Filter by assignee" value={assigneeFilter} onChange={setAssigneeFilter}>
-              <option value="">Anyone</option>
-              {(meta?.assignees ?? []).map((login) => (
-                <option key={login} value={login}>
-                  {login}
-                </option>
-              ))}
-            </Select>
+            ))}
           </div>
+          {repoFilter !== "all" && (
+            <Menu
+              align="end"
+              width={240}
+              items={filterItems}
+              trigger={({ toggle, ref }) => (
+                <button
+                  ref={ref}
+                  type="button"
+                  className={cx("github-filter-toggle", activeFilterCount > 0 && "is-active")}
+                  title="Filter by label or assignee"
+                  onClick={toggle}
+                >
+                  <SlidersHorizontal size={12} aria-hidden />
+                  {activeFilterCount > 0 ? (
+                    <span className="github-filter-badge">{activeFilterCount}</span>
+                  ) : (
+                    <span>Filter</span>
+                  )}
+                </button>
+              )}
+            />
+          )}
         </div>
 
         <div className="reviews-groups">
@@ -269,32 +421,42 @@ export function IssuesView({ switcher }: { readonly switcher?: ReactNode } = {})
           ) : (
             <ul className="reviews-rows">
               {issues.map((issue) => {
-                const active = !creating && selectedNumber === issue.number
+                const active = !creating && selectedRef !== undefined && selectedRef.owner.toLowerCase() === issue.owner.toLowerCase() && selectedRef.repo.toLowerCase() === issue.repo.toLowerCase() && selectedRef.number === issue.number
                 const state = issue.state ?? "open"
                 return (
-                  <li key={issue.number}>
+                  <li key={issueKey(issue)}>
                     <button
                       type="button"
                       className={cx("reviews-row", active && "is-active")}
                       aria-current={active ? "true" : undefined}
                       onClick={() => {
                         setCreating(false)
-                        setSelectedNumber(issue.number)
+                        setSelectedRef({ projectId: issue.projectId, number: issue.number, owner: issue.owner, repo: issue.repo })
                       }}
                     >
                       <span className="reviews-row-title">{issue.title}</span>
                       <span className="reviews-row-meta">
-                        <span className={cx("reviews-badge", state === "closed" ? "tone-purple" : "tone-green")}>
-                          {state === "closed" ? "Closed" : "Open"}
-                        </span>
-                        <span>#{issue.number}</span>
-                        {issue.author !== undefined && <span>· {issue.author}</span>}
-                        {issue.commentsCount !== undefined && issue.commentsCount > 0 && (
-                          <span className="issues-comment-count">
-                            · <MessageSquare size={11} aria-hidden="true" /> {issue.commentsCount}
+                        <span className="reviews-row-meta-main">
+                          <span className={cx("reviews-badge", state === "closed" ? "tone-purple" : "tone-green")}>
+                            {state === "closed" ? "Closed" : "Open"}
                           </span>
-                        )}
-                        {issue.updatedAt !== undefined && <span>· {relativeTime(issue.updatedAt, now)}</span>}
+                          <span className="reviews-meta-id">{repoFilter === "all" ? `${issue.repo} #${issue.number}` : `#${issue.number}`}</span>
+                          {issue.author !== undefined && (
+                            <span className="reviews-meta-item">
+                              <User size={11} aria-hidden="true" />
+                              <span>{issue.author}</span>
+                            </span>
+                          )}
+                          {issue.commentsCount !== undefined && issue.commentsCount > 0 && (
+                            <span className="reviews-meta-item">
+                              <MessageSquare size={11} aria-hidden="true" />
+                              <span>{issue.commentsCount}</span>
+                            </span>
+                          )}
+                        </span>
+                        <span className="reviews-row-meta-end">
+                          {issue.updatedAt !== undefined && <span className="reviews-meta-time">{relativeTime(issue.updatedAt, now)}</span>}
+                        </span>
                       </span>
                     </button>
                   </li>
@@ -304,7 +466,7 @@ export function IssuesView({ switcher }: { readonly switcher?: ReactNode } = {})
           )}
         </div>
         <div className="reviews-foot">
-          {ownerRepo !== undefined ? `${ownerRepo.owner}/${ownerRepo.repo}` : "GitHub"}
+          {ownerRepo !== undefined ? `${ownerRepo.owner}/${ownerRepo.repo}` : `${repoOptions.length} repositories`}
           {issues.length >= 50 ? " · first 50 shown; search to narrow" : ""}
           {readAt !== undefined ? ` · read ${timeAgo(readAt, now)}` : ""}
         </div>
@@ -312,15 +474,15 @@ export function IssuesView({ switcher }: { readonly switcher?: ReactNode } = {})
 
       <section className="reviews-detail">
         <div className="reviews-detail-top" data-tauri-drag-region />
-        {creating ? (
+        {creating && activeProjectId !== undefined ? (
           <CreateIssuePane
-            projectId={projectId}
+            projectId={activeProjectId}
             ownerRepo={ownerRepo}
             meta={meta}
             onCancel={() => setCreating(false)}
-            onCreated={handleCreated}
+            onCreated={(number) => handleCreated(activeProjectId, number)}
           />
-        ) : selectedNumber === undefined ? (
+        ) : selectedRef === undefined ? (
           <div className="reviews-empty">
             <EmptyState
               icon={<CircleDot size={20} />}
@@ -337,7 +499,7 @@ export function IssuesView({ switcher }: { readonly switcher?: ReactNode } = {})
         ) : detailLoading && detail === undefined ? (
           <div className="reviews-empty">
             <div className="pane-loading" role="status">
-              <Spinner size={12} /> Reading issue #{selectedNumber}…
+              <Spinner size={12} /> Reading issue #{selectedRef.number}…
             </div>
           </div>
         ) : detailError !== undefined ? (
@@ -345,19 +507,19 @@ export function IssuesView({ switcher }: { readonly switcher?: ReactNode } = {})
             <EmptyState
               icon={<CircleX size={20} />}
               title="Could not read this issue"
-              actions={<Button size="sm" onClick={() => void loadDetail(projectId, selectedNumber)}>Try again</Button>}
+              actions={<Button size="sm" onClick={() => void loadDetail(selectedRef.projectId, selectedRef.owner, selectedRef.repo, selectedRef.number)}>Try again</Button>}
             >
               {detailError}
             </EmptyState>
           </div>
         ) : detail !== undefined ? (
           <IssueDetailPane
-            projectId={projectId}
-            ownerRepo={ownerRepo}
+            projectId={selectedRef.projectId}
+            ownerRepo={{ owner: selectedRef.owner, repo: selectedRef.repo }}
             issue={detail}
             meta={meta}
             now={now}
-            onUpdated={() => handleUpdated(detail.number)}
+            onUpdated={() => handleUpdated(selectedRef.projectId, selectedRef.owner, selectedRef.repo, detail.number)}
           />
         ) : null}
       </section>
@@ -531,13 +693,14 @@ function IssueDetailPane({
   now,
   onUpdated,
 }: {
-  readonly projectId: string
+  readonly projectId?: string
   readonly ownerRepo: { readonly owner: string; readonly repo: string } | undefined
   readonly issue: IssueEntry
   readonly meta: IssueMeta | undefined
   readonly now: number
   readonly onUpdated: () => Promise<void>
 }) {
+  const isLocal = projectId !== undefined
   const [editing, setEditing] = useState(false)
   const [editTitle, setEditTitle] = useState(issue.title)
   const [editBody, setEditBody] = useState(issue.body ?? "")
@@ -557,6 +720,7 @@ function IssueDetailPane({
   const state = issue.state ?? "open"
 
   const saveEdit = async (): Promise<void> => {
+    if (projectId === undefined) return
     const trimmedTitle = editTitle.trim()
     if (trimmedTitle.length === 0) {
       toast("error", "Issue title cannot be empty.")
@@ -580,7 +744,7 @@ function IssueDetailPane({
   }
 
   const toggleLabel = async (label: string): Promise<void> => {
-    if (mutatingLabels.has(label)) return
+    if (projectId === undefined || mutatingLabels.has(label)) return
     setMutatingLabels((prev) => new Set(prev).add(label))
     const has = issue.labels.includes(label)
     try {
@@ -601,7 +765,7 @@ function IssueDetailPane({
   }
 
   const toggleAssignee = async (login: string): Promise<void> => {
-    if (mutatingAssignees.has(login)) return
+    if (projectId === undefined || mutatingAssignees.has(login)) return
     setMutatingAssignees((prev) => new Set(prev).add(login))
     const current = issue.assignees ?? []
     const has = current.includes(login)
@@ -623,6 +787,7 @@ function IssueDetailPane({
   }
 
   const postComment = async (): Promise<void> => {
+    if (projectId === undefined) return
     const text = commentBody.trim()
     if (text.length === 0) return
     setBusy("comment")
@@ -638,11 +803,12 @@ function IssueDetailPane({
     }
   }
 
-  const toggleState = async (): Promise<void> => {
+  const toggleState = async (reason?: "completed" | "not planned"): Promise<void> => {
+    if (projectId === undefined) return
     setBusy("state")
     try {
       const next = state === "open" ? "closed" : "open"
-      await setIssueState(projectId, issue.number, next, next === "closed" ? closeReason : undefined)
+      await setIssueState(projectId, issue.number, next, next === "closed" ? (reason ?? closeReason) : undefined)
       toast("success", next === "closed" ? `Closed issue #${issue.number}` : `Reopened issue #${issue.number}`)
       await onUpdated()
     } catch (caught) {
@@ -653,6 +819,7 @@ function IssueDetailPane({
   }
 
   const startWorktree = async (): Promise<void> => {
+    if (projectId === undefined) return
     setBusy("worktree")
     try {
       const selection = startSelection(useApp.getState().prefs)
@@ -675,79 +842,172 @@ function IssueDetailPane({
     }
   }
 
+  const labelMenuItems: MenuEntry[] = (meta?.labels ?? []).map((label) => {
+    const active = issue.labels.includes(label.name)
+    return {
+      id: `label:${label.name}`,
+      label: label.name,
+      ...(active ? { hint: <Check size={14} /> } : {}),
+      onSelect: () => void toggleLabel(label.name),
+    }
+  })
+
+  const assigneeMenuItems: MenuEntry[] = (meta?.assignees ?? []).map((login) => {
+    const active = (issue.assignees ?? []).includes(login)
+    return {
+      id: `assignee:${login}`,
+      label: login,
+      ...(active ? { hint: <Check size={14} /> } : {}),
+      onSelect: () => void toggleAssignee(login),
+    }
+  })
+
+  const moreMenuItems: MenuEntry[] = [
+    ...(isLocal
+      ? [{
+          id: "edit",
+          label: editing ? "Cancel edit" : "Edit issue",
+          icon: <Pencil size={14} />,
+          onSelect: () => setEditing(!editing),
+        }]
+      : []),
+    ...(issue.url !== undefined
+      ? [{
+          id: "github",
+          label: "Open on GitHub",
+          icon: <ExternalLink size={14} />,
+          onSelect: () => issue.url !== undefined && void openUrl(issue.url),
+        }]
+      : []),
+    ...(isLocal && state === "open"
+      ? [{
+          id: "not-planned",
+          label: "Close as not planned",
+          icon: <CircleX size={14} />,
+          onSelect: () => {
+            setCloseReason("not planned")
+            void toggleState("not planned")
+          },
+        }]
+      : []),
+    ...(isLocal
+      ? [
+          { id: "auto-heading", heading: "Automate" },
+          {
+            id: "bot",
+            label: "Create a bot…",
+            icon: <Bot size={14} />,
+            onSelect: () => set({ view: { kind: "bots", projectId, botTemplate: "issue-triager" } }),
+          },
+          {
+            id: "workflow",
+            label: "Open Workflows…",
+            icon: <Workflow size={14} />,
+            onSelect: () => set({ view: { kind: "workflows", projectId } }),
+          },
+        ]
+      : []),
+  ]
+
   return (
     <>
-      <div className="reviews-bar">
-        <span className={cx("reviews-badge", state === "closed" ? "tone-purple" : "tone-green")}>
-          {state === "closed" ? "Closed" : "Open"}
-        </span>
-        <span className="muted">
-          {ownerRepo !== undefined ? `${ownerRepo.owner}/${ownerRepo.repo} ` : ""}#{issue.number}
-        </span>
-        <span className="reviews-bar-spacer" />
-        <Menu
-          trigger={({ toggle, ref }) => (
-            <Button ref={ref} size="sm" icon={<Workflow size={14} />} onClick={toggle}>
-              Automate
-            </Button>
+      <div className="reviews-bar issues-bar">
+        <div className="issues-bar-id">
+          <span className={cx("issues-bar-status", state === "closed" ? "tone-purple" : "tone-green")}>
+            {state === "closed" ? <CircleCheck size={12} aria-hidden="true" /> : <CircleDot size={12} aria-hidden="true" />}
+            <span>{state === "closed" ? "Closed" : "Open"}</span>
+          </span>
+          {issue.url !== undefined ? (
+            <button
+              type="button"
+              className="issues-bar-link"
+              title="Open issue on GitHub"
+              onClick={() => issue.url !== undefined && void openUrl(issue.url)}
+            >
+              {ownerRepo !== undefined && (
+                <>
+                  <span className="issues-bar-repo">{ownerRepo.owner}/{ownerRepo.repo}</span>
+                  <span className="issues-bar-sep" aria-hidden="true">/</span>
+                </>
+              )}
+              <span className="issues-bar-num">#{issue.number}</span>
+              <ExternalLink size={12} className="issues-bar-ext" aria-hidden="true" />
+            </button>
+          ) : (
+            <span className="issues-bar-link is-static">
+              {ownerRepo !== undefined && (
+                <>
+                  <span className="issues-bar-repo">{ownerRepo.owner}/{ownerRepo.repo}</span>
+                  <span className="issues-bar-sep" aria-hidden="true">/</span>
+                </>
+              )}
+              <span className="issues-bar-num">#{issue.number}</span>
+            </span>
           )}
-          items={[
-            {
-              id: "bot",
-              label: "Create a bot…",
-              icon: <Bot size={14} />,
-              onSelect: () => set({ view: { kind: "bots", projectId, botTemplate: "issue-triager" } }),
-            },
-            {
-              id: "workflow",
-              label: "Open Workflows…",
-              icon: <Workflow size={14} />,
-              onSelect: () => set({ view: { kind: "workflows", projectId } }),
-            },
-          ]}
-        />
-        {issue.url !== undefined && (
-          <Button size="sm" icon={<ExternalLink size={14} />} onClick={() => issue.url !== undefined && void openUrl(issue.url)}>
-            GitHub
-          </Button>
-        )}
-        <Button size="sm" icon={<Pencil size={14} />} onClick={() => setEditing(!editing)} disabled={busy !== undefined}>
-          {editing ? "Cancel edit" : "Edit"}
-        </Button>
-        {state === "open" && (
-          <Select
-            label="Close reason"
-            value={closeReason}
-            onChange={(next) => setCloseReason(next as "completed" | "not planned")}
-          >
-            <option value="completed">Completed</option>
-            <option value="not planned">Not planned</option>
-          </Select>
-        )}
-        <Button
-          size="sm"
-          icon={state === "open" ? <CircleCheck size={14} /> : <CircleDot size={14} />}
-          loading={busy === "state"}
-          onClick={() => void toggleState()}
-        >
-          {state === "open" ? "Close" : "Reopen"}
-        </Button>
-        <Button
-          size="sm"
-          variant="primary"
-          icon={<GitBranch size={14} />}
-          loading={busy === "worktree"}
-          onClick={() => void startWorktree()}
-        >
-          Start worktree
-        </Button>
+        </div>
+        <span className="reviews-bar-spacer" />
+        <div className="issues-bar-actions">
+          {isLocal ? (
+            <>
+              {state === "open" ? (
+                <Button
+                  size="sm"
+                  icon={<CircleCheck size={13} />}
+                  loading={busy === "state"}
+                  onClick={() => void toggleState("completed")}
+                >
+                  Close
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  icon={<CircleDot size={13} />}
+                  loading={busy === "state"}
+                  onClick={() => void toggleState()}
+                >
+                  Reopen
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<GitBranch size={13} />}
+                loading={busy === "worktree"}
+                onClick={() => void startWorktree()}
+              >
+                Start worktree
+              </Button>
+            </>
+          ) : issue.url !== undefined ? (
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<ExternalLink size={13} />}
+              onClick={() => issue.url !== undefined && void openUrl(issue.url)}
+            >
+              Open on GitHub
+            </Button>
+          ) : null}
+          {moreMenuItems.length > 0 && (
+            <Menu
+              align="end"
+              width={220}
+              items={moreMenuItems}
+              trigger={({ toggle, ref }) => (
+                <IconButton ref={ref} label="More actions" size="sm" disabled={busy !== undefined} onClick={toggle}>
+                  <MoreHorizontal size={15} />
+                </IconButton>
+              )}
+            />
+          )}
+        </div>
       </div>
 
       <div className="reviews-body">
-        <div className="reviews-summary">
-          <article className="reviews-main">
+        <div className="reviews-summary is-single">
+          <div className="issues-single-stack">
             {editing ? (
-              <div className="issues-form">
+              <div className="issues-form issues-form-card">
                 <input
                   className="input"
                   maxLength={256}
@@ -757,159 +1017,204 @@ function IssueDetailPane({
                 />
                 <textarea
                   className="textarea"
-                  rows={8}
+                  rows={16}
                   aria-label="Edit issue description"
                   value={editBody}
                   onChange={(event) => setEditBody(event.target.value)}
                 />
-                <div className="issues-form-actions">
-                  <Button size="sm" variant="primary" loading={busy === "save"} onClick={() => void saveEdit()}>
-                    Save changes
-                  </Button>
-                  <Button size="sm" onClick={() => setEditing(false)} disabled={busy === "save"}>
-                    Cancel
-                  </Button>
-                </div>
               </div>
             ) : (
-              <>
+              <section className="issues-section-card issues-head-card">
                 <h1 className="reviews-heading">{issue.title}</h1>
-                <p className="reviews-byline">
-                  {issue.author ?? "Someone"}
-                  {issue.updatedAt !== undefined ? ` · updated ${timeAgo(issue.updatedAt, now)}` : ""}
-                  {issue.closedAt !== undefined ? ` · closed ${timeAgo(issue.closedAt, now)}` : ""}
-                </p>
-                {issue.body === undefined || issue.body.trim().length === 0 ? (
-                  <p className="muted">No description.</p>
-                ) : (
-                  <Markdown text={issue.body} />
-                )}
-              </>
+                <div className="reviews-byline">
+                  <span className="reviews-byline-author">{issue.author ?? "Someone"}</span>
+                  {issue.updatedAt !== undefined && <span>updated {timeAgo(issue.updatedAt, now)}</span>}
+                  {issue.closedAt !== undefined && <span>closed {timeAgo(issue.closedAt, now)}</span>}
+                </div>
+              </section>
             )}
 
-            <section className="issues-comments">
-              <h2>Comments ({issue.comments?.length ?? 0})</h2>
-              {(issue.comments ?? []).length === 0 ? (
-                <p className="muted">No comments yet.</p>
-              ) : (
-                <div className="issues-comment-list">
-                  {(issue.comments ?? []).map((comment, index) => (
-                    <div key={`${comment.createdAt ?? index}-${index}`} className="issues-comment-card">
-                      <p className="issues-comment-meta">
-                        {comment.author ?? "Someone"}
-                        {comment.createdAt !== undefined ? ` · ${timeAgo(comment.createdAt, now)}` : ""}
-                      </p>
-                      <Markdown text={comment.body} />
-                    </div>
-                  ))}
+            <section className="issues-section-card issues-meta-card" aria-label="Issue metadata">
+              <div className="issues-meta-group">
+                <div className="issues-meta-label">
+                  <span>Labels</span>
+                  {editing && labelMenuItems.length > 0 && (
+                    <Menu
+                      align="end"
+                      width={220}
+                      items={labelMenuItems}
+                      trigger={({ toggle, ref }) => (
+                        <IconButton ref={ref} label="Edit labels" size="sm" onClick={toggle}>
+                          <Plus size={12} />
+                        </IconButton>
+                      )}
+                    />
+                  )}
                 </div>
-              )}
+                {issue.labels.length === 0 ? (
+                  <span className="muted issues-meta-empty">None</span>
+                ) : (
+                  <div className="issues-labels">
+                    {issue.labels.map((label) => {
+                      const pending = mutatingLabels.has(label)
+                      const canRemove = editing && meta !== undefined
+                      return canRemove ? (
+                        <button
+                          key={label}
+                          type="button"
+                          disabled={pending}
+                          className="issues-label-chip is-active"
+                          title="Remove label"
+                          onClick={() => void toggleLabel(label)}
+                        >
+                          {pending ? <Spinner size={11} /> : <Tag size={11} aria-hidden="true" />}
+                          <span>{label}</span>
+                          <X size={11} aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <span key={label} className="issues-label-chip is-active is-static">
+                          <Tag size={11} aria-hidden="true" />
+                          <span>{label}</span>
+                        </span>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
 
-              <form
-                className="issues-comment-form"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  void postComment()
-                }}
-              >
-                <textarea
-                  className="textarea"
-                  rows={4}
-                  placeholder="Write a comment…"
-                  aria-label="New comment"
-                  value={commentBody}
-                  onChange={(event) => setCommentBody(event.target.value)}
-                  onKeyDown={(event) => {
-                    if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && commentBody.trim().length > 0 && busy !== "comment") {
-                      event.preventDefault()
-                      void postComment()
-                    }
-                  }}
-                />
-                <div>
-                  <Button
-                    type="submit"
-                    size="sm"
-                    variant="primary"
-                    loading={busy === "comment"}
-                    disabled={commentBody.trim().length === 0}
-                  >
-                    Post comment
-                  </Button>
+              <div className="issues-meta-group">
+                <div className="issues-meta-label">
+                  <span>Assignees</span>
+                  {editing && assigneeMenuItems.length > 0 && (
+                    <Menu
+                      align="end"
+                      width={220}
+                      items={assigneeMenuItems}
+                      trigger={({ toggle, ref }) => (
+                        <IconButton ref={ref} label="Edit assignees" size="sm" onClick={toggle}>
+                          <Plus size={12} />
+                        </IconButton>
+                      )}
+                    />
+                  )}
                 </div>
-              </form>
-            </section>
-          </article>
-
-          <aside className="reviews-side" aria-label="Issue details">
-            <section>
-              <h2>Labels</h2>
-              {meta !== undefined && meta.labels.length > 0 ? (
-                <div className="issues-labels">
-                  {meta.labels.map((label) => {
-                    const active = issue.labels.includes(label.name)
-                    const pending = mutatingLabels.has(label.name)
-                    return (
-                      <button
-                        key={label.name}
-                        type="button"
-                        disabled={pending}
-                        className={cx("issues-label-chip", active && "is-active")}
-                        onClick={() => void toggleLabel(label.name)}
-                      >
-                        {pending ? <Spinner size={12} /> : <Tag size={12} aria-hidden="true" />} {label.name}
-                      </button>
-                    )
-                  })}
-                </div>
-              ) : issue.labels.length === 0 ? (
-                <p className="muted">None</p>
-              ) : (
-                <div className="issues-labels">
-                  {issue.labels.map((label) => (
-                    <span key={label} className="reviews-badge tone-gray">
-                      {label}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </section>
-
-            <section>
-              <h2>Assignees</h2>
-              {meta !== undefined && meta.assignees.length > 0 ? (
-                <ul className="reviews-people">
-                  {meta.assignees.map((login) => {
-                    const pending = mutatingAssignees.has(login)
-                    return (
-                      <li key={login}>
-                        <label className="issues-assignee-option">
-                          <input
-                            type="checkbox"
-                            disabled={pending}
-                            checked={(issue.assignees ?? []).includes(login)}
-                            onChange={() => void toggleAssignee(login)}
-                          />
-                          {pending ? <Spinner size={12} /> : <User size={12} aria-hidden="true" />}
+                {(issue.assignees ?? []).length === 0 ? (
+                  <span className="muted issues-meta-empty">Unassigned</span>
+                ) : (
+                  <div className="issues-labels">
+                    {(issue.assignees ?? []).map((login) => {
+                      const pending = mutatingAssignees.has(login)
+                      const canRemove = editing && meta !== undefined
+                      return canRemove ? (
+                        <button
+                          key={login}
+                          type="button"
+                          disabled={pending}
+                          className="issues-label-chip"
+                          title={`Remove ${login}`}
+                          onClick={() => void toggleAssignee(login)}
+                        >
+                          {pending ? <Spinner size={11} /> : <User size={11} aria-hidden="true" />}
                           <span>{login}</span>
-                        </label>
-                      </li>
-                    )
-                  })}
-                </ul>
-              ) : (issue.assignees ?? []).length === 0 ? (
-                <p className="muted">Unassigned</p>
-              ) : (
-                <ul className="reviews-people">
-                  {(issue.assignees ?? []).map((login) => (
-                    <li key={login}>
-                      <span>{login}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
+                          <X size={11} aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <span key={login} className="issues-label-chip is-static">
+                          <User size={11} aria-hidden="true" />
+                          <span>{login}</span>
+                        </span>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
             </section>
-          </aside>
+
+            {editing && (
+              <div className="issues-edit-actions">
+                <Button size="sm" onClick={() => setEditing(false)} disabled={busy === "save"}>
+                  Cancel
+                </Button>
+                <Button size="sm" variant="primary" loading={busy === "save"} onClick={() => void saveEdit()}>
+                  Save changes
+                </Button>
+              </div>
+            )}
+
+            {!editing && (
+              <section className="issues-section-card issues-body-card">
+                <h2 className="issues-section-heading">Description</h2>
+                <div className="reviews-description">
+                  {issue.body === undefined || issue.body.trim().length === 0 ? (
+                    <p className="muted">No description provided.</p>
+                  ) : (
+                    <Markdown text={issue.body} />
+                  )}
+                </div>
+              </section>
+            )}
+
+            {!editing && (
+              <section className="issues-section-card issues-comments-card">
+                <h2 className="issues-section-heading">
+                  <span>Comments</span>
+                  {(issue.comments?.length ?? 0) > 0 && <span className="reviews-section-count">{issue.comments?.length}</span>}
+                </h2>
+                {(issue.comments ?? []).length === 0 ? (
+                  <p className="muted">No comments yet.</p>
+                ) : (
+                  <div className="issues-comment-list">
+                    {(issue.comments ?? []).map((comment, index) => (
+                      <div key={`${comment.createdAt ?? index}-${index}`} className="issues-comment-card">
+                        <div className="issues-comment-head">
+                          <span className="issues-comment-author">{comment.author ?? "Someone"}</span>
+                          {comment.createdAt !== undefined && <span className="issues-comment-time">{timeAgo(comment.createdAt, now)}</span>}
+                        </div>
+                        <div className="issues-comment-body">
+                          <Markdown text={comment.body} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <form
+                  className="issues-comment-composer"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void postComment()
+                  }}
+                >
+                  <textarea
+                    className="issues-composer-input"
+                    rows={3}
+                    placeholder="Write a comment…"
+                    aria-label="New comment"
+                    value={commentBody}
+                    onChange={(event) => setCommentBody(event.target.value)}
+                    onKeyDown={(event) => {
+                      if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && commentBody.trim().length > 0 && busy !== "comment") {
+                        event.preventDefault()
+                        void postComment()
+                      }
+                    }}
+                  />
+                  <div className="issues-composer-foot">
+                    <span className="issues-composer-hint">⌘↵ to comment</span>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      variant="primary"
+                      loading={busy === "comment"}
+                      disabled={commentBody.trim().length === 0}
+                    >
+                      Comment
+                    </Button>
+                  </div>
+                </form>
+              </section>
+            )}
+          </div>
         </div>
       </div>
     </>

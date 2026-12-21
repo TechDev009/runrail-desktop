@@ -153,6 +153,18 @@ export const IssueListSchema = z.looseObject({
   issues: z.array(IssueEntrySchema).max(100),
 })
 
+export const IssueSearchEntrySchema = IssueEntrySchema.extend({
+  owner: z.string().max(100),
+  repo: z.string().max(100),
+})
+export type IssueSearchEntry = z.infer<typeof IssueSearchEntrySchema>
+
+export const IssueSearchSchema = z.looseObject({
+  total: z.number().int().nonnegative(),
+  issues: z.array(IssueSearchEntrySchema).max(100),
+})
+export type IssueSearch = z.infer<typeof IssueSearchSchema>
+
 export const IssueViewSchema = z.looseObject({ owner: z.string().max(100), repo: z.string().max(100), issue: IssueEntrySchema })
 
 export const IssueMetaSchema = z.looseObject({

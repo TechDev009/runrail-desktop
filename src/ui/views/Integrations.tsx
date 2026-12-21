@@ -44,8 +44,8 @@ export function IntegrationsView({ section: wanted }: { readonly section?: Integ
       return
     }
     if (wanted === "grants") {
-      set({ view: { kind: "thread" }, settings: "permissions" })
-      revealSetting("integration-grants")
+      set({ view: { kind: "thread" }, settings: "mcp" })
+      revealSetting("mcp-servers")
       return
     }
     set({ view: { kind: "thread" }, settings: "mcp" })

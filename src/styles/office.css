@@ -40,20 +40,32 @@
   font-weight: 600;
 }
 
-/* The chips carry the same counts, so the summary gives way first. */
-.office-summary {
-  flex: 0 100 auto;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-3);
-  font-size: var(--fs-sm);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 .office-spacer {
   flex: 1;
   align-self: stretch;
+}
+
+.office-toolbar {
+  display: flex;
+  align-items: stretch;
+  padding: 0 var(--sp-16);
+  border-bottom: 1px solid var(--border-subtle);
+  flex: none;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.office-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.office-toolbar .page-tabs {
+  border-bottom: 0;
+}
+
+.office-toolbar .page-tab {
+  height: calc(var(--control-h) + var(--sp-10));
 }
 
 .office-scroll {
@@ -65,122 +77,6 @@
   min-height: 0;
   padding: var(--sp-14) var(--sp-16) var(--sp-24);
   overflow-y: auto;
-}
-
-/* The chips scroll sideways rather than wrap, so the header keeps one row on a narrow floor. */
-.office-filters {
-  display: flex;
-  flex: 0 1 auto;
-  gap: var(--sp-4);
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.office-filters::-webkit-scrollbar {
-  display: none;
-}
-
-.office-filter {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--sp-6);
-  height: var(--control-h-sm);
-  padding: 0 var(--sp-10);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--surface) 45%, transparent);
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  transition:
-    background var(--t-fast) var(--ease),
-    border-color var(--t-fast) var(--ease),
-    color var(--t-fast) var(--ease),
-    opacity var(--t-fast) var(--ease);
-}
-
-.office-filter.is-zero:not([aria-pressed="true"]) {
-  opacity: 0.42;
-}
-
-.office-filter:hover {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
-  color: var(--text);
-  opacity: 1;
-}
-
-.office-filter[aria-pressed="true"] {
-  border-color: var(--border-strong);
-  background: var(--surface-active);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--text) 12%, transparent),
-    var(--shadow-1);
-  color: var(--text);
-}
-
-.office-filter.is-fail[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--red) 45%, transparent);
-  background: color-mix(in srgb, var(--red) 18%, var(--surface));
-  color: var(--red);
-}
-
-.office-filter:is(.is-ask, .is-attention)[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
-  background: color-mix(in srgb, var(--amber) 18%, var(--surface));
-  color: var(--amber);
-}
-
-.office-filter.is-work[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--blue) 45%, transparent);
-  background: color-mix(in srgb, var(--blue) 18%, var(--surface));
-  color: var(--blue);
-}
-
-.office-filter.is-done[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--green) 45%, transparent);
-  background: color-mix(in srgb, var(--green) 18%, var(--surface));
-  color: var(--green);
-}
-
-.office-filter-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--text-4);
-}
-
-.office-filter.is-work .office-filter-dot {
-  background: var(--blue);
-}
-
-.office-filter.is-ask .office-filter-dot {
-  background: var(--amber);
-}
-
-.office-filter.is-fail .office-filter-dot {
-  background: var(--red);
-}
-
-.office-filter.is-done .office-filter-dot {
-  background: var(--green);
-}
-.office-filter.is-attention .office-filter-dot {
-  background: var(--amber);
-}
-
-.office-filter-count {
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-  opacity: 0.72;
-}
-
-@container (max-width: 1180px) {
-  .office-summary {
-    display: none;
-  }
 }
 
 .office-attention {
@@ -238,8 +134,13 @@
   min-width: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--surface);
+  background: var(--surface-2);
   overflow: hidden;
+  transition: border-color var(--t-fast) var(--ease);
+}
+
+.office-attention-item:hover {
+  border-color: var(--border-strong);
 }
 
 .office-attention-open {
@@ -334,21 +235,41 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-8);
-  padding: var(--sp-6) var(--sp-6) var(--sp-6) var(--sp-12);
+  height: var(--control-h);
+  padding: 0 var(--sp-10) 0 var(--sp-12);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
-  box-shadow: var(--shadow-1), var(--edge-light);
+  background: var(--surface-2);
+  color: var(--text-2);
+  transition:
+    background var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease);
+}
+
+.office-empty-room:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+  color: var(--text);
 }
 
 .office-empty-room-name {
   font-size: var(--fs-sm);
   font-weight: 500;
-  color: var(--text-2);
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.office-empty-room-plus {
+  color: var(--text-3);
+  flex: none;
+  transition: color var(--t-fast) var(--ease);
+}
+
+.office-empty-room:hover .office-empty-room-plus {
+  color: var(--text);
 }
 
 .room {
@@ -728,6 +649,16 @@
   margin-left: auto;
   pointer-events: none;
   opacity: 0.9;
+}
+
+.room.is-dense .room-floor-props {
+  display: none;
+}
+
+@container (max-width: 440px) {
+  .room-floor-props {
+    display: none;
+  }
 }
 
 /* A flower palette's plant ends the floor (ui/seasonal.tsx); on a full row it wraps to the next. */

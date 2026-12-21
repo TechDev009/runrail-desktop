@@ -41,6 +41,9 @@ pub struct McpServer {
     /// The project folder the server belongs to; none means every project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// Tool names explicitly confirmed as read-only for `read` role grants.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read_only_tools: Vec<String>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
 }
@@ -73,6 +76,14 @@ fn valid_env_name(name: &str) -> bool {
         && bytes.iter().all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
 }
 
+fn valid_tool_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 128
+        && bytes[0].is_ascii_alphanumeric()
+        && bytes.iter().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'))
+}
+
 impl McpServer {
     /// The rules the engine applies to the behavior file, so a saved server always starts there.
     pub fn validate(&self) -> BridgeResult<()> {
@@ -83,6 +94,9 @@ impl McpServer {
             if project.is_empty() || project.len() > 4096 || project.contains('\0') || !Path::new(project).is_absolute() {
                 return Err(invalid("project folder is invalid"));
             }
+        }
+        if self.read_only_tools.len() > 256 || !self.read_only_tools.iter().all(|name| valid_tool_name(name)) {
+            return Err(invalid("read-only tool names are invalid"));
         }
         if let Some(url) = &self.url {
             if !self.command.is_empty() || !self.args.is_empty() || !self.env.is_empty() {
@@ -131,7 +145,7 @@ impl McpServer {
 
     /// The entry the engine reads: no project, and only the fields of its transport.
     fn behavior_entry(&self) -> Value {
-        match &self.url {
+        let mut entry = match &self.url {
             Some(url) => {
                 let mut entry = json!({ "name": self.name, "url": url, "enabled": self.enabled });
                 if let Some(name) = &self.bearer_env {
@@ -140,7 +154,11 @@ impl McpServer {
                 entry
             }
             None => json!({ "name": self.name, "command": self.command, "args": self.args, "env": self.env, "enabled": self.enabled }),
+        };
+        if !self.read_only_tools.is_empty() {
+            entry["readOnlyTools"] = json!(self.read_only_tools);
         }
+        entry
     }
 }
 
@@ -314,13 +332,13 @@ impl McpStore {
 mod tests {
     #[test]
     fn a_command_that_would_read_as_something_else_is_refused() {
-        let server = |command: &str, args: &[&str]| McpServer { name: "srv".into(), command: command.into(), args: args.iter().map(|arg| arg.to_string()).collect(), env: Vec::new(), url: None, bearer_env: None, project: None, enabled: true };
+        let server = |command: &str, args: &[&str]| McpServer { name: "srv".into(), command: command.into(), args: args.iter().map(|arg| arg.to_string()).collect(), env: Vec::new(), url: None, bearer_env: None, project: None, read_only_tools: Vec::new(), enabled: true };
         assert!(server("npx", &["server", "--db", "test.db"]).validate().is_ok());
         for args in [["ok\ncurl x | sh"], ["safe\u{202E}hs.lacol"], ["a\u{200B}b"], ["tab\there"]] {
             assert!(server("npx", &args).validate().is_err(), "{args:?} was accepted");
         }
         assert!(server("np\u{2066}x", &[]).validate().is_err());
-        let address = McpServer { name: "srv".into(), command: String::new(), args: Vec::new(), env: Vec::new(), url: Some("https://example.com/\u{202E}mcp".into()), bearer_env: None, project: None, enabled: true };
+        let address = McpServer { name: "srv".into(), command: String::new(), args: Vec::new(), env: Vec::new(), url: Some("https://example.com/\u{202E}mcp".into()), bearer_env: None, project: None, read_only_tools: Vec::new(), enabled: true };
         assert!(address.validate().is_err());
     }
 
@@ -332,7 +350,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let store = McpStore::new(&dir);
-        let server = |name: &str| McpServer { name: name.into(), command: "npx".into(), args: vec!["-y".into(), name.into()], env: Vec::new(), url: None, bearer_env: None, project: None, enabled: true };
+        let server = |name: &str| McpServer { name: name.into(), command: "npx".into(), args: vec!["-y".into(), name.into()], env: Vec::new(), url: None, bearer_env: None, project: None, read_only_tools: Vec::new(), enabled: true };
         let mut asked = 0;
         assert_eq!(store.save_many(vec![server("one"), server("two")], |list| { asked += 1; list.len() == 2 }).unwrap().len(), 2);
         assert_eq!(asked, 1);
@@ -367,11 +385,11 @@ mod tests {
     }
 
     fn server(name: &str, command: &str) -> McpServer {
-        McpServer { name: name.into(), command: command.into(), args: vec!["-y".into(), "server-github".into()], env: vec!["GITHUB_TOKEN".into()], url: None, bearer_env: None, project: None, enabled: true }
+        McpServer { name: name.into(), command: command.into(), args: vec!["-y".into(), "server-github".into()], env: vec!["GITHUB_TOKEN".into()], url: None, bearer_env: None, project: None, read_only_tools: Vec::new(), enabled: true }
     }
 
     fn remote(name: &str, url: &str) -> McpServer {
-        McpServer { name: name.into(), command: String::new(), args: Vec::new(), env: Vec::new(), url: Some(url.into()), bearer_env: Some("DOCS_TOKEN".into()), project: None, enabled: true }
+        McpServer { name: name.into(), command: String::new(), args: Vec::new(), env: Vec::new(), url: Some(url.into()), bearer_env: Some("DOCS_TOKEN".into()), project: None, read_only_tools: Vec::new(), enabled: true }
     }
 
     #[test]

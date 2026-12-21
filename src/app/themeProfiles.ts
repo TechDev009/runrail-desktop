@@ -88,6 +88,14 @@ export const CURATED_THEME_FILES: readonly ThemeFile[] = [
   { schemaVersion: 1, name: "Steel Mist", basePalette: "default", seedColor: "#6b849e" },
   { schemaVersion: 1, name: "Graphite", basePalette: "default", seedColor: "#7d8491" },
   { schemaVersion: 1, name: "Ink Mono", basePalette: "default", seedColor: "#868686" },
+  { schemaVersion: 1, name: "Rosewood", basePalette: "tsubaki", seedColor: "#b85c6b" },
+  { schemaVersion: 1, name: "Cinnabar", basePalette: "tsubaki", seedColor: "#e05a47" },
+  { schemaVersion: 1, name: "Marigold", basePalette: "default", seedColor: "#f2b84b" },
+  { schemaVersion: 1, name: "Chartreuse", basePalette: "matcha", seedColor: "#9cc94b" },
+  { schemaVersion: 1, name: "Mint Frost", basePalette: "matcha", seedColor: "#66d9b8" },
+  { schemaVersion: 1, name: "Cyan Electric", basePalette: "ajisai", seedColor: "#22b8e6" },
+  { schemaVersion: 1, name: "Iris Twilight", basePalette: "fuji", seedColor: "#8f6bf7" },
+  { schemaVersion: 1, name: "Warm Taupe", basePalette: "default", seedColor: "#9c8f84" },
 ]
 
 interface Rgb {
