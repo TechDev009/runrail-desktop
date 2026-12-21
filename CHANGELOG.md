@@ -20,7 +20,8 @@ All notable changes to Runrail Desktop will be documented here.
 - Include updated MCP/Tauri host integrations, UI polish across views and
   settings, and refreshed screenshots and site assets.
 - Add explicit plugin activate, deactivate, test, and configure actions, plus Pi
-  package migration inspection and live extension host status.
+  package migration inspection, live extension host status, and Pi package
+  registry browsing with version-pinned project-local installs.
 
 ## [0.6.0] - 2026-12-19
 
