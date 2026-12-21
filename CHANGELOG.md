@@ -24,7 +24,8 @@ All notable changes to Runrail Desktop will be documented here.
   project-local installs, paged search, and scoped uninstall. Show configured
   project and user packages in the installed list.
 - Replace the legacy generic Packages settings tab with Pi Installed and
-  Marketplace package management.
+  Marketplace package management, and display bounded package icons where
+  available.
 
 ## [0.6.0] - 2026-12-19
 

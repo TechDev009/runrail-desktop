@@ -86,6 +86,7 @@ export const PluginEntrySchema = z.looseObject({
     version: z.string().max(64).optional(),
     mode: z.string().max(64).optional(),
     description: z.string().max(2048).optional(),
+    icon: z.string().max(2_048).optional(),
     capabilities: z.array(z.string().max(128)).max(128).optional(),
     permissions: z.array(z.enum(["filesystem.read", "filesystem.write", "process.exec", "network.request", "credentials.read"])).max(16).optional(),
     contributes: z.array(z.string().max(64)).max(64).optional(),
@@ -126,6 +127,7 @@ export const PiRuntimeStatusSchema = z.object({
     scope: z.enum(["project", "user"]),
     version: z.string().max(64).optional(),
     description: z.string().max(512).optional(),
+    icon: z.string().max(100_000).optional(),
   })).max(256).default([]),
   extensions: z.array(z.object({
     id: z.string().max(128),
@@ -183,6 +185,7 @@ export const PiRegistryInstallResponseSchema = z.object({
     scope: z.enum(["project", "user"]),
     version: z.string().max(64).optional(),
     description: z.string().max(512).optional(),
+    icon: z.string().max(100_000).optional(),
   })).max(256).default([]),
 })
 
