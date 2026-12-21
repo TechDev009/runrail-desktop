@@ -190,25 +190,45 @@ mod tests {
 
     #[test]
     fn home_dir_uses_home_on_unix_and_userprofile_on_windows() {
-        let unix = env_map(&[("HOME", "/Users/alice")]);
+        let alice = if cfg!(windows) {
+            r"C:\Users\alice"
+        } else {
+            "/Users/alice"
+        };
+        let bob = if cfg!(windows) {
+            r"C:\Users\bob"
+        } else {
+            "/Users/bob"
+        };
+        let carol = if cfg!(windows) {
+            r"C:\Users\carol"
+        } else {
+            "/Users/carol"
+        };
+        let ignored = if cfg!(windows) {
+            r"C:\ignored"
+        } else {
+            "/ignored"
+        };
+        let unix = env_map(&[("HOME", alice)]);
         assert_eq!(
             home_dir_from(|k| unix.get(k).cloned(), false),
-            Some(PathBuf::from("/Users/alice"))
+            Some(PathBuf::from(alice))
         );
 
         let relative = env_map(&[("HOME", "relative/home")]);
         assert_eq!(home_dir_from(|k| relative.get(k).cloned(), false), None);
 
-        let win_profile = env_map(&[("USERPROFILE", "/Users/bob"), ("HOME", "/ignored")]);
+        let win_profile = env_map(&[("USERPROFILE", bob), ("HOME", ignored)]);
         assert_eq!(
             home_dir_from(|k| win_profile.get(k).cloned(), true),
-            Some(PathBuf::from("/Users/bob"))
+            Some(PathBuf::from(bob))
         );
 
-        let win_fallback = env_map(&[("HOME", "/Users/carol")]);
+        let win_fallback = env_map(&[("HOME", carol)]);
         assert_eq!(
             home_dir_from(|k| win_fallback.get(k).cloned(), true),
-            Some(PathBuf::from("/Users/carol"))
+            Some(PathBuf::from(carol))
         );
     }
 

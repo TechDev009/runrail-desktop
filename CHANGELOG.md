@@ -21,7 +21,8 @@ All notable changes to Runrail Desktop will be documented here.
   settings, and refreshed screenshots and site assets.
 - Add explicit plugin activate, deactivate, test, and configure actions, plus Pi
   package migration inspection, live extension host status, and Pi package
-  registry browsing with version-pinned project-local installs.
+  registry browsing with version-pinned project-local installs. Show configured
+  project and user packages and paginate registry results.
 
 ## [0.6.0] - 2026-12-19
 

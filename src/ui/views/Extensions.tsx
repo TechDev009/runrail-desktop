@@ -1,5 +1,5 @@
 import { BookOpen, Box, Ellipsis, FlaskConical, FolderOpen, Play, Plus, Puzzle, RefreshCw, Search, ShieldCheck, SlidersHorizontal, Sparkles, Square, Undo2, X } from "lucide-react"
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { confirmAction } from "../../app/actions"
 import { invalidateCatalog } from "../../app/catalog"
 import { projectRpc, setSkillEnabled } from "../../app/engines"
@@ -145,22 +145,23 @@ export function ExtensionsView({
             {projectSelect}
           </div>
         )}
-        <div className="search-field">
-          <Search size={14} />
-          <input value={query} placeholder={`Filter ${tab}`} aria-label={`Filter ${tab}`} onChange={(event) => setQuery(event.target.value)} />
-          {query.length > 0 && (
-            <button type="button" className="search-clear" aria-label="Clear filter" onClick={() => setQuery("")}>
-              <X size={12} />
-            </button>
-          )}
-        </div>
+        {tab !== "plugins" && (
+          <div className="search-field">
+            <Search size={14} />
+            <input value={query} placeholder={`Filter ${tab}`} aria-label={`Filter ${tab}`} onChange={(event) => setQuery(event.target.value)} />
+            {query.length > 0 && (
+              <button type="button" className="search-clear" aria-label="Clear filter" onClick={() => setQuery("")}>
+                <X size={12} />
+              </button>
+            )}
+          </div>
+        )}
       </div>
       <div className="view-body">
         {tab === "plugins" && (
           <Plugins
             projectId={projectId}
             listing={plugins}
-            query={query}
             hideToolbarActions={hideToolbarActions}
             installOpen={installOpen}
             onInstallOpenChange={onInstallOpenChange}
@@ -287,35 +288,82 @@ function InstallBar({
   )
 }
 
+function parsePiPackageDisplay(source: string): { readonly displayName: string; readonly version: string | undefined; readonly origin: "npm" | "git" | "local" } {
+  const isNpm = source.startsWith("npm:")
+  const isGit = source.startsWith("git:") || source.startsWith("https://")
+  const raw = isNpm ? source.slice(4) : source.startsWith("git:") ? source.slice(4) : source
+  const versionMatch = isNpm
+    ? raw.startsWith("@")
+      ? raw.match(/^(@[^/]+\/[^@]+)(?:@(.+))?$/)
+      : raw.match(/^([^@]+)(?:@(.+))?$/)
+    : null
+  return {
+    displayName: versionMatch?.[1] ?? raw,
+    version: versionMatch?.[2],
+    origin: isNpm ? "npm" : isGit ? "git" : "local",
+  }
+}
+
+type PluginsSubTab = "installed" | "marketplace"
+
 function Plugins({
   projectId,
   listing,
-  query,
   hideToolbarActions = false,
   installOpen,
   onInstallOpenChange,
 }: {
   readonly projectId: string
   readonly listing: Listing<PluginEntry>
-  readonly query: string
   readonly hideToolbarActions?: boolean
   readonly installOpen?: boolean | undefined
   readonly onInstallOpenChange?: (open: boolean) => void
 }) {
   const [busy, setBusy] = useState<string | undefined>()
+  const [pluginsTab, setPluginsTab] = useState<PluginsSubTab>("installed")
+  const [installedQuery, setInstalledQuery] = useState("")
   const [piBusy, setPiBusy] = useState(false)
   const [piPlan, setPiPlan] = useState<PiMigrationPlan | undefined>()
   const [piStatus, setPiStatus] = useState<PiRuntimeStatus | undefined>()
   const [piStatusNonce, setPiStatusNonce] = useState(0)
   const [piActionBusy, setPiActionBusy] = useState<string | undefined>()
-  const [registryOpen, setRegistryOpen] = useState(false)
   const [registryQuery, setRegistryQuery] = useState("")
+  const [registryActiveQuery, setRegistryActiveQuery] = useState("")
   const [registryLoading, setRegistryLoading] = useState(false)
+  const [registryLoadingMore, setRegistryLoadingMore] = useState(false)
   const [registryError, setRegistryError] = useState<string | undefined>()
   const [registryTotal, setRegistryTotal] = useState(0)
   const [registryPackages, setRegistryPackages] = useState<readonly PiRegistryPackage[]>([])
+  const [registryHasMore, setRegistryHasMore] = useState(false)
   const [registryInstalling, setRegistryInstalling] = useState<string | undefined>()
-  const visible = useMemo(() => filterBy(listing.items, query, (item) => `${item.manifest.id} ${item.manifest.description ?? ""}`), [listing.items, query])
+  const registrySentinelRef = useRef<HTMLDivElement | null>(null)
+  const visible = useMemo(() => filterBy(listing.items, installedQuery, (item) => `${item.manifest.id} ${item.manifest.description ?? ""}`), [listing.items, installedQuery])
+
+  const inactiveDiscovered = useMemo(() => {
+    if (piStatus === undefined) return []
+    const activePaths = new Set(piStatus.extensions.map((ext) => ext.path).filter((p): p is string => p !== undefined))
+    return piStatus.discovered.filter((p) => !activePaths.has(p))
+  }, [piStatus])
+
+  const filteredInstalledPackages = useMemo(() => {
+    const list = piStatus?.installedPackages ?? []
+    return filterBy(list, installedQuery, (pkg) => {
+      const parsed = parsePiPackageDisplay(pkg.source)
+      return `${parsed.displayName} ${parsed.version ?? ""} ${parsed.origin} ${pkg.scope} ${pkg.source}`
+    })
+  }, [piStatus?.installedPackages, installedQuery])
+
+  const filteredActiveExtensions = useMemo(
+    () => filterBy(piStatus?.extensions ?? [], installedQuery, (ext) => `${ext.id} ${ext.path ?? ""}`),
+    [piStatus?.extensions, installedQuery],
+  )
+
+  const filteredDiscovered = useMemo(
+    () => filterBy(inactiveDiscovered, installedQuery, (extPath) => `${extPath.split("/").pop() ?? extPath} ${extPath}`),
+    [inactiveDiscovered, installedQuery],
+  )
+
+  const installedCount = (piStatus?.installedPackages.length ?? 0) + (piStatus?.extensions.length ?? 0) + inactiveDiscovered.length + listing.items.length
 
   useEffect(() => {
     let live = true
@@ -365,38 +413,102 @@ function Plugins({
     }
   }
 
-  const searchRegistry = useCallback(async (searchText: string): Promise<void> => {
-    setRegistryLoading(true)
-    setRegistryError(undefined)
+  const searchRegistry = useCallback(async (searchText: string, options?: { append?: boolean; offset?: number }): Promise<void> => {
+    const trimmed = searchText.trim()
+    const append = options?.append === true
+    if (trimmed.length < 2) {
+      if (!append) {
+        setRegistryPackages([])
+        setRegistryTotal(0)
+        setRegistryHasMore(false)
+        setRegistryActiveQuery("")
+        setRegistryError(undefined)
+      }
+      return
+    }
+    if (append) {
+      setRegistryLoadingMore(true)
+    } else {
+      setRegistryLoading(true)
+      setRegistryError(undefined)
+      setRegistryActiveQuery(trimmed)
+    }
+    const from = append ? (options?.offset ?? 0) : 0
     try {
       const response = parseOr(
         PiRegistrySearchResponseSchema,
-        await projectRpc(projectId, "plugin.pi.registry.search", { query: searchText.trim(), size: 20 }),
+        await projectRpc(projectId, "plugin.pi.registry.search", { query: trimmed, size: 20, from }),
       )
       if (response === undefined) {
-        setRegistryError("Registry search returned an unexpected response.")
-        setRegistryPackages([])
-        setRegistryTotal(0)
+        if (!append) {
+          setRegistryError("Registry search returned an unexpected response.")
+          setRegistryPackages([])
+          setRegistryTotal(0)
+          setRegistryHasMore(false)
+        } else {
+          setRegistryHasMore(false)
+        }
         return
       }
-      setRegistryPackages(response.packages)
       setRegistryTotal(response.total)
+      if (append) {
+        const seen = new Set(registryPackages.map((pkg) => pkg.name))
+        const merged = [...registryPackages, ...response.packages.filter((pkg) => !seen.has(pkg.name))]
+        setRegistryPackages(merged)
+        setRegistryHasMore(response.packages.length > 0 && from + response.packages.length < response.total)
+      } else {
+        setRegistryPackages(response.packages)
+        setRegistryHasMore(response.packages.length > 0 && response.packages.length < response.total)
+      }
     } catch (error) {
-      setRegistryError(explain(error))
-      setRegistryPackages([])
-      setRegistryTotal(0)
+      if (!append) {
+        setRegistryError(explain(error))
+        setRegistryPackages([])
+        setRegistryTotal(0)
+        setRegistryHasMore(false)
+      } else {
+        toast("error", explain(error))
+        setRegistryHasMore(false)
+      }
     } finally {
       setRegistryLoading(false)
+      setRegistryLoadingMore(false)
     }
-  }, [projectId])
+  }, [projectId, registryPackages])
 
-  const openRegistry = (): void => {
-    const next = !registryOpen
-    setRegistryOpen(next)
-    if (next && registryPackages.length === 0 && !registryLoading) {
-      void searchRegistry(registryQuery)
+  const loadMoreRegistry = useCallback((): void => {
+    if (registryLoading || registryLoadingMore || !registryHasMore || registryActiveQuery.length < 2) return
+    void searchRegistry(registryActiveQuery, { append: true, offset: registryPackages.length })
+  }, [registryLoading, registryLoadingMore, registryHasMore, registryActiveQuery, registryPackages.length, searchRegistry])
+
+  useEffect(() => {
+    if (pluginsTab !== "marketplace" || !registryHasMore || registryLoading || registryLoadingMore) return
+    const node = registrySentinelRef.current
+    if (node === null) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          loadMoreRegistry()
+        }
+      },
+      { rootMargin: "120px" },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [pluginsTab, registryHasMore, registryLoading, registryLoadingMore, loadMoreRegistry])
+
+  const installedPackageNames = useMemo(() => {
+    const set = new Set<string>()
+    for (const pkg of piStatus?.installedPackages ?? []) {
+      const normalized = pkg.source.startsWith("npm:") ? pkg.source.slice(4) : pkg.source
+      const baseName = normalized.startsWith("@")
+        ? normalized.replace(/^(@[^/]+\/[^@]+)@.*$/, "$1")
+        : normalized.replace(/^([^@]+)@.*$/, "$1")
+      set.add(baseName)
+      set.add(pkg.source)
     }
-  }
+    return set
+  }, [piStatus?.installedPackages])
 
   const installRegistryPackage = (pkg: PiRegistryPackage): void => {
     const source = `npm:${pkg.name}@${pkg.version}`
@@ -466,11 +578,6 @@ function Plugins({
     <section className="ext-section">
       <div className="ext-toolbar">
         <p className="ext-lead">Plugins add tools, commands, and hooks to the agent. Each package is integrity-checked before it loads; updates keep the previous version for rollback.</p>
-        {!hideToolbarActions && (
-          <Button size="sm" icon={piBusy ? <Spinner size={12} /> : <Box size={13} />} disabled={piBusy} onClick={() => void inspectPiPackage()}>
-            Check Pi package…
-          </Button>
-        )}
         <InstallBar
           label="plugin"
           hideTrigger={hideToolbarActions}
@@ -488,133 +595,133 @@ function Plugins({
           }}
         />
       </div>
-      {piPlan !== undefined && (
-        <div className="ext-card" role="region" aria-label={`Pi package ${piPlan.packageId}`}>
-          <div className="ext-icon">
-            <Box size={16} />
-          </div>
-          <div className="ext-main">
-            <div className="ext-title">
-              <span className="ext-name">{piPlan.packageId}</span>
-              <span className="ext-version">v{piPlan.packageVersion}</span>
-              <span className="pill is-ok">{piPlan.nativeResources} native</span>
-              {piPlan.callerOwnedResources > 0 && <span className="pill is-warn">{piPlan.callerOwnedResources} caller-owned</span>}
-            </div>
-            <p className="ext-desc">
-              {piPlan.requiresManualMigration
-                ? "Includes caller-owned extensions that need a Runrail plugin adapter or the Pi pass-through backend."
-                : "All discovered resources can load natively in Runrail."}
-            </p>
-            {piPlan.steps.length > 0 && (
-              <ul className="ext-list" style={{ marginTop: 8 }}>
-                {piPlan.steps.map((step) => (
-                  <li key={step.id} className="ext-caps">
-                    <span className={cx("pill", step.activation === "native" ? "is-ok" : "is-warn")}>{step.activation}</span>
-                    <span className="chip">{step.kind}</span>
-                    <span className="ext-desc" style={{ margin: 0 }}>{step.path}</span>
-                    <span className="chip">{step.action}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-          <div className="ext-actions">
-            <IconButton label="Dismiss Pi package report" size="sm" onClick={() => setPiPlan(undefined)}>
-              <X size={14} />
-            </IconButton>
-          </div>
+      <div className="extensions-toolbar-row">
+        <Tabs
+          label="Plugins view"
+          value={pluginsTab}
+          onChange={setPluginsTab}
+          options={[
+            { value: "installed", label: "Installed", count: installedCount },
+            { value: "marketplace", label: "Marketplace" },
+          ]}
+        />
+      </div>
+      {pluginsTab === "installed" && (
+        <div className="search-field">
+          <Search size={14} />
+          <input
+            value={installedQuery}
+            placeholder="Filter installed"
+            aria-label="Filter installed"
+            onChange={(event) => setInstalledQuery(event.target.value)}
+          />
+          {installedQuery.length > 0 && (
+            <button type="button" className="search-clear" aria-label="Clear filter" onClick={() => setInstalledQuery("")}>
+              <X size={12} />
+            </button>
+          )}
         </div>
       )}
-      {piStatus !== undefined && (
-        <div className="ext-card" role="region" aria-label="Pi extension host status">
-          <div className="ext-icon">
-            <Sparkles size={16} />
-          </div>
-          <div className="ext-main">
-            <div className="ext-title">
-              <span className="ext-name">Pi extensions</span>
-              {piStatus.revision !== undefined && <span className="ext-version">{piStatus.revision}</span>}
-              {piStatus.available ? (
-                <span className="pill is-ok">{piStatus.extensions.length} loaded</span>
-              ) : piStatus.discovered.length > 0 ? (
-                <span className="pill is-ok">{piStatus.discovered.length} found</span>
-              ) : null}
-              {piStatus.available && piStatus.discovered.length > 0 && <span className="chip">{piStatus.discovered.length} discovered</span>}
-              {piStatus.tools.length > 0 && <span className="chip">{piStatus.tools.filter((tool) => tool.active).length}/{piStatus.tools.length} tools active</span>}
-              {piStatus.commands.length > 0 && <span className="chip">{piStatus.commands.length} commands</span>}
-              {piStatus.shortcuts.length > 0 && <span className="chip">{piStatus.shortcuts.length} shortcuts</span>}
-              {piStatus.providers.length > 0 && <span className="chip">{piStatus.providers.length} providers</span>}
-              {piStatus.renderers.length > 0 && <span className="chip">{piStatus.renderers.length} renderers</span>}
-              {piStatus.uiContributions > 0 && <span className="chip">{piStatus.uiContributions} UI contributions</span>}
-              {piStatus.entriesCount > 0 && <span className="chip">{piStatus.entriesCount} entries</span>}
+      {pluginsTab === "installed" && piStatus !== undefined && (
+        <>
+        {piPlan !== undefined && (
+          <div className="ext-card" role="region" aria-label={`Pi package ${piPlan.packageId}`}>
+            <div className="ext-icon">
+              <Box size={16} />
             </div>
-            <p className="ext-desc">
-              {piStatus.available
-                ? "Runs in the Runrail native engine and Pi pass-through (not Claude Code)."
-                : "Discovered from .pi/extensions and .pi/agent/extensions. Loaded automatically in Runrail (native) and Pi pass-through threads (not Claude Code)."}
-            </p>
-            {(piStatus.ui?.title !== undefined || piStatus.ui?.theme !== undefined || piStatus.ui?.workingMessage !== undefined || piStatus.ui?.header !== undefined) && (
+            <div className="ext-main">
+              <div className="ext-title">
+                <span className="ext-name">{piPlan.packageId}</span>
+                <span className="ext-version">v{piPlan.packageVersion}</span>
+                <span className="pill is-ok">{piPlan.nativeResources} native</span>
+                {piPlan.callerOwnedResources > 0 && <span className="pill is-warn">{piPlan.callerOwnedResources} caller-owned</span>}
+              </div>
               <p className="ext-desc">
+                {piPlan.requiresManualMigration
+                  ? "Includes caller-owned extensions that need a Runrail plugin adapter or the Pi pass-through backend."
+                  : "All discovered resources can load natively in Runrail."}
+              </p>
+              {piPlan.steps.length > 0 && (
+                <ul className="ext-list" style={{ marginTop: "var(--sp-8)" }}>
+                  {piPlan.steps.map((step) => (
+                    <li key={step.id} className="ext-caps">
+                      <span className={cx("pill", step.activation === "native" ? "is-ok" : "is-warn")}>{step.activation}</span>
+                      <span className="chip">{step.kind}</span>
+                      <span className="ext-desc" style={{ margin: 0 }}>{step.path}</span>
+                      <span className="chip">{step.action}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div className="ext-actions">
+              <IconButton label="Dismiss Pi package report" size="sm" onClick={() => setPiPlan(undefined)}>
+                <X size={14} />
+              </IconButton>
+            </div>
+          </div>
+        )}
+        <div className="integrations-grid" role="region" aria-label="Pi extension host status">
+          <div className="integrations-card">
+            <div className="integrations-card-top">
+              <div className="integrations-logo">
+                <Sparkles size={15} />
+              </div>
+              <div className="integrations-card-title">
+                <div className="integrations-card-heading">
+                  <strong>Pi extensions</strong>
+                  {piStatus.revision !== undefined && <span className="ext-version">{piStatus.revision}</span>}
+                  {piStatus.available ? (
+                    <span className="integrations-state is-ok">{piStatus.extensions.length} loaded</span>
+                  ) : piStatus.installedPackages.length > 0 ? (
+                    <span className="integrations-state">{piStatus.installedPackages.length} installed</span>
+                  ) : piStatus.discovered.length > 0 ? (
+                    <span className="integrations-state">{piStatus.discovered.length} found</span>
+                  ) : null}
+                </div>
+                <span className="integrations-does">
+                  Works in Runrail (native) and Pi pass-through.
+                </span>
+              </div>
+              <div className="integrations-actions">
+                {hideToolbarActions && (
+                  <Button size="sm" icon={piBusy ? <Spinner size={12} /> : <Box size={13} />} disabled={piBusy} onClick={() => void inspectPiPackage()}>
+                    Check Pi package…
+                  </Button>
+                )}
+                {piStatus.available && piStatus.extensions.length > 0 && (
+                  <Button
+                    size="sm"
+                    disabled={piActionBusy !== undefined}
+                    loading={piActionBusy === "reload"}
+                    onClick={() => confirmAction({
+                      title: "Reload Pi extensions?",
+                      body: "This reruns all active Pi extension code inside the Runrail native engine as your user.",
+                      confirm: "Reload",
+                      danger: true,
+                      onConfirm: () => void runPiAction("reload", "plugin.pi.reload", { approvalGranted: true }, "Pi extensions reloaded"),
+                    })}
+                  >
+                    Reload
+                  </Button>
+                )}
+                <IconButton label="Refresh Pi extensions" size="sm" onClick={() => setPiStatusNonce((n) => n + 1)}>
+                  <RefreshCw size={14} />
+                </IconButton>
+              </div>
+            </div>
+            {(piStatus.ui?.title !== undefined || piStatus.ui?.theme !== undefined || piStatus.ui?.workingMessage !== undefined || piStatus.ui?.header !== undefined) && (
+              <span className="integrations-line">
                 {[
                   piStatus.ui?.title !== undefined ? `Title: ${piStatus.ui.title}` : undefined,
                   piStatus.ui?.theme !== undefined ? `Theme: ${piStatus.ui.theme}` : undefined,
                   piStatus.ui?.workingMessage !== undefined ? `Status: ${piStatus.ui.workingMessage}` : undefined,
                   piStatus.ui?.header !== undefined ? `Header: ${piStatus.ui.header}` : undefined,
                 ].filter((item): item is string => item !== undefined).join(" · ")}
-              </p>
+              </span>
             )}
-            {piStatus.extensions.length > 0 && (
-              <ul className="ext-list" style={{ marginTop: 8 }}>
-                {piStatus.extensions.map((ext) => (
-                  <li key={`ext-${ext.id}`} className="ext-caps" style={{ justifyContent: "space-between", gap: 8 }}>
-                    <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                      <span className={cx("pill", ext.active ? "is-ok" : "is-muted")}>{ext.active ? "active" : "inactive"}</span>
-                      <span className="ext-name">{ext.id}</span>
-                      {ext.path !== undefined && <span className="ext-desc" style={{ margin: 0 }}>{ext.path}</span>}
-                    </span>
-                    {piStatus.available && (
-                      <Button
-                        size="sm"
-                        disabled={piActionBusy !== undefined}
-                        loading={piActionBusy === `deactivate:${ext.id}`}
-                        onClick={() => void runPiAction(`deactivate:${ext.id}`, "plugin.pi.deactivate", { id: ext.id }, `Deactivated ${ext.id}`)}
-                      >
-                        Deactivate
-                      </Button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {(() => {
-              const activePaths = new Set(piStatus.extensions.map((ext) => ext.path).filter((p): p is string => p !== undefined))
-              const inactive = piStatus.discovered.filter((p) => !activePaths.has(p))
-              if (inactive.length === 0) return null
-              return (
-                <ul className="ext-list" style={{ marginTop: 8 }}>
-                  {inactive.map((extPath) => (
-                    <li key={`disc-${extPath}`} className="ext-caps" style={{ justifyContent: "space-between", gap: 8 }}>
-                      <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                        <span className="chip">discovered</span>
-                        <span className="ext-desc" style={{ margin: 0 }}>{extPath}</span>
-                      </span>
-                      {piStatus.available && (
-                        <Button
-                          size="sm"
-                          disabled={piActionBusy !== undefined}
-                          loading={piActionBusy === `activate:${extPath}`}
-                          onClick={() => activatePiExtension(extPath)}
-                        >
-                          Activate
-                        </Button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )
-            })()}
             {(piStatus.tools.length > 0 || piStatus.commands.length > 0 || piStatus.shortcuts.length > 0 || piStatus.providers.length > 0 || piStatus.renderers.length > 0) && (
-              <div className="ext-caps" style={{ flexWrap: "wrap", marginTop: 8 }}>
+              <div className="ext-caps" style={{ flexWrap: "wrap" }}>
                 {piStatus.tools.map((tool) => (
                   <span key={`tool-${tool.name}`} className={cx("chip", !tool.active && "is-disabled")}>tool: {tool.name}</span>
                 ))}
@@ -633,38 +740,89 @@ function Plugins({
               </div>
             )}
           </div>
-          <div className="ext-actions">
-            <Button size="sm" variant={registryOpen ? "primary" : "secondary"} icon={<Search size={13} />} onClick={openRegistry}>
-              {registryOpen ? "Hide registry" : "Browse registry"}
-            </Button>
-            {hideToolbarActions && (
-              <Button size="sm" icon={piBusy ? <Spinner size={12} /> : <Box size={13} />} disabled={piBusy} onClick={() => void inspectPiPackage()}>
-                Check Pi package…
-              </Button>
-            )}
-            {piStatus.available && piStatus.extensions.length > 0 && (
-              <Button
-                size="sm"
-                disabled={piActionBusy !== undefined}
-                loading={piActionBusy === "reload"}
-          onClick={() => confirmAction({
-            title: "Reload Pi extensions?",
-            body: "This reruns all active Pi extension code inside the Runrail native engine as your user.",
-            confirm: "Reload",
-            danger: true,
-            onConfirm: () => void runPiAction("reload", "plugin.pi.reload", { approvalGranted: true }, "Pi extensions reloaded"),
+          {filteredInstalledPackages.map((pkg) => {
+            const { displayName, version, origin } = parsePiPackageDisplay(pkg.source)
+            return (
+              <div key={`pkg-${pkg.scope}-${pkg.source}`} className="integrations-card">
+                <div className="integrations-card-top">
+                  <div className="integrations-logo">
+                    <Box size={14} />
+                  </div>
+                  <div className="integrations-card-title">
+                    <div className="integrations-card-heading">
+                      <strong>{displayName}</strong>
+                      {version !== undefined && <span className="ext-version">v{version}</span>}
+                    </div>
+                    <span className="integrations-line">{origin}</span>
+                  </div>
+                  <div className="integrations-actions">
+                    <span className="integrations-state">{pkg.scope === "project" ? "Project" : "Global"}</span>
+                  </div>
+                </div>
+              </div>
+            )
           })}
-              >
-                Reload
-              </Button>
-            )}
-            <IconButton label="Refresh Pi extension host status" size="sm" onClick={() => setPiStatusNonce((n) => n + 1)}>
-              <RefreshCw size={14} />
-            </IconButton>
-          </div>
+          {filteredActiveExtensions.map((ext) => (
+            <div key={`ext-${ext.id}`} className="integrations-card">
+              <div className="integrations-card-top">
+                <div className="integrations-logo">
+                  <Puzzle size={14} />
+                </div>
+                <div className="integrations-card-title">
+                  <div className="integrations-card-heading">
+                    <strong>{ext.id}</strong>
+                    <span className={cx("integrations-state", ext.active && "is-ok")}>{ext.active ? "Active" : "Inactive"}</span>
+                  </div>
+                  {ext.path !== undefined && <span className="integrations-line"><code>{ext.path}</code></span>}
+                </div>
+                {piStatus.available && (
+                  <div className="integrations-actions">
+                    <Button
+                      size="sm"
+                      disabled={piActionBusy !== undefined}
+                      loading={piActionBusy === `deactivate:${ext.id}`}
+                      onClick={() => void runPiAction(`deactivate:${ext.id}`, "plugin.pi.deactivate", { id: ext.id }, `Deactivated ${ext.id}`)}
+                    >
+                      Deactivate
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+          {filteredDiscovered.map((extPath) => (
+            <div key={`disc-${extPath}`} className="integrations-card">
+              <div className="integrations-card-top">
+                <div className="integrations-logo">
+                  <Puzzle size={14} />
+                </div>
+                <div className="integrations-card-title">
+                  <div className="integrations-card-heading">
+                    <strong>{extPath.split("/").pop() ?? extPath}</strong>
+                  </div>
+                  <span className="integrations-line"><code>{extPath}</code></span>
+                </div>
+                <div className="integrations-actions">
+                  {piStatus.available ? (
+                    <Button
+                      size="sm"
+                      disabled={piActionBusy !== undefined}
+                      loading={piActionBusy === `activate:${extPath}`}
+                      onClick={() => activatePiExtension(extPath)}
+                    >
+                      Activate
+                    </Button>
+                  ) : (
+                    <span className="integrations-state">Local</span>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
+        </>
       )}
-      {registryOpen && (
+      {pluginsTab === "marketplace" && (
         <div className="ext-card" role="region" aria-label="Pi package registry" style={{ flexDirection: "column", alignItems: "stretch", gap: "var(--sp-12)" }}>
           <form
             style={{ display: "flex", alignItems: "center", gap: "var(--sp-8)" }}
@@ -680,18 +838,45 @@ function Plugins({
                 placeholder="Search npm pi-package extensions, skills, themes…"
                 aria-label="Search Pi package registry"
                 maxLength={200}
-                onChange={(event) => setRegistryQuery(event.target.value)}
+                onChange={(event) => {
+                  const next = event.target.value
+                  setRegistryQuery(next)
+                  if (next.trim().length < 2) {
+                    setRegistryPackages([])
+                    setRegistryTotal(0)
+                    setRegistryHasMore(false)
+                    setRegistryActiveQuery("")
+                    setRegistryError(undefined)
+                  }
+                }}
               />
               {registryQuery.length > 0 && (
-                <button type="button" className="search-clear" aria-label="Clear registry search" onClick={() => { setRegistryQuery(""); void searchRegistry("") }}>
+                <button
+                  type="button"
+                  className="search-clear"
+                  aria-label="Clear registry search"
+                  onClick={() => {
+                    setRegistryQuery("")
+                    setRegistryPackages([])
+                    setRegistryTotal(0)
+                    setRegistryHasMore(false)
+                    setRegistryActiveQuery("")
+                    setRegistryError(undefined)
+                  }}
+                >
                   <X size={12} />
                 </button>
               )}
             </div>
-            <Button size="sm" variant="primary" type="submit" loading={registryLoading}>
+            <Button size="sm" variant="primary" type="submit" loading={registryLoading} disabled={registryQuery.trim().length < 2}>
               Search
             </Button>
           </form>
+          {registryQuery.trim().length < 2 && !registryLoading && registryError === undefined && (
+            <p className="ext-desc" style={{ margin: 0 }}>
+              Type at least 2 characters to search npm packages tagged <code>pi-package</code>.
+            </p>
+          )}
           {registryLoading && registryPackages.length === 0 && (
             <div className="pane-loading">
               <Spinner size={12} /> Searching npm pi-package registry…
@@ -700,8 +885,8 @@ function Plugins({
           {registryError !== undefined && (
             <p className="ext-desc" style={{ color: "var(--red)", margin: 0 }}>{registryError}</p>
           )}
-          {!registryLoading && registryError === undefined && registryPackages.length === 0 && (
-            <p className="ext-desc" style={{ margin: 0 }}>No Pi packages matched your search.</p>
+          {registryActiveQuery.length >= 2 && !registryLoading && registryError === undefined && registryPackages.length === 0 && (
+            <p className="ext-desc" style={{ margin: 0 }}>No Pi packages matched “{registryActiveQuery}”.</p>
           )}
           {registryPackages.length > 0 && (
             <>
@@ -711,6 +896,7 @@ function Plugins({
               <ul className="ext-list" style={{ margin: 0 }}>
                 {registryPackages.map((pkg) => {
                   const installing = registryInstalling === pkg.name
+                  const installed = installedPackageNames.has(pkg.name) || installedPackageNames.has(`npm:${pkg.name}`)
                   const tags = pkg.keywords.filter((k) => k !== "pi-package").slice(0, 4)
                   return (
                     <li key={pkg.name} className="ext-card">
@@ -721,6 +907,7 @@ function Plugins({
                         <div className="ext-title">
                           <span className="ext-name">{pkg.name}</span>
                           <span className="ext-version">v{pkg.version}</span>
+                          {installed && <span className="pill is-ok">Installed</span>}
                           {pkg.author !== undefined && <span className="ext-desc" style={{ margin: 0 }}>by {pkg.author}</span>}
                         </div>
                         {pkg.description !== undefined && <p className="ext-desc">{pkg.description}</p>}
@@ -737,21 +924,35 @@ function Plugins({
                           size="sm"
                           variant="secondary"
                           loading={installing}
-                          disabled={registryInstalling !== undefined}
+                          disabled={installed || registryInstalling !== undefined}
                           onClick={() => installRegistryPackage(pkg)}
                         >
-                          Install
+                          {installed ? "Installed" : "Install"}
                         </Button>
                       </div>
                     </li>
                   )
                 })}
               </ul>
+              {registryHasMore && (
+                <div ref={registrySentinelRef} style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: "var(--sp-8)", paddingTop: "var(--sp-4)" }}>
+                  {registryLoadingMore ? (
+                    <div className="pane-loading" style={{ padding: 0 }}>
+                      <Spinner size={12} /> Loading more packages…
+                    </div>
+                  ) : (
+                    <Button size="sm" variant="secondary" onClick={loadMoreRegistry}>
+                      Load more ({registryPackages.length} / {registryTotal.toLocaleString()})
+                    </Button>
+                  )}
+                </div>
+              )}
             </>
           )}
         </div>
       )}
-      <ListState listing={listing} kind="plugins" empty={<EmptyState icon={<Puzzle size={20} />} title="No plugins installed">Install a plugin from a local folder or archive. Runrail verifies its manifest and file digests first.</EmptyState>}>
+      {pluginsTab === "installed" && (
+        <ListState listing={listing} kind="plugins" empty={<EmptyState icon={<Puzzle size={20} />} title="No plugins installed">Install a plugin from a local folder or archive, or search Marketplace.</EmptyState>}>
         <ul className="ext-list">
           {visible.map((item) => {
             const id = item.manifest.id
@@ -900,7 +1101,8 @@ function Plugins({
             )
           })}
         </ul>
-      </ListState>
+        </ListState>
+      )}
     </section>
   )
 }

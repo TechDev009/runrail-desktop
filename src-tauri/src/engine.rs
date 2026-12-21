@@ -2027,7 +2027,10 @@ mod tests {
         assert_eq!(sdk_dir.map(PathBuf::from), Some(supervisor.app_data().join("agent-sdk")));
         let args: Vec<String> = command.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
         let at = args.iter().position(|arg| arg == "--continue-from-dir").expect("continue flag");
-        assert_eq!(args[at + 1], root.join("appdata/threads/parent/transcript").to_string_lossy());
+        assert_eq!(
+            PathBuf::from(&args[at + 1]),
+            root.join("appdata").join("threads").join("parent").join("transcript")
+        );
         assert_eq!(args[at + 2], "--continue-from-session");
         assert_eq!(args[at + 3], "parent");
         assert!(!args.iter().any(|arg| arg.starts_with("--browser")), "browser use is off unless asked");
@@ -2176,7 +2179,11 @@ mod tests {
         let nul = Behavior { instructions: Some("a\0b".into()), ..Behavior::default() };
         assert!(EngineStartInput { behavior: Some(nul), ..base.clone() }.normalized().is_err());
         // A terminal shell is one the system lists as a login shell, never any program.
-        let listed = Behavior { shell: Some("/bin/sh".into()), ..Behavior::default() };
+        let listed_shell = crate::shells::list()
+            .into_iter()
+            .next()
+            .expect("system lists a login shell");
+        let listed = Behavior { shell: Some(listed_shell), ..Behavior::default() };
         assert!(EngineStartInput { behavior: Some(listed), ..base.clone() }.normalized().is_ok());
         let program = Behavior { shell: Some("/usr/bin/true".into()), ..Behavior::default() };
         assert!(EngineStartInput { behavior: Some(program), ..base.clone() }.normalized().is_err());

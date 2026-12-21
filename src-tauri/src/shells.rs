@@ -161,6 +161,7 @@ pub fn is_login_shell(path: &str) -> bool {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn keeps_existing_absolute_paths_once() {
         let dir = std::env::temp_dir().join(format!("runrail-desktop-shells-{}", std::process::id()));
