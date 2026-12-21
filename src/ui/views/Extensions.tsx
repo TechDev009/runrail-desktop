@@ -355,7 +355,7 @@ function Plugins({
     const list = piStatus?.installedPackages ?? []
     return filterBy(list, installedQuery, (pkg) => {
       const parsed = parsePiPackageDisplay(pkg.source)
-      return `${parsed.displayName} ${parsed.version ?? ""} ${parsed.origin} ${pkg.scope} ${pkg.source}`
+      return `${parsed.displayName} ${pkg.version ?? parsed.version ?? ""} ${pkg.description ?? ""} ${parsed.origin} ${pkg.scope} ${pkg.source}`
     })
   }, [piStatus?.installedPackages, installedQuery])
 
@@ -663,7 +663,8 @@ function Plugins({
       {pluginsTab === "installed" && (filteredInstalledPackages.length > 0 || filteredActiveExtensions.length > 0 || filteredDiscovered.length > 0) && (
         <div className="integrations-grid" role="list" aria-label="Installed Pi plugins">
           {filteredInstalledPackages.map((pkg) => {
-            const { displayName, version, origin } = parsePiPackageDisplay(pkg.source)
+            const { displayName, version: parsedVersion, origin } = parsePiPackageDisplay(pkg.source)
+            const version = pkg.version ?? parsedVersion
             const uninstallKey = `uninstall:${pkg.scope}:${pkg.source}`
             const uninstalling = piActionBusy === uninstallKey
             return (
@@ -678,7 +679,9 @@ function Plugins({
                       <PiMark />
                       {version !== undefined && <span className="ext-version">v{version}</span>}
                     </div>
-                    <span className="integrations-line">{origin}</span>
+                    <span className="integrations-line integrations-line-clamp">
+                      {pkg.description !== undefined ? `${pkg.description} · ${origin}` : origin}
+                    </span>
                   </div>
                   <div className="integrations-actions">
                     <span className="integrations-state">{pkg.scope === "project" ? "Project" : "Global"}</span>

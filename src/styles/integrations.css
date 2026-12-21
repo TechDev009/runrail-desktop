@@ -175,6 +175,13 @@
   line-height: 1.4;
 }
 
+.integrations-line-clamp {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .integrations-line svg {
   flex: none;
 }

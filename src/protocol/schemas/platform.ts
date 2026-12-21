@@ -124,6 +124,8 @@ export const PiRuntimeStatusSchema = z.object({
   installedPackages: z.array(z.object({
     source: z.string().max(512),
     scope: z.enum(["project", "user"]),
+    version: z.string().max(64).optional(),
+    description: z.string().max(512).optional(),
   })).max(256).default([]),
   extensions: z.array(z.object({
     id: z.string().max(128),
@@ -179,6 +181,8 @@ export const PiRegistryInstallResponseSchema = z.object({
   installedPackages: z.array(z.object({
     source: z.string().max(512),
     scope: z.enum(["project", "user"]),
+    version: z.string().max(64).optional(),
+    description: z.string().max(512).optional(),
   })).max(256).default([]),
 })
 
