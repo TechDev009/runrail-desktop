@@ -22,6 +22,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "sidecar": "bun scripts/sidecar.ts",
+    "licenses": "bun scripts/generate-licenses.ts",
     "runraild": "bun scripts/runraild.ts",
     "e2e:native": "bun scripts/e2e-native.ts",
     "e2e:swarm": "node scripts/e2e-swarm-ui.mjs",

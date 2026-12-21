@@ -1,0 +1,552 @@
+{
+  "generatedAt": "2026-12-21",
+  "entries": [
+    {
+      "name": "@anthropic-ai/claude-agent-sdk",
+      "version": "0.3.347",
+      "license": "Proprietary (All rights reserved)",
+      "source": "engine",
+      "url": "https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk",
+      "note": "Not bundled; downloaded on demand when permitted. See NOTICE."
+    },
+    {
+      "name": "@codemirror/autocomplete",
+      "version": "6.20.4",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://code.haverbeke.berlin/codemirror/autocomplete"
+    },
+    {
+      "name": "@codemirror/commands",
+      "version": "6.11.2",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://code.haverbeke.berlin/codemirror/commands"
+    },
+    {
+      "name": "@codemirror/lang-css",
+      "version": "6.3.1",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://github.com/codemirror/lang-css"
+    },
+    {
+      "name": "@codemirror/lang-html",
+      "version": "6.4.12",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://code.haverbeke.berlin/codemirror/lang-html"
+    },
+    {
+      "name": "@codemirror/lang-javascript",
+      "version": "6.2.5",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://github.com/codemirror/lang-javascript"
+    },
+    {
+      "name": "@codemirror/lang-json",
+      "version": "6.0.2",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://github.com/codemirror/lang-json"
+    },
+    {
+      "name": "@codemirror/lang-markdown",
+      "version": "6.5.3",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://code.haverbeke.berlin/codemirror/lang-markdown"
+    },
+    {
+      "name": "@codemirror/lang-python",
+      "version": "6.2.1",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://github.com/codemirror/lang-python"
+    },
+    {
+      "name": "@codemirror/lang-rust",
+      "version": "6.0.2",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://github.com/codemirror/lang-rust"
+    },
+    {
+      "name": "@codemirror/lang-yaml",
+      "version": "6.1.4",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://code.haverbeke.berlin/codemirror/lang-yaml"
+    },
+    {
+      "name": "@codemirror/language",
+      "version": "6.13.1",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://code.haverbeke.berlin/codemirror/language"
+    },
+    {
+      "name": "@codemirror/legacy-modes",
+      "version": "6.5.5",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://code.haverbeke.berlin/codemirror/legacy-modes"
+    },
+    {
+      "name": "@codemirror/search",
+      "version": "6.7.3",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://code.haverbeke.berlin/codemirror/search"
+    },
+    {
+      "name": "@codemirror/state",
+      "version": "6.7.6",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://code.haverbeke.berlin/codemirror/state"
+    },
+    {
+      "name": "@codemirror/view",
+      "version": "6.44.3",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://code.haverbeke.berlin/codemirror/view"
+    },
+    {
+      "name": "@lezer/highlight",
+      "version": "1.2.5",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://code.haverbeke.berlin/lezer/highlight"
+    },
+    {
+      "name": "@nifrajs/agent",
+      "version": "5.20.0",
+      "license": "MIT",
+      "source": "engine",
+      "url": "https://github.com/nifrajs/nifra#readme"
+    },
+    {
+      "name": "@nifrajs/agent-protocol",
+      "version": "5.20.0",
+      "license": "MIT",
+      "source": "engine",
+      "url": "https://github.com/nifrajs/nifra#readme"
+    },
+    {
+      "name": "@nifrajs/coding-agent",
+      "version": "5.20.0",
+      "license": "MIT",
+      "source": "engine",
+      "url": "https://github.com/nifrajs/nifra#readme"
+    },
+    {
+      "name": "@nifrajs/mcp",
+      "version": "5.20.0",
+      "license": "MIT",
+      "source": "engine",
+      "url": "https://github.com/nifrajs/nifra#readme"
+    },
+    {
+      "name": "@nifrajs/pi",
+      "version": "5.20.0",
+      "license": "MIT",
+      "source": "engine",
+      "url": "https://github.com/nifrajs/nifra#readme"
+    },
+    {
+      "name": "@tanstack/react-virtual",
+      "version": "3.15.0",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://tanstack.com/virtual"
+    },
+    {
+      "name": "@tauri-apps/api",
+      "version": "2.13.0",
+      "license": "Apache-2.0 OR MIT",
+      "source": "web",
+      "url": "https://github.com/tauri-apps/tauri#readme"
+    },
+    {
+      "name": "@tauri-apps/plugin-opener",
+      "version": "2.7.3",
+      "license": "MIT OR Apache-2.0",
+      "source": "web",
+      "url": "https://github.com/tauri-apps/plugins-workspace"
+    },
+    {
+      "name": "@xterm/addon-fit",
+      "version": "0.11.0",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://github.com/xtermjs/xterm.js/tree/master/addons/addon-fit"
+    },
+    {
+      "name": "@xterm/addon-web-links",
+      "version": "0.12.0",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://github.com/xtermjs/xterm.js/tree/master/addons/addon-web-links"
+    },
+    {
+      "name": "@xterm/xterm",
+      "version": "6.0.0",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://github.com/xtermjs/xterm.js"
+    },
+    {
+      "name": "arboard",
+      "version": "3.7.0",
+      "license": "MIT OR Apache-2.0",
+      "source": "desktop",
+      "url": "https://github.com/1Password/arboard"
+    },
+    {
+      "name": "ashpd",
+      "version": "0.13.13",
+      "license": "MIT",
+      "source": "desktop",
+      "url": "https://github.com/bilelmoussaoui/ashpd"
+    },
+    {
+      "name": "base64",
+      "version": "0.23.1",
+      "license": "MIT OR Apache-2.0",
+      "source": "desktop",
+      "url": "https://github.com/marshallpierce/rust-base64"
+    },
+    {
+      "name": "block2",
+      "version": "0.6.2",
+      "license": "MIT",
+      "source": "desktop",
+      "url": "https://github.com/madsmtm/objc2"
+    },
+    {
+      "name": "cpal",
+      "version": "0.18.2",
+      "license": "Apache-2.0",
+      "source": "desktop",
+      "url": "https://github.com/RustAudio/cpal"
+    },
+    {
+      "name": "futures-lite",
+      "version": "2.7.0",
+      "license": "Apache-2.0 OR MIT",
+      "source": "desktop",
+      "url": "https://github.com/smol-rs/futures-lite"
+    },
+    {
+      "name": "futures-util",
+      "version": "0.3.34",
+      "license": "MIT OR Apache-2.0",
+      "source": "desktop",
+      "url": "https://github.com/rust-lang/futures-rs"
+    },
+    {
+      "name": "gtk",
+      "version": "0.19.0",
+      "license": "MIT",
+      "source": "desktop",
+      "url": "https://github.com/gtk-rs/gtk3-rs"
+    },
+    {
+      "name": "image",
+      "version": "0.25.10",
+      "license": "MIT OR Apache-2.0",
+      "source": "desktop",
+      "url": "https://github.com/image-rs/image"
+    },
+    {
+      "name": "keepawake",
+      "version": "0.6.1",
+      "license": "MIT",
+      "source": "desktop",
+      "url": "https://github.com/segevfiner/keepawake-rs/"
+    },
+    {
+      "name": "keyring",
+      "version": "4.2.0",
+      "license": "MIT OR Apache-2.0",
+      "source": "desktop",
+      "url": "https://github.com/open-source-cooperative/keyring-rs"
+    },
+    {
+      "name": "libc",
+      "version": "0.2.191",
+      "license": "MIT OR Apache-2.0",
+      "source": "desktop",
+      "url": "https://github.com/rust-lang/libc"
+    },
+    {
+      "name": "lucide-react",
+      "version": "1.92.0",
+      "license": "ISC",
+      "source": "web",
+      "url": "https://lucide.dev"
+    },
+    {
+      "name": "notify-rust",
+      "version": "4.18.2",
+      "license": "MIT OR Apache-2.0",
+      "source": "desktop",
+      "url": "https://github.com/hoodie/notify-rust"
+    },
+    {
+      "name": "objc2",
+      "version": "0.6.5",
+      "license": "MIT",
+      "source": "desktop",
+      "url": "https://github.com/madsmtm/objc2"
+    },
+    {
+      "name": "objc2-app-kit",
+      "version": "0.3.2",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "source": "desktop",
+      "url": "https://github.com/madsmtm/objc2"
+    },
+    {
+      "name": "objc2-avf-audio",
+      "version": "0.3.2",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "source": "desktop",
+      "url": "https://github.com/madsmtm/objc2"
+    },
+    {
+      "name": "objc2-core-foundation",
+      "version": "0.3.2",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "source": "desktop",
+      "url": "https://github.com/madsmtm/objc2"
+    },
+    {
+      "name": "objc2-core-graphics",
+      "version": "0.3.2",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "source": "desktop",
+      "url": "https://github.com/madsmtm/objc2"
+    },
+    {
+      "name": "objc2-foundation",
+      "version": "0.3.2",
+      "license": "MIT",
+      "source": "desktop",
+      "url": "https://github.com/madsmtm/objc2"
+    },
+    {
+      "name": "objc2-speech",
+      "version": "0.3.2",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "source": "desktop",
+      "url": "https://github.com/madsmtm/objc2"
+    },
+    {
+      "name": "objc2-user-notifications",
+      "version": "0.3.2",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "source": "desktop",
+      "url": "https://github.com/madsmtm/objc2"
+    },
+    {
+      "name": "objc2-web-kit",
+      "version": "0.3.2",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "source": "desktop",
+      "url": "https://github.com/madsmtm/objc2"
+    },
+    {
+      "name": "qrcode.react",
+      "version": "4.2.0",
+      "license": "ISC",
+      "source": "web",
+      "url": "http://zpao.github.io/qrcode.react"
+    },
+    {
+      "name": "react",
+      "version": "19.3.1",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://react.dev/"
+    },
+    {
+      "name": "react-dom",
+      "version": "19.3.1",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://react.dev/"
+    },
+    {
+      "name": "react-markdown",
+      "version": "10.1.0",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://github.com/remarkjs/react-markdown"
+    },
+    {
+      "name": "remark-gfm",
+      "version": "4.0.1",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://github.com/remarkjs/remark-gfm"
+    },
+    {
+      "name": "reqwest",
+      "version": "0.13.5",
+      "license": "MIT OR Apache-2.0",
+      "source": "desktop",
+      "url": "https://github.com/seanmonstar/reqwest"
+    },
+    {
+      "name": "ring",
+      "version": "0.17.14",
+      "license": "Apache-2.0 AND ISC",
+      "source": "desktop",
+      "url": "https://github.com/briansmith/ring"
+    },
+    {
+      "name": "security-framework",
+      "version": "3.7.0",
+      "license": "MIT OR Apache-2.0",
+      "source": "desktop",
+      "url": "https://github.com/kornelski/rust-security-framework"
+    },
+    {
+      "name": "serde",
+      "version": "1.0.230",
+      "license": "MIT OR Apache-2.0",
+      "source": "desktop",
+      "url": "https://github.com/serde-rs/serde"
+    },
+    {
+      "name": "serde_json",
+      "version": "1.0.157",
+      "license": "MIT OR Apache-2.0",
+      "source": "desktop",
+      "url": "https://github.com/serde-rs/json"
+    },
+    {
+      "name": "sha2",
+      "version": "0.11.3",
+      "license": "MIT OR Apache-2.0",
+      "source": "desktop",
+      "url": "https://github.com/RustCrypto/hashes"
+    },
+    {
+      "name": "shiki",
+      "version": "4.6.1",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://github.com/shikijs/shiki#readme"
+    },
+    {
+      "name": "tauri",
+      "version": "2.13.1",
+      "license": "Apache-2.0 OR MIT",
+      "source": "desktop",
+      "url": "https://github.com/tauri-apps/tauri"
+    },
+    {
+      "name": "tauri-plugin-dialog",
+      "version": "2.9.0",
+      "license": "Apache-2.0 OR MIT",
+      "source": "desktop",
+      "url": "https://github.com/tauri-apps/plugins-workspace"
+    },
+    {
+      "name": "tauri-plugin-global-shortcut",
+      "version": "2.4.1",
+      "license": "Apache-2.0 OR MIT",
+      "source": "desktop",
+      "url": "https://github.com/tauri-apps/plugins-workspace"
+    },
+    {
+      "name": "tauri-plugin-opener",
+      "version": "2.7.3",
+      "license": "Apache-2.0 OR MIT",
+      "source": "desktop",
+      "url": "https://github.com/tauri-apps/plugins-workspace"
+    },
+    {
+      "name": "tauri-plugin-single-instance",
+      "version": "2.5.5",
+      "license": "Apache-2.0 OR MIT",
+      "source": "desktop",
+      "url": "https://github.com/tauri-apps/plugins-workspace"
+    },
+    {
+      "name": "tauri-plugin-updater",
+      "version": "2.14.1",
+      "license": "Apache-2.0 OR MIT",
+      "source": "desktop",
+      "url": "https://github.com/tauri-apps/plugins-workspace"
+    },
+    {
+      "name": "toml",
+      "version": "1",
+      "license": "See crate",
+      "source": "desktop",
+      "url": "https://crates.io/crates/toml"
+    },
+    {
+      "name": "webkit2gtk",
+      "version": "3.1.0",
+      "license": "MIT",
+      "source": "desktop",
+      "url": "https://github.com/tauri-apps/webkit2gtk-rs"
+    },
+    {
+      "name": "whisper-rs",
+      "version": "0.16.0",
+      "license": "Unlicense",
+      "source": "desktop",
+      "url": "https://codeberg.org/tazz4843/whisper-rs"
+    },
+    {
+      "name": "windows-sys",
+      "version": "0.61.2",
+      "license": "MIT OR Apache-2.0",
+      "source": "desktop",
+      "url": "https://github.com/microsoft/windows-rs"
+    },
+    {
+      "name": "x11rb",
+      "version": "0.14.0",
+      "license": "MIT OR Apache-2.0",
+      "source": "desktop",
+      "url": "https://github.com/psychon/x11rb"
+    },
+    {
+      "name": "zbus",
+      "version": "5.19.0",
+      "license": "MIT",
+      "source": "desktop",
+      "url": "https://github.com/z-galaxy/zbus/"
+    },
+    {
+      "name": "zeroize",
+      "version": "1.9.2",
+      "license": "Apache-2.0 OR MIT",
+      "source": "desktop",
+      "url": "https://github.com/RustCrypto/utils"
+    },
+    {
+      "name": "zod",
+      "version": "4.6.7",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://zod.dev"
+    },
+    {
+      "name": "zustand",
+      "version": "5.1.0",
+      "license": "MIT",
+      "source": "web",
+      "url": "https://github.com/pmndrs/zustand"
+    }
+  ]
+}

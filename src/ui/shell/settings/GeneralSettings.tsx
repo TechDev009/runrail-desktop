@@ -18,6 +18,7 @@ import { Button, Segmented, Select, Toggle } from "../../common"
 import { ThemeCards, ThemeProfiles } from "../appearance"
 import { PhoneAccess } from "../PhoneAccess"
 import { QuickChat } from "../QuickChat"
+import { OpenSourceLibrariesRow } from "./OpenSourceLibraries"
 import { Head, Row, Section, usePrefs } from "./shared"
 
 function LearnRows() {
@@ -315,6 +316,9 @@ export function UpdatesSection() {
             Run setup again
           </Button>
         </Row>
+      </Section>
+      <Section title="Open source">
+        <OpenSourceLibrariesRow />
       </Section>
     </div>
   )
