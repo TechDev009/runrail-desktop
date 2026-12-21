@@ -1,5 +1,6 @@
 import { ArrowUpRight, Gauge, RefreshCw, Waypoints } from "lucide-react"
 import {  useEffect, useRef, useState, type RefObject } from "react"
+import { exitIdeMode } from "../../app/ide"
 import { currentLimits, footerWindows, planName, planReadings, resetText, tightestWindow, toolName, usageLevel, usePlanLimits, windowKey, windowLabel, type PlanAccount, type PlanReading, type PlanSource } from "../../app/limits"
 import type { ToolProxy } from "../../app/picker"
 import { readAccountUsage, useAccountLabels, usageReadOffered, usePlanLimitsOn, useToolProxies, useUsageAccounts, useUsageSignIns } from "../../app/planUsage"
@@ -307,6 +308,7 @@ export function UsageRings({ readings, accounts = [], labels, proxies = {} }: { 
                 className="usage-popover-link"
                 onClick={() => {
                   close()
+                  exitIdeMode()
                   set({ view: { kind: "usage" } })
                 }}
               >

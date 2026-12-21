@@ -51,7 +51,8 @@ export function countOf(panel: PanelState, kind: PanelKind): number {
 export function canAdd(panel: PanelState, kind: PanelKind): boolean {
   if (panel.tabs.length >= PANEL_LIMITS.tabs) return false
   if (SINGLE_PANELS.has(kind)) return countOf(panel, kind) === 0
-  return countOf(panel, kind) < (kind === "terminal" ? PANEL_LIMITS.terminal : PANEL_LIMITS.browser)
+  const limit = kind === "terminal" ? PANEL_LIMITS.terminal : kind === "plugin" ? PANEL_LIMITS.plugin : PANEL_LIMITS.browser
+  return countOf(panel, kind) < limit
 }
 
 /** Adds a tab after the active one and shows it. */
@@ -163,6 +164,29 @@ export function requestLauncher(threadId: string): void {
 export function openPanelHere(kind: PanelKind, options: { readonly toggle?: boolean } = {}): void {
   const threadId = get().layout.activeThreadId
   if (threadId !== undefined && get().threads.some((thread) => thread.id === threadId)) openPanel(threadId, kind, options)
+}
+
+/** Opens (or focuses) a Tier 2 sandboxed Orca plugin panel tab on a thread. */
+export function openPluginPanel(
+  threadId: string,
+  spec: { readonly pluginId: string; readonly panelId: string; readonly title?: string },
+): string | undefined {
+  const panel = panelOf(threadId)
+  const existing = panel.tabs.find((tab) => tab.kind === "plugin" && tab.pluginId === spec.pluginId && tab.panelId === spec.panelId)
+  if (existing !== undefined) {
+    write(threadId, { ...panel, active: existing.id }, true)
+    return existing.id
+  }
+  if (!canAdd(panel, "plugin")) return undefined
+  const tab: PanelTab = {
+    id: newId("plug"),
+    kind: "plugin",
+    pluginId: spec.pluginId,
+    panelId: spec.panelId,
+    ...(spec.title === undefined ? {} : { title: spec.title }),
+  }
+  write(threadId, withTab(panel, tab), true)
+  return tab.id
 }
 
 /** Opens review on the exact turn selected in the timeline. */

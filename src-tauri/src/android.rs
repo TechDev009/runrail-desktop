@@ -863,7 +863,14 @@ mod tests {
         let roots = sdk_roots(&env, Some(&root.join("home")));
         assert_eq!(roots, vec![unset.clone(), studio.clone()]);
         let found = sdk_in(&roots, &|_| None).unwrap();
-        assert_eq!(found, Sdk { adb: studio.join("platform-tools").join(adb_name), emulator: Some(studio.join("emulator").join(emulator_name)), root: Some(studio.clone()) });
+        assert_eq!(
+            found,
+            Sdk {
+                adb: studio.join("platform-tools").join(adb_name),
+                emulator: Some(studio.join("emulator").join(emulator_name)),
+                root: Some(studio.clone()),
+            }
+        );
         let on_path_adb = root.join("path").join(crate::platform::executable_name("adb"));
         let on_path = sdk_in(&[unset], &|name| (name == "adb").then(|| on_path_adb.clone())).unwrap();
         assert_eq!(on_path, Sdk { adb: on_path_adb, emulator: None, root: None });

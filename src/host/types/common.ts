@@ -249,6 +249,8 @@ export interface McpServer {
   readonly bearerEnv?: string
   /** The project folder the server belongs to; unset means every project. */
   readonly project?: string
+  /** Tool names explicitly confirmed as read-only for `read` role grants. */
+  readonly readOnlyTools?: readonly string[]
   readonly enabled: boolean
 }
 

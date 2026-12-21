@@ -71,6 +71,7 @@ function index(words: PlatformWords): readonly SettingEntry[] {
     { id: "confirm-quit", section: "background", label: "Ask before quitting while threads or runs go", keywords: "quit close confirm exit running warn workflow setup eval" },
     { id: "run-setup", section: "updates", label: "Setup", keywords: "onboarding first run welcome tour start over walkthrough" },
     { id: "updates", section: "updates", label: "Updates", keywords: "version upgrade release" },
+    { id: "open-source-libraries", section: "updates", label: "Open source libraries", keywords: "license licenses third party open source oss attribution credits packages crates dependencies notice" },
     { id: "send-key", section: "ai", label: "Send with", keywords: "enter return keyboard submit" },
     { id: "continue-after-limit", section: "ai", label: "Continue after a usage limit", keywords: "rate limit quota reset wait resume weekly five hour plan" },
     { id: "follow-up", section: "ai", label: "Sending while the agent works", keywords: "queue steer follow-up follow up interrupt busy running enter" },

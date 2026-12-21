@@ -57,20 +57,14 @@
   flex: none;
 }
 
-/* Tabs in a toolbar sit on the toolbar's own hairline, their underline on top of it. */
+/* Tabs in a toolbar sit centered inside the toolbar with clean vertical breathing room. */
 .view-toolbar:has(.page-tabs) {
-  padding-top: 0;
-  padding-bottom: 0;
+  padding-top: var(--sp-8);
+  padding-bottom: var(--sp-8);
 }
 
 .view-toolbar .page-tabs {
-  align-self: stretch;
-  border-bottom: 0;
   margin-right: auto;
-}
-
-.view-toolbar .page-tab {
-  height: calc(var(--control-h) + var(--sp-16));
 }
 
 .view-toolbar .search-field {
@@ -180,16 +174,51 @@
 
 .install-bar {
   display: flex;
+  flex-direction: column;
+  gap: var(--sp-10);
+  width: 100%;
+  padding: var(--sp-14);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.install-bar-head {
+  display: flex;
   align-items: center;
-  gap: var(--sp-6);
-  padding: var(--sp-8);
-  border-radius: var(--radius);
-  border: 1px solid var(--accent-line);
-  background: var(--accent-soft);
+  justify-content: space-between;
+  gap: var(--sp-8);
+}
+
+.install-bar-title {
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.install-bar-hint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  line-height: 1.4;
+}
+
+.install-bar-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
 }
 
 .install-bar .input {
+  flex: 1 1 auto;
   min-width: 0;
+}
+
+.install-bar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-6);
 }
 
 .ext-list {

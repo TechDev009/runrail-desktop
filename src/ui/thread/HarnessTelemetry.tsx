@@ -1,7 +1,7 @@
-import { Bot, CheckCircle2, Cpu, GitBranch, Layers, Shield, ShieldAlert, SlidersHorizontal, X, XCircle } from "lucide-react"
+import { Bot, CheckCircle2, Cpu, GitBranch, Layers, RotateCw, Shield, ShieldAlert, SlidersHorizontal, X, XCircle } from "lucide-react"
 import { useMemo } from "react"
 import { ACCESS_LABELS, accessOf, effectivePermission } from "../../app/access"
-import { removeSessionRule, threadCapability } from "../../app/engines"
+import { ensureEngine, removeSessionRule, threadCapability } from "../../app/engines"
 import { useContextWindows, windowKey } from "../../app/contextWindows"
 import { usageLevel } from "../../app/limits"
 import { runLabel } from "../../app/modelText"
@@ -151,10 +151,21 @@ export function HarnessTelemetry({ threadId }: { readonly threadId: string }) {
   return (
     <div className="thread-telemetry" role="region" aria-label="Thread activity">
       <div className="telemetry-group">
-        <span className={cx("telemetry-status", statusTone)} title={`Engine: ${runtime.engine}`}>
+        <span className={cx("telemetry-status", statusTone)} title={runtime.engine === "failed" && runtime.lastError !== undefined ? `Engine: ${runtime.engine} — ${runtime.lastError}` : `Engine: ${runtime.engine}`}>
           <span className="telemetry-dot" aria-hidden="true" />
           <span>{statusText}</span>
         </span>
+        {runtime.engine === "failed" && (
+          <button
+            type="button"
+            className="telemetry-item telemetry-action"
+            title={runtime.lastError !== undefined ? `Retry starting engine (${runtime.lastError})` : "Retry starting engine"}
+            onClick={() => void ensureEngine(threadId).catch(() => undefined)}
+          >
+            <RotateCw size={11} aria-hidden="true" />
+            <span>Retry</span>
+          </button>
+        )}
         {run !== undefined && (
           <span className="telemetry-item telemetry-model" title={runLabel(run)}>
             <Cpu size={12} aria-hidden="true" />

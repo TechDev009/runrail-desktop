@@ -5,7 +5,7 @@ import { Bot, Columns3, Ellipsis, FlaskConical, FolderOpen, FolderPlus, GitBranc
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { openDialog, openInEditor, pickProject, reveal, startNewThread } from "../../app/actions"
-import { closeDrawer, closePeek, openPerson, setOfficeFilter, showList, useOfficeFilter, usePeek, type OfficeFilter } from "../../app/office"
+import { closeDrawer, closePeek, openPerson, setOfficeFilter, useOfficeFilter, usePeek, type OfficeFilter } from "../../app/office"
 import type { Project, ThreadMeta } from "../../app/persist"
 import { personState, type PersonTone } from "../../app/personState"
 import { useWords } from "../../app/platformWords"
@@ -16,7 +16,7 @@ import { openThread, set, threadOnScreen, useApp } from "../../app/store"
 import { useWaiting } from "../../app/triage"
 import { latestPlan } from "../../thread/reducer"
 import { plural } from "../../lib/format"
-import { Button, cx, EmptyState, Menu, Resizer, Segmented, useTicker, type MenuEntry } from "../common"
+import { Button, cx, EmptyState, Menu, Resizer, Tabs, useTicker, type MenuEntry } from "../common"
 import { usePrefersReducedMotion, useStatuses } from "../hooks"
 import { FloorPlant } from "../seasonal"
 import { ThreadView } from "../thread/ThreadView"
@@ -110,23 +110,45 @@ export function OfficeView() {
     return () => document.removeEventListener("visibilitychange", change)
   }, [])
 
-  const threadCounts = useApp(
-    useShallow((state) => {
-      const map: Record<string, number> = {}
-      for (const thread of state.threads) {
-        if (thread.archived === true) continue
-        map[thread.projectId] = (map[thread.projectId] ?? 0) + 1
-      }
-      return map
-    }),
-  )
-  const occupied = projects.filter((project) => (threadCounts[project.id] ?? 0) > 0)
-  const empty = projects.filter((project) => (threadCounts[project.id] ?? 0) === 0)
+  const roomStats = useMemo(() => {
+    const map: Record<string, { total: number; maxUpdatedAt: number; ask: number; fail: number; work: number; done: number; idle: number }> = {}
+    for (const thread of attentionSource.threads) {
+      if (thread.archived === true) continue
+      const since = quiet.get(thread.id)
+      const tone = personState({ thread, runtime: attentionSource.runtime[thread.id], backgroundAgents: 0, ...(since === undefined ? {} : { quietSince: since }) }).tone
+      const entry = (map[thread.projectId] ??= { total: 0, maxUpdatedAt: 0, ask: 0, fail: 0, work: 0, done: 0, idle: 0 })
+      entry.total += 1
+      entry[tone] += 1
+      if (thread.updatedAt > entry.maxUpdatedAt) entry.maxUpdatedAt = thread.updatedAt
+    }
+    return map
+  }, [attentionSource.threads, attentionSource.runtime, quiet])
+  const urgency = (project: Project): number => {
+    const stats = roomStats[project.id]
+    if (stats === undefined) return 4
+    if (stats.ask > 0) return 0
+    if (stats.fail > 0) return 1
+    if (stats.work > 0) return 2
+    return 3
+  }
+  const occupied = projects
+    .filter((project) => (roomStats[project.id]?.total ?? 0) > 0)
+    .sort((left, right) => urgency(left) - urgency(right) || (roomStats[right.id]?.maxUpdatedAt ?? 0) - (roomStats[left.id]?.maxUpdatedAt ?? 0))
+  const empty = projects.filter((project) => (roomStats[project.id]?.total ?? 0) === 0)
+  const isStatusFilter = filter !== "all" && filter !== "attention"
+  const visibleRooms = isStatusFilter ? occupied.filter((project) => (roomStats[project.id]?.[filter] ?? 0) > 0) : occupied
 
   // With the side panel open there is no room for the floor beside the drawer.
   const wide = drawer && (expanded || inspectorOpen)
   const total = counts.work + counts.ask + counts.fail + counts.done + counts.idle
-  const summary = [counts.work > 0 && `${String(counts.work)} working`, counts.ask > 0 && needYou(counts.ask), counts.fail > 0 && `${String(counts.fail)} failed`].filter(Boolean).join(" · ")
+  const tabOptions = FILTERS.filter((option) => {
+    if (option.value === "all" || option.value === "attention" || option.value === filter) return true
+    return counts[option.value] > 0
+  }).map((option) => ({
+    value: option.value,
+    label: option.label,
+    count: option.value === "all" ? total : option.value === "attention" ? attention.length : counts[option.value],
+  }))
 
   return (
     <div className={cx("office", wide && "is-wide")}>
@@ -134,41 +156,20 @@ export function OfficeView() {
         <section className="office-floor" aria-label="Office floor">
           <header className="office-header" data-tauri-drag-region>
             <h1 className="office-title">Office</h1>
-            <span className="office-summary">{total === 0 ? "No threads yet" : summary.length === 0 ? "All quiet" : summary}</span>
-            {projects.length > 0 && (
-              <div className="office-filters" role="group" aria-label="Show">
-                {FILTERS.map((option) => {
-                  const count = option.value === "all" ? total : option.value === "attention" ? attention.length : counts[option.value]
-                  const isZero = option.value !== "all" && count === 0
-                  return (
-                    <button key={option.value} type="button" className={cx("office-filter", `is-${option.value}`, isZero && "is-zero")} aria-pressed={filter === option.value} onClick={() => setOfficeFilter(filter === option.value ? "all" : option.value)}>
-                      {option.value !== "all" && <span className="office-filter-dot" aria-hidden />}
-                      {option.label}
-                      <span className="office-filter-count">{count}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
             <span className="office-spacer" data-tauri-drag-region />
             {/* With a thread open its own header has the waiting pill, and the floor is narrow. */}
             {!drawer && (
               <>
                 {playing && projects.length > 0 && <TodayPill />}
                 <WaitingButton />
-                <Segmented
-                  size="sm"
-                  label="View"
-                  value="office"
-                  onChange={(value) => value === "list" && showList()}
-                  options={[
-                    { value: "office", label: "Office" },
-                    { value: "list", label: "List" },
-                  ]}
-                />
               </>
             )}
           </header>
+          {projects.length > 0 && (
+            <div className="office-toolbar">
+              <Tabs value={filter} onChange={setOfficeFilter} label="Show" options={tabOptions} />
+            </div>
+          )}
           <div ref={floor} className="office-scroll">
             {projects.length === 0 ? (
               <EmptyState
@@ -184,10 +185,21 @@ export function OfficeView() {
               </EmptyState>
             ) : filter === "attention" ? (
               <AttentionBoard items={attention} onOpen={openAttentionItem} />
+            ) : visibleRooms.length === 0 && isStatusFilter ? (
+              <EmptyState
+                title={`No ${FILTERS.find((item) => item.value === filter)?.label.toLowerCase() ?? filter} threads`}
+                actions={
+                  <Button size="sm" onClick={() => setOfficeFilter("all")}>
+                    Show all threads
+                  </Button>
+                }
+              >
+                Nothing on the floor matches this filter right now.
+              </EmptyState>
             ) : (
               <>
                 <div className="office-rooms">
-                  {occupied.map((project) => (
+                  {visibleRooms.map((project) => (
                     <Room key={project.id} project={project} quiet={quiet} filter={filter} now={now} moving={!hidden && !still} />
                   ))}
                 </div>
@@ -196,13 +208,18 @@ export function OfficeView() {
                     <span className="office-empty-rooms-label">Empty rooms</span>
                     <div className="office-empty-rooms-list">
                       {empty.map((project) => (
-                        <div key={project.id} className="office-empty-room">
+                        <button
+                          key={project.id}
+                          type="button"
+                          className="office-empty-room"
+                          onClick={() => startNewThread(project.id)}
+                          aria-label={`New thread in ${project.name}`}
+                          title={`New thread in ${project.name}`}
+                        >
                           <span className="room-lamp is-idle" aria-hidden />
-                          <span className="office-empty-room-name" title={project.path}>{project.name}</span>
-                          <button type="button" className="room-add" onClick={() => startNewThread(project.id)} aria-label={`New thread in ${project.name}`} title="New thread">
-                            <Plus size={14} />
-                          </button>
-                        </div>
+                          <span className="office-empty-room-name">{project.name}</span>
+                          <Plus size={13} className="office-empty-room-plus" aria-hidden />
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -319,7 +336,15 @@ function Room({ project, quiet, filter, now, moving }: { readonly project: Proje
     return 5
   }
   const busy = (thread: ThreadMeta): boolean => rank(thread) <= 3
-  const ordered = [...threads].sort((left, right) => rank(left) - rank(right) || right.updatedAt - left.updatedAt)
+  const runtimeMap = useApp((state) => state.runtime)
+  const isStatusFilter = filter !== "all" && filter !== "attention"
+  const matching = isStatusFilter
+    ? threads.filter((thread) => {
+        const since = quiet.get(thread.id)
+        return personState({ thread, runtime: runtimeMap[thread.id], backgroundAgents: 0, ...(since === undefined ? {} : { quietSince: since }) }).tone === filter
+      })
+    : threads
+  const ordered = [...matching].sort((left, right) => rank(left) - rank(right) || right.updatedAt - left.updatedAt)
   const kept = more ? ordered : [...ordered.filter(busy), ...ordered.filter((thread) => !busy(thread))].slice(0, SEATS)
   const seated = new Set(kept.map((thread) => thread.id))
   const people = ordered.filter((thread) => seated.has(thread.id))
@@ -354,7 +379,7 @@ function Room({ project, quiet, filter, now, moving }: { readonly project: Proje
   ]
 
   return (
-    <section ref={section} className={cx("room", people.length >= 6 && "is-large")} aria-label={`${project.name}: ${plural(threads.length, "thread")}`}>
+    <section ref={section} className={cx("room", people.length >= 6 && "is-large", people.length >= 4 && "is-dense")} aria-label={`${project.name}: ${plural(threads.length, "thread")}`}>
       <div className="room-wall">
         {palette === "fuji" && <Wisteria />}
         <div className="room-plate">
@@ -414,7 +439,7 @@ function Room({ project, quiet, filter, now, moving }: { readonly project: Proje
               project={project.name}
               now={now}
               selected={thread.id === activeThreadId || thread.id === peeked}
-              filter={filter}
+              filter="all"
               focusable={thread.id === focusId}
               onOpen={openPerson}
               onKeyDown={movePerson}

@@ -42,12 +42,9 @@ export function ProjectFolders({ project }: { readonly project: Project }) {
   return (
     <div className="project-folders-section">
       <div className="project-row">
-        <span className="project-row-text">
-          <span className="project-row-label">
-            <Folder size={12} aria-hidden="true" />
-            <span>Related folders</span>
-          </span>
-          {folders.length === 0 && <span className="setting-hint">None — add another folder the agent can also read and edit</span>}
+        <span className="project-row-label">
+          <Folder size={12} aria-hidden="true" />
+          <span>Related folders</span>
         </span>
         {folders.length < MAX_PROJECT_FOLDERS && (
           <span className="project-row-actions">

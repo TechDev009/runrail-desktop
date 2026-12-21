@@ -12,7 +12,7 @@ import { getHost, toHostError, type GithubRelayStatus } from "../../../host"
 import { Button, Kbd, Segmented, Select, Toggle } from "../../common"
 import { DIFF_LAYOUTS } from "../../diff/DiffView"
 import { GithubCliSettings } from "../ProjectGit"
-import { Head, Row, usePrefs } from "./shared"
+import { Head, Row, Section, usePrefs } from "./shared"
 
 export function AgentSection() {
   const prefs = usePrefs()
@@ -21,122 +21,126 @@ export function AgentSection() {
   return (
     <div className="settings-page">
       <Head title="Composer & Threads" lead="How threads start, how they take your messages, and how their work shows. A thread's own model and permissions are set from its composer." />
-      <h3>Starting a thread</h3>
-      <Row id="worktree" label="New threads use a worktree" hint="Each thread gets its own branch and checkout, so parallel threads never touch each other's files.">
-        <Toggle label="Worktree by default" checked={prefs.worktreeByDefault} onChange={(worktreeByDefault) => setPrefs({ worktreeByDefault })} />
-      </Row>
-      <Row
-        id="thread-messages"
-        label="Agents reach other threads"
-        hint={`An agent can list your other threads, read one, and send one a message without asking. The message runs there with that thread's own permissions. A turn sends at most ${String(SENDS_PER_TURN)}, and threads messaging threads stop at ${String(MAX_CHAIN)} in a row.`}
-      >
-        <Segmented
+      <Section title="Starting a thread">
+        <Row id="worktree" label="New threads use a worktree" hint="Each thread gets its own branch and checkout, so parallel threads never touch each other's files.">
+          <Toggle label="Worktree by default" checked={prefs.worktreeByDefault} onChange={(worktreeByDefault) => setPrefs({ worktreeByDefault })} />
+        </Row>
+        <Row
+          id="thread-messages"
           label="Agents reach other threads"
-          value={prefs.threadMessages}
-          onChange={(threadMessages) => {
-            const restart = (threadMessages === "off") !== (prefs.threadMessages === "off")
-            setPrefs({ threadMessages })
-            // An engine starts with the thread tools or without them; a running turn finishes first.
-            if (restart) restartEngines()
-          }}
-          options={[
-            { value: "off", label: "Off" },
-            { value: "project", label: "Same project" },
-            { value: "all", label: "Any project" },
-          ]}
-        />
-      </Row>
-      <h3>Sending</h3>
-      <Row id="send-key" label="Send with" hint="The other combination inserts a new line.">
-        <Segmented
-          label="Send key"
-          value={prefs.sendKey}
-          onChange={(sendKey) => setPrefs({ sendKey })}
-          options={[
-            { value: "enter", label: <Kbd keys="enter" />, title: `${words.returnKey} sends; Shift-${words.returnKey} adds a line` },
-            { value: "mod-enter", label: <Kbd keys="mod+enter" />, title: `${words.command}-${words.returnKey} sends; ${words.returnKey} adds a line` },
-          ]}
-        />
-      </Row>
-      <Row
-        id="follow-up"
-        label="Sending while the agent works"
-        hint={
-          <>
-            Queue holds the message until the turn ends. Steer hands it to the turn under way, which reads it at its next step; only threads on Runrail's own loop can be steered, so the others always queue. <Kbd keys={prefs.sendKey === "enter" ? "mod+enter" : "mod+alt+enter"} /> does the other one.
-          </>
-        }
-      >
-        <Segmented
+          hint={`An agent can list your other threads, read one, and send one a message without asking. The message runs there with that thread's own permissions. A turn sends at most ${String(SENDS_PER_TURN)}, and threads messaging threads stop at ${String(MAX_CHAIN)} in a row.`}
+        >
+          <Segmented
+            label="Agents reach other threads"
+            value={prefs.threadMessages}
+            onChange={(threadMessages) => {
+              const restart = (threadMessages === "off") !== (prefs.threadMessages === "off")
+              setPrefs({ threadMessages })
+              // An engine starts with the thread tools or without them; a running turn finishes first.
+              if (restart) restartEngines()
+            }}
+            options={[
+              { value: "off", label: "Off" },
+              { value: "project", label: "Same project" },
+              { value: "all", label: "Any project" },
+            ]}
+          />
+        </Row>
+      </Section>
+      <Section title="Sending">
+        <Row id="send-key" label="Send with" hint="The other combination inserts a new line.">
+          <Segmented
+            label="Send key"
+            value={prefs.sendKey}
+            onChange={(sendKey) => setPrefs({ sendKey })}
+            options={[
+              { value: "enter", label: <Kbd keys="enter" />, title: `${words.returnKey} sends; Shift-${words.returnKey} adds a line` },
+              { value: "mod-enter", label: <Kbd keys="mod+enter" />, title: `${words.command}-${words.returnKey} sends; ${words.returnKey} adds a line` },
+            ]}
+          />
+        </Row>
+        <Row
+          id="follow-up"
           label="Sending while the agent works"
-          value={prefs.followUp}
-          onChange={(followUp) => setPrefs({ followUp })}
-          options={[
-            { value: "queue", label: "Queue" },
-            { value: "steer", label: "Steer" },
-          ]}
-        />
-      </Row>
-      <Row id="continue-after-limit" label="Continue after a usage limit" hint="When a coding tool's plan or a provider stops a turn at its usage limit, the thread waits for the reset and goes on by itself, as if you had chosen that on the limit's card.">
-        <Toggle label="Continue after a usage limit" checked={prefs.continueAfterLimit} onChange={(continueAfterLimit) => setPrefs({ continueAfterLimit })} />
-      </Row>
-      <Row id="paste-threshold" label="Attach long pastes" hint="Long pastes appear as .txt files you can preview or remove. Their full text goes with your message.">
-        <Select value={prefs.pasteThreshold} onChange={(next) => setPrefs({ pasteThreshold: Number(next) as PasteThreshold })} label="Attach long pastes">
-          {PASTE_THRESHOLDS.map((value) => (
-            <option key={value} value={value}>
-              {value === 0 ? "Never" : `Over ${value.toLocaleString("en-US")} characters`}
-            </option>
-          ))}
-        </Select>
-      </Row>
-      <h3>In the thread</h3>
-      <Row id="show-reasoning" label="Reasoning" hint="The model's thinking, as a line you can open, open as it streams, or left out of the timeline.">
-        <Segmented
-          label="Reasoning"
-          value={prefs.reasoning}
-          onChange={(reasoning) => setPrefs({ reasoning })}
-          options={[
-            { value: "hidden", label: "Hidden" },
-            { value: "folded", label: "Folded" },
-            { value: "open", label: "Open" },
-          ]}
-        />
-      </Row>
-      <Row id="context-display" label="Context usage" hint="The ring shows the share used, colored green, yellow, or red as context fills. Show it always or once it passes 80%.">
-        <Segmented
-          label="Context usage"
-          value={prefs.contextDisplay}
-          onChange={(contextDisplay) => setPrefs({ contextDisplay })}
-          options={[
-            { value: "used", label: "Used" },
-            { value: "near-full", label: "Near full" },
-          ]}
-        />
-      </Row>
-      <Row
-        id="plan-limits"
-        label="Show plan limits"
-        hint="Shows how much of your Claude Code and Codex plans you have used. To find out, Runrail starts Claude Code and Codex signed in as you and asks for their usage: at start, when you press Refresh, and for Codex when you come back to the window. Claude Code's usage is read through the Claude Agent SDK, so it shows once that is installed. Turned off, nothing more is read."
-      >
-        <Toggle label="Show plan limits" checked={prefs.planLimits === "on"} onChange={setPlanLimits} />
-      </Row>
-      <ClaudeSdkRow />
-      <Row id="file-links" label="Files named in answers open in" hint={`A file the agent names in an answer opens in Runrail's Files pane at its line, or in ${EDITOR_LABELS[editor]}. Right-click one for the other.`}>
-        <Segmented
-          label="Files named in answers open in"
-          value={prefs.fileLinks}
-          onChange={(fileLinks) => setPrefs({ fileLinks })}
-          options={[
-            { value: "app", label: "Runrail" },
-            { value: "editor", label: EDITOR_LABELS[editor] },
-          ]}
-        />
-      </Row>
-      <Row id="diff-layout" label="Diff layout" hint="A file that was only added or only deleted always shows as one column.">
-        <Segmented label="Diff layout" value={prefs.diffView} onChange={(diffView) => setPrefs({ diffView })} options={DIFF_LAYOUTS} />
-      </Row>
-      <h3>Commands</h3>
-      <TerminalShellRow />
+          hint={
+            <>
+              Queue holds the message until the turn ends. Steer hands it to the turn under way, which reads it at its next step; only threads on Runrail's own loop can be steered, so the others always queue. <Kbd keys={prefs.sendKey === "enter" ? "mod+enter" : "mod+alt+enter"} /> does the other one.
+            </>
+          }
+        >
+          <Segmented
+            label="Sending while the agent works"
+            value={prefs.followUp}
+            onChange={(followUp) => setPrefs({ followUp })}
+            options={[
+              { value: "queue", label: "Queue" },
+              { value: "steer", label: "Steer" },
+            ]}
+          />
+        </Row>
+        <Row id="continue-after-limit" label="Continue after a usage limit" hint="When a coding tool's plan or a provider stops a turn at its usage limit, the thread waits for the reset and goes on by itself, as if you had chosen that on the limit's card.">
+          <Toggle label="Continue after a usage limit" checked={prefs.continueAfterLimit} onChange={(continueAfterLimit) => setPrefs({ continueAfterLimit })} />
+        </Row>
+        <Row id="paste-threshold" label="Attach long pastes" hint="Long pastes appear as .txt files you can preview or remove. Their full text goes with your message.">
+          <Select value={prefs.pasteThreshold} onChange={(next) => setPrefs({ pasteThreshold: Number(next) as PasteThreshold })} label="Attach long pastes">
+            {PASTE_THRESHOLDS.map((value) => (
+              <option key={value} value={value}>
+                {value === 0 ? "Never" : `Over ${value.toLocaleString("en-US")} characters`}
+              </option>
+            ))}
+          </Select>
+        </Row>
+      </Section>
+      <Section title="In the thread">
+        <Row id="show-reasoning" label="Reasoning" hint="The model's thinking, as a line you can open, open as it streams, or left out of the timeline.">
+          <Segmented
+            label="Reasoning"
+            value={prefs.reasoning}
+            onChange={(reasoning) => setPrefs({ reasoning })}
+            options={[
+              { value: "hidden", label: "Hidden" },
+              { value: "folded", label: "Folded" },
+              { value: "open", label: "Open" },
+            ]}
+          />
+        </Row>
+        <Row id="context-display" label="Context usage" hint="The ring shows the share used, colored green, yellow, or red as context fills. Show it always or once it passes 80%.">
+          <Segmented
+            label="Context usage"
+            value={prefs.contextDisplay}
+            onChange={(contextDisplay) => setPrefs({ contextDisplay })}
+            options={[
+              { value: "used", label: "Used" },
+              { value: "near-full", label: "Near full" },
+            ]}
+          />
+        </Row>
+        <Row
+          id="plan-limits"
+          label="Show plan limits"
+          hint="Shows how much of your Claude Code and Codex plans you have used. To find out, Runrail starts Claude Code and Codex signed in as you and asks for their usage: at start, when you press Refresh, and for Codex when you come back to the window. Claude Code's usage is read through the Claude Agent SDK, so it shows once that is installed. Turned off, nothing more is read."
+        >
+          <Toggle label="Show plan limits" checked={prefs.planLimits === "on"} onChange={setPlanLimits} />
+        </Row>
+        <ClaudeSdkRow />
+        <Row id="file-links" label="Files named in answers open in" hint={`A file the agent names in an answer opens in Runrail's Files pane at its line, or in ${EDITOR_LABELS[editor]}. Right-click one for the other.`}>
+          <Segmented
+            label="Files named in answers open in"
+            value={prefs.fileLinks}
+            onChange={(fileLinks) => setPrefs({ fileLinks })}
+            options={[
+              { value: "app", label: "Runrail" },
+              { value: "editor", label: EDITOR_LABELS[editor] },
+            ]}
+          />
+        </Row>
+        <Row id="diff-layout" label="Diff layout" hint="A file that was only added or only deleted always shows as one column.">
+          <Segmented label="Diff layout" value={prefs.diffView} onChange={(diffView) => setPrefs({ diffView })} options={DIFF_LAYOUTS} />
+        </Row>
+      </Section>
+      <Section title="Commands">
+        <TerminalShellRow />
+      </Section>
     </div>
   )
 }
@@ -145,11 +149,12 @@ export function GitSettings() {
   const prefs = usePrefs()
   return (
     <>
-      <h3>Git &amp; GitHub</h3>
-      <Row id="git-hooks" label="Run git hooks" hint="Commits and pushes from the Review pane run the repository's own hooks (lint, format, tests), as git does in a terminal.">
-        <Toggle label="Run git hooks" checked={prefs.gitHooks} onChange={(gitHooks) => setPrefs({ gitHooks })} />
-      </Row>
-      <GithubCliSettings />
+      <Section title="Git & GitHub">
+        <Row id="git-hooks" label="Run git hooks" hint="Commits and pushes from the Review pane run the repository's own hooks (lint, format, tests), as git does in a terminal.">
+          <Toggle label="Run git hooks" checked={prefs.gitHooks} onChange={(gitHooks) => setPrefs({ gitHooks })} />
+        </Row>
+        <GithubCliSettings />
+      </Section>
       <GithubEventRelaySettings />
     </>
   )

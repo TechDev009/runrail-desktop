@@ -461,18 +461,18 @@
 }
 
 .github-switcher {
-  padding: 0 var(--sp-8) var(--sp-8);
+  padding: 0 var(--sp-10);
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: var(--sp-8);
 }
 
-.github-switcher .segmented {
+.github-switcher .page-tabs {
   width: 100%;
-  padding: var(--sp-4);
 }
 
-.github-switcher .segmented > button {
+.github-switcher .page-tab {
   flex: 1;
-  height: auto;
-  padding: var(--sp-6) var(--sp-10);
+  justify-content: center;
 }
 
 .github-tab-label {

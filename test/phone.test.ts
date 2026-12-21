@@ -211,7 +211,7 @@ describe("read-only links", () => {
     patchRuntime(thread.id, { timeline: asking("a1") })
     const shared = (await runPhoneCall("share.thread", { threadId: thread.id }, "sh-1")) as { title: string; items: { kind: string }[] }
     // Not where it runs or what it is called on this Mac: only what the link shows.
-    expect(Object.keys(shared).sort()).toEqual(["items", "status", "title"])
+    expect(Object.keys(shared).sort()).toEqual(["items", "protocolVersion", "status", "title"])
     expect(shared.title).toBe("Fix the parser")
     expect(shared.items.find((item) => item.kind === "approval")).toMatchObject({ status: "pending", question: true })
     patchThread(thread.id, { archived: true })

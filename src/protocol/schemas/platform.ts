@@ -86,13 +86,110 @@ export const PluginEntrySchema = z.looseObject({
     version: z.string().max(64).optional(),
     mode: z.string().max(64).optional(),
     description: z.string().max(2048).optional(),
+    icon: z.string().max(2_048).optional(),
     capabilities: z.array(z.string().max(128)).max(128).optional(),
+    permissions: z.array(z.enum(["filesystem.read", "filesystem.write", "process.exec", "network.request", "credentials.read"])).max(16).optional(),
     contributes: z.array(z.string().max(64)).max(64).optional(),
   }),
   enabled: z.boolean().optional(),
   previousVersion: z.string().max(64).optional(),
 })
 export type PluginEntry = z.infer<typeof PluginEntrySchema>
+
+export const PiMigrationPlanSchema = z.object({
+  version: z.literal(1),
+  packageId: z.string().min(1).max(128),
+  packageVersion: z.string().min(1).max(64),
+  nativeResources: z.number().int().nonnegative().max(16_384),
+  callerOwnedResources: z.number().int().nonnegative().max(16_384),
+  requiresManualMigration: z.boolean(),
+  nextAction: z.enum(["load-native-resources", "author-runrail-plugin-or-use-pi-pass-through"]),
+  steps: z.array(z.object({
+    id: z.string().min(1).max(4_128),
+    kind: z.enum(["extension", "skill", "prompt", "theme"]),
+    path: z.string().min(1).max(4_096),
+    activation: z.enum(["native", "caller-owned"]),
+    status: z.enum(["ready", "manual-review"]),
+    action: z.enum(["load-skill", "map-prompt-template", "load-theme", "author-runrail-plugin"]),
+    target: z.string().min(1).max(256),
+    reason: z.string().max(512).optional(),
+  })).max(16_384),
+})
+export type PiMigrationPlan = z.infer<typeof PiMigrationPlanSchema>
+export const PiMigrationResponseSchema = z.object({ migration: PiMigrationPlanSchema })
+
+export const PiRuntimeStatusSchema = z.object({
+  available: z.boolean(),
+  revision: z.string().max(64).optional(),
+  discovered: z.array(z.string().max(4_096)).max(256).default([]),
+  installedPackages: z.array(z.object({
+    source: z.string().max(512),
+    scope: z.enum(["project", "user"]),
+    version: z.string().max(64).optional(),
+    description: z.string().max(512).optional(),
+    icon: z.string().max(100_000).optional(),
+    extensionPaths: z.array(z.string().max(1_024)).max(32).optional(),
+  })).max(256).default([]),
+  extensions: z.array(z.object({
+    id: z.string().max(128),
+    path: z.string().max(4_096).optional(),
+    active: z.boolean(),
+  })).max(64).default([]),
+  commands: z.array(z.object({ name: z.string().max(128) })).max(256).default([]),
+  shortcuts: z.array(z.object({ key: z.string().max(64) })).max(256).default([]),
+  tools: z.array(z.object({
+    name: z.string().max(128),
+    active: z.boolean(),
+  })).max(256).default([]),
+  providers: z.array(z.object({
+    name: z.string().max(128),
+    hasAdapter: z.boolean(),
+  })).max(256).default([]),
+  renderers: z.array(z.object({ id: z.string().max(128), kind: z.enum(["message", "entry", "markdown"]) })).max(256).default([]),
+  uiContributions: z.number().int().nonnegative().max(256).default(0),
+  ui: z.object({
+    header: z.string().max(512).optional(),
+    title: z.string().max(256).optional(),
+    workingMessage: z.string().max(512).optional(),
+    theme: z.string().max(128).optional(),
+  }).optional(),
+  entriesCount: z.number().int().nonnegative().default(0),
+})
+export type PiRuntimeStatus = z.infer<typeof PiRuntimeStatusSchema>
+
+export const PiRegistryPackageSchema = z.object({
+  name: z.string().min(1).max(256),
+  version: z.string().min(1).max(64),
+  description: z.string().max(1_024).optional(),
+  author: z.string().max(128).optional(),
+  date: z.string().max(64).optional(),
+  keywords: z.array(z.string().max(64)).max(16).default([]),
+  links: z.object({
+    npm: z.string().max(2_048).optional(),
+    repository: z.string().max(2_048).optional(),
+    homepage: z.string().max(2_048).optional(),
+  }).default({}),
+})
+export type PiRegistryPackage = z.infer<typeof PiRegistryPackageSchema>
+
+export const PiRegistrySearchResponseSchema = z.object({
+  total: z.number().int().nonnegative(),
+  packages: z.array(PiRegistryPackageSchema).max(50),
+})
+
+export const PiRegistryInstallResponseSchema = z.object({
+  source: z.string().max(516),
+  output: z.string().max(32_000),
+  discovered: z.array(z.string().max(4_096)).max(256).default([]),
+  installedPackages: z.array(z.object({
+    source: z.string().max(512),
+    scope: z.enum(["project", "user"]),
+    version: z.string().max(64).optional(),
+    description: z.string().max(512).optional(),
+    icon: z.string().max(100_000).optional(),
+    extensionPaths: z.array(z.string().max(1_024)).max(32).optional(),
+  })).max(256).default([]),
+})
 
 export const PackageEntrySchema = z.looseObject({
   manifest: z.looseObject({
@@ -263,4 +360,197 @@ export const BotRunListSchema = z.looseObject({
 })
 
 export const BotDeleteSchema = z.looseObject({ deleted: z.boolean() })
+
+// Orca Plugins ------------------------------------------------------------------------
+
+export const OrcaExecutionProfileSchema = z.enum(["data", "declarative", "sandboxed-ui", "trusted-worker"])
+export type OrcaExecutionProfile = z.infer<typeof OrcaExecutionProfileSchema>
+
+export const OrcaCompatibilityLevelSchema = z.enum(["supported", "partial", "unsupported"])
+export type OrcaCompatibilityLevel = z.infer<typeof OrcaCompatibilityLevelSchema>
+
+export const OrcaCatalogSourceSchema = z.looseObject({
+  id: z.string().min(1).max(64),
+  name: z.string().min(1).max(128),
+  url: z.string().min(1).max(2_048),
+  ref: z.string().min(1).max(128),
+  builtIn: z.boolean(),
+})
+export type OrcaCatalogSource = z.infer<typeof OrcaCatalogSourceSchema>
+
+export const OrcaCatalogReleaseSchema = z.looseObject({
+  version: z.string().min(1).max(64),
+  commit: z.string().min(1).max(64),
+  contentHash: z.string().min(1).max(128),
+  execution: OrcaExecutionProfileSchema.optional(),
+  minOrca: z.string().max(64).optional(),
+  contributions: z.array(z.string().max(64)).max(32).default([]),
+  capabilities: z.array(z.string().max(64)).max(64).default([]),
+})
+export type OrcaCatalogRelease = z.infer<typeof OrcaCatalogReleaseSchema>
+
+export const OrcaCatalogPluginSchema = z.looseObject({
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(128),
+  description: z.string().max(1_024).optional(),
+  catalogId: z.string().min(1).max(64),
+  catalogName: z.string().min(1).max(128),
+  categories: z.array(z.string().max(64)).max(16).default([]),
+  source: z.looseObject({
+    kind: z.literal("git"),
+    url: z.string().min(1).max(2_048),
+    ref: z.string().max(128).optional(),
+    path: z.string().max(256).optional(),
+  }),
+  latest: OrcaCatalogReleaseSchema,
+  compatibility: OrcaCompatibilityLevelSchema,
+  compatibilityReason: z.string().max(512).optional(),
+})
+export type OrcaCatalogPlugin = z.infer<typeof OrcaCatalogPluginSchema>
+
+export const OrcaCatalogSearchResponseSchema = z.looseObject({
+  total: z.number().int().nonnegative(),
+  plugins: z.array(OrcaCatalogPluginSchema).max(50).default([]),
+  catalogs: z.array(OrcaCatalogSourceSchema).max(32).default([]),
+})
+export type OrcaCatalogSearchResponse = z.infer<typeof OrcaCatalogSearchResponseSchema>
+
+export const OrcaInstalledPluginSchema = z.looseObject({
+  id: z.string().min(1).max(128),
+  scope: z.enum(["project", "user"]),
+  enabled: z.boolean(),
+  dir: z.string().max(4_096).optional(),
+  contentHash: z.string().max(128),
+  installedAt: z.number(),
+  sourceUrl: z.string().max(2_048).optional(),
+  commit: z.string().max(64).optional(),
+  manifest: z.looseObject({
+    manifestVersion: z.literal(2),
+    id: z.string().min(1).max(128),
+    name: z.string().min(1).max(128),
+    version: z.string().min(1).max(64),
+    execution: OrcaExecutionProfileSchema,
+    description: z.string().max(1_024).optional(),
+    capabilities: z.array(z.string().max(64)).max(64).default([]),
+    contributes: z.looseObject({
+      themes: z.array(z.looseObject({ id: z.string(), label: z.string(), path: z.string(), appearance: z.enum(["dark", "light"]).optional() })).default([]),
+      syntaxes: z.array(z.looseObject({ id: z.string(), scopeName: z.string(), path: z.string(), extensions: z.array(z.string()).default([]), filenames: z.array(z.string()).default([]) })).default([]),
+      mcpServers: z.array(z.looseObject({ name: z.string(), transport: z.enum(["http", "stdio"]), url: z.string().optional(), command: z.string().optional() })).default([]),
+      agentHarnesses: z.array(z.looseObject({ id: z.string(), name: z.string(), command: z.string() })).default([]),
+      panels: z.array(z.looseObject({ id: z.string(), title: z.string(), entry: z.string(), ui: z.enum(["html", "components"]), icon: z.string().optional() })).default([]),
+      settings: z.array(z.looseObject({ key: z.string(), title: z.string(), type: z.enum(["boolean", "string", "number"]) })).default([]),
+    }).default({ themes: [], syntaxes: [], mcpServers: [], agentHarnesses: [], panels: [], settings: [] }),
+  }),
+  compatibility: z.looseObject({
+    level: OrcaCompatibilityLevelSchema,
+    reasons: z.array(z.string().max(512)).default([]),
+  }),
+  settings: z.record(z.string(), z.union([z.boolean(), z.string(), z.number()])).default({}),
+})
+export type OrcaInstalledPlugin = z.infer<typeof OrcaInstalledPluginSchema>
+
+export const OrcaPluginStatusSchema = z.looseObject({
+  plugins: z.array(OrcaInstalledPluginSchema).max(256).default([]),
+  mcpServers: z.array(z.looseObject({ pluginId: z.string(), name: z.string(), transport: z.enum(["http", "stdio"]), url: z.string().optional(), command: z.string().optional() })).default([]),
+  harnesses: z.array(z.looseObject({ pluginId: z.string(), id: z.string(), name: z.string(), command: z.string(), tier: z.literal("terminal-only"), approvals: z.literal(false), evidence: z.literal(false) })).default([]),
+  themes: z.array(z.looseObject({ pluginId: z.string(), id: z.string(), label: z.string(), path: z.string(), appearance: z.enum(["dark", "light"]).optional() })).default([]),
+  syntaxes: z.array(z.looseObject({ pluginId: z.string(), id: z.string(), scopeName: z.string(), path: z.string(), extensions: z.array(z.string()).default([]), filenames: z.array(z.string()).default([]) })).default([]),
+  panels: z.array(z.looseObject({ pluginId: z.string(), id: z.string(), title: z.string(), entry: z.string(), ui: z.literal("html"), capabilities: z.array(z.string()).default([]) })).default([]),
+})
+export type OrcaPluginStatus = z.infer<typeof OrcaPluginStatusSchema>
+
+export const OrcaAssetResultSchema = z.looseObject({
+  pluginId: z.string(),
+  path: z.string(),
+  bytes: z.number().int().nonnegative(),
+  mediaType: z.string(),
+  content: z.string(),
+})
+export type OrcaAssetResult = z.infer<typeof OrcaAssetResultSchema>
+
+export const OrcaPanelLoadResultSchema = z.looseObject({
+  pluginId: z.string(),
+  panelId: z.string(),
+  title: z.string(),
+  entry: z.string(),
+  html: z.string(),
+  capabilities: z.array(z.string()).default([]),
+  settings: z.record(z.string(), z.union([z.boolean(), z.string(), z.number()])).default({}),
+})
+export type OrcaPanelLoadResult = z.infer<typeof OrcaPanelLoadResultSchema>
+
+// MCP Registry ------------------------------------------------------------------------
+
+export const McpRegistryServerSchema = z.looseObject({
+  id: z.string().min(1).max(64),
+  name: z.string().min(1).max(128),
+  description: z.string().max(1_024).optional(),
+  version: z.string().max(64).optional(),
+  transport: z.enum(["http", "stdio"]),
+  url: z.string().max(2_048).optional(),
+  command: z.string().max(256).optional(),
+  args: z.array(z.string().max(4_096)).max(32).optional(),
+  envVars: z.array(z.string().max(64)).max(16).default([]),
+  sourceUrl: z.string().max(2_048).optional(),
+  packageIdentifier: z.string().max(256).optional(),
+})
+export type McpRegistryServer = z.infer<typeof McpRegistryServerSchema>
+
+export const McpRegistrySearchResponseSchema = z.looseObject({
+  total: z.number().int().nonnegative(),
+  registryUrl: z.string().max(2_048),
+  servers: z.array(McpRegistryServerSchema).max(50).default([]),
+})
+export type McpRegistrySearchResponse = z.infer<typeof McpRegistrySearchResponseSchema>
+
+export const McpInstalledServerRecordSchema = z.looseObject({
+  scope: z.enum(["project", "user"]),
+  server: z.looseObject({
+    name: z.string().min(1).max(64),
+    transport: z.enum(["http", "stdio"]),
+    url: z.string().max(2_048).optional(),
+    bearerEnv: z.string().max(64).optional(),
+    command: z.string().max(256).optional(),
+    args: z.array(z.string()).optional(),
+    env: z.array(z.string()).optional(),
+    enabled: z.boolean().default(true),
+  }),
+})
+export type McpInstalledServerRecord = z.infer<typeof McpInstalledServerRecordSchema>
+
+// Skills Marketplace ------------------------------------------------------------------
+
+export const SkillCatalogSourceSchema = z.looseObject({
+  id: z.string().min(1).max(64),
+  name: z.string().min(1).max(128),
+  url: z.string().min(1).max(2_048),
+  ref: z.string().min(1).max(128),
+  builtIn: z.boolean(),
+})
+export type SkillCatalogSource = z.infer<typeof SkillCatalogSourceSchema>
+
+export const SkillCatalogEntrySchema = z.looseObject({
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(128),
+  description: z.string().max(1_024).optional(),
+  catalogId: z.string().min(1).max(64),
+  catalogName: z.string().min(1).max(128),
+  tags: z.array(z.string().max(48)).max(16).default([]),
+  version: z.string().max(64).optional(),
+  hasScripts: z.boolean().optional(),
+  source: z.looseObject({
+    kind: z.enum(["git", "local"]),
+    url: z.string().max(2_048).optional(),
+    ref: z.string().max(128).optional(),
+    path: z.string().max(256).optional(),
+  }),
+})
+export type SkillCatalogEntry = z.infer<typeof SkillCatalogEntrySchema>
+
+export const SkillCatalogSearchResponseSchema = z.looseObject({
+  total: z.number().int().nonnegative(),
+  skills: z.array(SkillCatalogEntrySchema).max(50).default([]),
+  catalogs: z.array(SkillCatalogSourceSchema).max(32).default([]),
+})
+export type SkillCatalogSearchResponse = z.infer<typeof SkillCatalogSearchResponseSchema>
 

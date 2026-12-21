@@ -43,7 +43,7 @@ export function paletteChange(prefs: Pick<Prefs, "accent">, palette: Palette): P
 export function glassAvailable(platform: string | undefined): boolean {
   return platform === "macos"
 }
-export const PANEL_KINDS = ["review", "files", "buffers", "tasks", "terminal", "browser", "simulator", "android", "sidechat"] as const
+export const PANEL_KINDS = ["review", "files", "buffers", "tasks", "terminal", "browser", "simulator", "android", "sidechat", "plugin"] as const
 export type PanelKind = (typeof PANEL_KINDS)[number]
 
 /** One tab in a thread's side panel. A browser tab keeps the page's origin and path only. */
@@ -51,6 +51,9 @@ export interface PanelTab {
   readonly id: string
   readonly kind: PanelKind
   readonly url?: string
+  readonly pluginId?: string
+  readonly panelId?: string
+  readonly title?: string
 }
 
 export interface PanelState {
@@ -59,7 +62,7 @@ export interface PanelState {
 }
 
 /** How many of each a thread's panel holds, and how many threads' panels are kept. */
-export const PANEL_LIMITS = { tabs: 12, terminal: 6, browser: 4, threads: 200 } as const
+export const PANEL_LIMITS = { tabs: 12, terminal: 6, browser: 4, plugin: 4, threads: 200 } as const
 export const SINGLE_PANELS: ReadonlySet<PanelKind> = new Set(["review", "files", "buffers", "tasks", "simulator", "android", "sidechat"])
 export type ThreadStatus = "idle" | "running" | "waiting" | "completed" | "failed" | "stopped"
 /** Turns whose model a thread remembers for its rows; older turns show the thread's own. */
@@ -586,7 +589,7 @@ export const DEFAULT_PREFS: Prefs = {
   systemNotifications: "background",
   notifyOn: DEFAULT_NOTIFY_ON,
   quietMinutes: 5,
-  officeMode: "list",
+  officeMode: "off",
   motion: "system",
   voice: DEFAULT_VOICE,
   uiFont: "system",
@@ -848,7 +851,7 @@ const PrefsSchema = z.object({
   memory: z.object({ recall: z.boolean().catch(true), suggest: z.boolean().catch(true) }).catch(DEFAULT_MEMORY_PREFS),
   integrationGrants: z.partialRecord(z.enum(["threads", "planner", "executor", "reviewer"]), z.record(z.string().regex(/^(mcp:)?[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/), z.enum(["off", "read", "ask", "write"]))).catch({}),
   quietMinutes: z.union([z.literal(0), z.literal(2), z.literal(5), z.literal(10), z.literal(15), z.literal(30)]).catch(5),
-  officeMode: z.enum(["off", "office", "list"]).catch("list"),
+  officeMode: z.enum(["off", "office", "list"]).catch("off"),
   learn: z.enum(LEARN_LEVELS).optional().catch(undefined),
   game: z.boolean().optional().catch(undefined),
   nifra: z.boolean().optional().catch(undefined),
@@ -918,7 +921,14 @@ const CustomScreenSchema = z.object({
   if (bytes > MAX_CUSTOM_SCREEN_BYTES) context.addIssue({ code: "custom", message: "custom screen source is too large" })
 })
 
-const PanelTabSchema = z.object({ id: Id, kind: z.enum(PANEL_KINDS), url: z.string().optional().catch(undefined) })
+const PanelTabSchema = z.object({
+  id: Id,
+  kind: z.enum(PANEL_KINDS),
+  url: z.string().optional().catch(undefined),
+  pluginId: Id.optional().catch(undefined),
+  panelId: Id.optional().catch(undefined),
+  title: z.string().min(1).max(128).optional().catch(undefined),
+})
 
 /**
  * Saved address of a browser tab: http or https, no user info, and no query or fragment, which
@@ -936,7 +946,7 @@ export function savedUrl(value: unknown): string | undefined {
   return `${url.origin}${url.pathname}`
 }
 
-/** One thread's tabs within the limits: singles once, terminals and browsers capped, an active tab that exists. */
+/** One thread's tabs within the limits: singles once, terminals, browsers, and plugin panels capped, an active tab that exists. */
 export function cleanPanel(value: unknown): PanelState | undefined {
   if (typeof value !== "object" || value === null) return undefined
   const record = value as { tabs?: unknown; active?: unknown }
@@ -945,7 +955,14 @@ export function cleanPanel(value: unknown): PanelState | undefined {
   for (const tab of listOf(PanelTabSchema, record.tabs, PANEL_LIMITS.tabs * 2)) {
     if (tabs.length >= PANEL_LIMITS.tabs || seen.has(tab.id)) continue
     const count = tabs.filter((other) => other.kind === tab.kind).length
-    if (SINGLE_PANELS.has(tab.kind) ? count >= 1 : count >= (tab.kind === "terminal" ? PANEL_LIMITS.terminal : PANEL_LIMITS.browser)) continue
+    const limit = tab.kind === "terminal" ? PANEL_LIMITS.terminal : tab.kind === "plugin" ? PANEL_LIMITS.plugin : PANEL_LIMITS.browser
+    if (SINGLE_PANELS.has(tab.kind) ? count >= 1 : count >= limit) continue
+    if (tab.kind === "plugin") {
+      if (tab.pluginId === undefined || tab.panelId === undefined) continue
+      seen.add(tab.id)
+      tabs.push({ id: tab.id, kind: "plugin", pluginId: tab.pluginId, panelId: tab.panelId, ...(tab.title === undefined ? {} : { title: tab.title }) })
+      continue
+    }
     const url = tab.kind === "browser" ? savedUrl(tab.url) : undefined
     seen.add(tab.id)
     tabs.push(url === undefined ? { id: tab.id, kind: tab.kind } : { id: tab.id, kind: tab.kind, url })

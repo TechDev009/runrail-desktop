@@ -10,7 +10,7 @@ import { BACKENDS, getHost, toHostError, type BackendId, type EngineInfo } from 
 import { relativeTime } from "../../../lib/format"
 import type { CapabilityState, Contract } from "../../../protocol/schemas"
 import { Button, CopyButton, cx, IconButton, Select, Spinner, Toggle } from "../../common"
-import { Head, Row, usePrefs } from "./shared"
+import { Head, Row, Section, usePrefs } from "./shared"
 
 export function Developer() {
   const prefs = usePrefs()
@@ -69,9 +69,22 @@ export function Developer() {
   return (
     <div className="settings-page">
       <Head title="Advanced" lead="For trying Runrail without a model, and for reporting a problem. Nothing here changes how your threads run unless you turn it on." />
-      <Row id="developer-mode" label="Developer mode" hint="Adds the tools below to the app. Turn it off to hide them again; threads you started with them keep working.">
-        <Toggle label="Developer mode" checked={prefs.developer} onChange={(developer) => setPrefs({ developer })} />
-      </Row>
+      <Section title="Developer">
+        <Row id="developer-mode" label="Developer mode" hint="Adds the tools below to the app. Turn it off to hide them again; threads you started with them keep working.">
+          <Toggle label="Developer mode" checked={prefs.developer} onChange={(developer) => setPrefs({ developer })} />
+        </Row>
+        {prefs.developer && (
+          <Row label="New threads start on" hint="Replay plays a recorded session back. Runrail with no model picked uses the test model. Both cost nothing.">
+            <Select value={prefs.defaultBackend} onChange={(next) => setPrefs({ defaultBackend: next as BackendId })} label="New threads start on">
+              {BACKENDS.map((id) => (
+                <option key={id} value={id}>
+                  {BACKEND_LABELS[id]}
+                </option>
+              ))}
+            </Select>
+          </Row>
+        )}
+      </Section>
       <ul className="advanced-list" aria-label="What developer mode adds">
         {DEVELOPER_ADDS.map((item) => (
           <li key={item.title} className={cx(!prefs.developer && "is-off")}>
@@ -80,27 +93,17 @@ export function Developer() {
           </li>
         ))}
       </ul>
-      {prefs.developer && (
-        <Row label="New threads start on" hint="Replay plays a recorded session back. Runrail with no model picked uses the test model. Both cost nothing.">
-          <Select value={prefs.defaultBackend} onChange={(next) => setPrefs({ defaultBackend: next as BackendId })} label="New threads start on">
-            {BACKENDS.map((id) => (
-              <option key={id} value={id}>
-                {BACKEND_LABELS[id]}
-              </option>
-            ))}
-          </Select>
-        </Row>
-      )}
 
-      <h3 data-setting="diagnostics">Troubleshooting</h3>
-      <Row id="report-problem" label="Report a problem" hint="Shows you a report of versions, your system, the engine's checks, and counts of error codes. Nothing leaves until you copy it or open it as a GitHub issue.">
-        <Button size="sm" onClick={reportProblem}>
-          Report…
-        </Button>
-      </Row>
-      <Row label="Details for a bug report" hint="Versions, engine states, and counts of error codes. No prompts, file paths, keys, or model output are ever recorded here.">
-        <CopyButton text={report} label="Copy details" />
-      </Row>
+      <Section id="diagnostics" title="Troubleshooting">
+        <Row id="report-problem" label="Report a problem" hint="Shows you a report of versions, your system, the engine's checks, and counts of error codes. Nothing leaves until you copy it or open it as a GitHub issue.">
+          <Button size="sm" onClick={reportProblem}>
+            Report…
+          </Button>
+        </Row>
+        <Row label="Details for a bug report" hint="Versions, engine states, and counts of error codes. No prompts, file paths, keys, or model output are ever recorded here.">
+          <CopyButton text={report} label="Copy details" />
+        </Row>
+      </Section>
       <details className="advanced-details">
         <summary>Show the details</summary>
       <h3>Host</h3>

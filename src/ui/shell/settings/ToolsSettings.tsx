@@ -1,4 +1,4 @@
-import { Bot, Cable, ChevronDown, ChevronRight, Download, FileText, FolderOpen, GitBranch, History, Plus, Sparkles, Trash } from "lucide-react"
+import { Bot, Cable, ChevronDown, ChevronRight, Download, FileText, Folder, FolderOpen, FolderPlus, GitBranch, History, KeyRound, MessageSquare, Plus, Search, Sparkles, Trash, X } from "lucide-react"
 import { useEffect, useState } from "react"
 import { confirmAction, openDialog, pickProject, reveal } from "../../../app/actions"
 import { useCatalog } from "../../../app/catalog"
@@ -18,7 +18,7 @@ import { ProjectGitLine, useCodeHostRecords } from "../ProjectGit"
 import { ProjectSignIns } from "../ProjectSignIns"
 import { SubagentEditor } from "../SubagentSettings"
 import { GitSettings } from "./AgentSettings"
-import { Head, useSettingsProject } from "./shared"
+import { Head, Section, useSettingsProject } from "./shared"
 
 export function SkillsSection() {
   const project = useSettingsProject()
@@ -128,103 +128,160 @@ export function Projects() {
   const threads = useApp((state) => state.threads)
   const hosts = useCodeHostRecords()
   const [expanded, setExpanded] = useState<string | undefined>()
+  const [query, setQuery] = useState("")
   // Opening the page reads each folder's remotes again, so a remote added on disk shows up.
   useEffect(() => {
     void readAllProjectGit(30_000)
   }, [])
+  const trimmed = query.trim().toLowerCase()
+  const filtered = trimmed.length === 0
+    ? projects
+    : projects.filter((project) => project.name.toLowerCase().includes(trimmed) || project.path.toLowerCase().includes(trimmed))
   return (
     <div className="settings-page" data-setting="projects">
-      <div className="settings-head-row">
-        <div className="settings-title-wrap">
-          <h2>Projects</h2>
-          {projects.length > 0 && <span className="settings-pill is-accent is-count">{projects.length}</span>}
+      <Head
+        title="Projects"
+        lead="Manage project folders, related directories, saved sign-ins, and Git defaults."
+        actions={
+          <Button size="sm" variant="primary" icon={<Plus size={14} />} onClick={() => void pickProject()}>
+            Add project
+          </Button>
+        }
+      />
+      {projects.length > 5 && (
+        <div className="skills-search projects-search">
+          <Search size={14} aria-hidden="true" />
+          <input
+            value={query}
+            placeholder="Filter projects…"
+            aria-label="Filter projects"
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          {query.length > 0 && (
+            <button type="button" className="search-clear" aria-label="Clear filter" onClick={() => setQuery("")}>
+              <X size={12} />
+            </button>
+          )}
         </div>
-        <Button size="sm" variant="primary" icon={<Plus size={14} />} onClick={() => void pickProject()}>
-          Add project
-        </Button>
-      </div>
-      <p className="settings-lead" data-setting="browser-sign-ins">
-        Folders Runrail works in. Expand a project to add related folders, keep browser preview sign-ins, or confirm a git host. Removing one only takes it out of the sidebar.
-      </p>
-      {projects.length === 0 ? (
-        <div className="entry-empty">
-          <FolderOpen size={18} />
-          <span>No projects yet. Add a folder to start working in it.</span>
-        </div>
-      ) : (
-        <ul className="entry-list project-compact-list">
-          {projects.map((project) => {
-            const count = threads.filter((thread) => thread.projectId === project.id && thread.archived !== true).length
-            const gitRow = projectGitRow(project, hosts.records)
-            const folderCount = project.folders?.length ?? 0
-            const isOpen = expanded === project.id
-            const pathLabel = project.remote === undefined ? compactPath(project.path) : `${project.remote.host}:${project.path}`
-            return (
-              <li key={project.id} className={cx("project-compact-item", isOpen && "is-open")} data-setting={`project-${project.id}`}>
-                <div className="project-compact-row">
-                  <button
-                    type="button"
-                    className="project-compact-toggle"
-                    aria-expanded={isOpen}
-                    aria-label={`${isOpen ? "Collapse" : "Configure"} ${project.name}`}
-                    onClick={() => setExpanded(isOpen ? undefined : project.id)}
-                  >
-                    <ProjectBadge id={project.id} name={project.name} size="md" />
-                    <span className="entry-text">
-                      <span className="entry-head">
-                        <span className="entry-name">{project.name}</span>
-                        {gitRow.host !== undefined && (
-                          <span className={cx("settings-pill", gitRow.answer === "ask" && "is-warn")}>
-                            <GitBranch size={11} />
-                            {gitRow.answer === "ask" ? "Confirm host" : gitRow.text}
-                          </span>
-                        )}
-                        {folderCount > 0 && <span className="settings-pill is-info">+{plural(folderCount, "folder")}</span>}
-                        {project.browserSignIns === true && <span className="settings-pill is-ok">Saved sign-ins</span>}
-                      </span>
-                      <span className="entry-scope" title={project.remote === undefined ? project.path : `${project.remote.host}:${project.path}`}>
-                        {pathLabel} · {count === 0 ? "no threads" : plural(count, "thread")}
-                      </span>
-                    </span>
-                    <span className="project-compact-chevron" aria-hidden="true">
-                      {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                    </span>
-                  </button>
-                  <span className="entry-actions">
-                    {project.remote === undefined && (
-                      <IconButton label={words.reveal} size="sm" onClick={() => void reveal(project.path)}>
-                        <FolderOpen size={14} />
-                      </IconButton>
-                    )}
-                    <IconButton
-                      label={`Remove ${project.name}`}
-                      size="sm"
-                      onClick={() =>
-                        confirmAction({
-                          title: `Remove ${project.name}?`,
-                          body: "The project and its threads leave the sidebar. Files on disk and engine history are not deleted.",
-                          confirm: "Remove",
-                          danger: true,
-                          onConfirm: () => void closeProject(project.id),
-                        })
-                      }
-                    >
-                      <Trash size={14} />
-                    </IconButton>
-                  </span>
-                </div>
-                {isOpen && (
-                  <div className="project-compact-drawer">
-                    <ProjectGitLine project={project} records={hosts.records} onChanged={hosts.reload} />
-                    {project.remote === undefined && <ProjectFolders project={project} />}
-                    {project.remote === undefined && <ProjectSignIns project={project} />}
-                  </div>
-                )}
-              </li>
-            )
-          })}
-        </ul>
       )}
+      <Section id="projects-list" title="Added folders" count={projects.length}>
+        {projects.length === 0 ? (
+          <div className="entry-empty projects-empty">
+            <FolderOpen size={18} />
+            <span>No projects yet. Add a folder to start working in it.</span>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="entry-empty projects-empty">
+            <Search size={16} />
+            <span>No projects match “{query.trim()}”.</span>
+          </div>
+        ) : (
+          <ul className="project-compact-list" data-setting="browser-sign-ins">
+            {filtered.map((project) => {
+              const count = threads.filter((thread) => thread.projectId === project.id && thread.archived !== true).length
+              const gitRow = projectGitRow(project, hosts.records)
+              const folderCount = project.folders?.length ?? 0
+              const isOpen = expanded === project.id
+              const pathLabel = project.remote === undefined ? compactPath(project.path) : `${project.remote.host}:${project.path}`
+              const needsHostConfirm = gitRow.host !== undefined && gitRow.answer === "ask"
+              const hasDrawerContent = needsHostConfirm || project.remote === undefined
+              const remoteLabel =
+                gitRow.host !== undefined && gitRow.answer !== "ask"
+                  ? (project.connectedTo?.path ?? gitRow.host)
+                  : undefined
+              return (
+                <li key={project.id} className={cx("project-compact-item", isOpen && "is-open")} data-setting={`project-${project.id}`}>
+                  <div className="project-compact-row">
+                    <button
+                      type="button"
+                      className="project-compact-toggle"
+                      aria-expanded={isOpen}
+                      aria-label={`${isOpen ? "Collapse" : "Configure"} ${project.name}`}
+                      onClick={() => setExpanded(isOpen ? undefined : project.id)}
+                    >
+                      <span className="project-compact-chevron" aria-hidden="true">
+                        {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                      </span>
+                      <ProjectBadge id={project.id} name={project.name} size="md" />
+                      <span className="entry-text">
+                        <span className="entry-head">
+                          <span className="entry-name">{project.name}</span>
+                          {gitRow.host !== undefined && !needsHostConfirm && (
+                            <ProjectServiceMark service={gitRow.service} title={gitRow.text} />
+                          )}
+                          {needsHostConfirm && (
+                            <span className="settings-pill is-warn">
+                              <GitBranch size={11} />
+                              Confirm host
+                            </span>
+                          )}
+                        </span>
+                        <span className="project-meta-row" title={project.remote === undefined ? project.path : `${project.remote.host}:${project.path}`}>
+                          <span className="project-meta-item is-path">
+                            <Folder size={11} aria-hidden="true" />
+                            <span>{pathLabel}</span>
+                          </span>
+                          <span className="project-meta-item is-threads">
+                            <MessageSquare size={11} aria-hidden="true" />
+                            <span>{count === 0 ? "No threads" : plural(count, "thread")}</span>
+                          </span>
+                          {remoteLabel !== undefined && (
+                            <span className="project-meta-item is-remote" title={gitRow.text}>
+                              <GitBranch size={11} aria-hidden="true" />
+                              <span>{remoteLabel}</span>
+                            </span>
+                          )}
+                          {folderCount > 0 && (
+                            <span className="project-meta-item is-folders">
+                              <FolderPlus size={11} aria-hidden="true" />
+                              <span>+{plural(folderCount, "folder")}</span>
+                            </span>
+                          )}
+                          {project.browserSignIns === true && (
+                            <span className="project-meta-item is-signins">
+                              <KeyRound size={11} aria-hidden="true" />
+                              <span>Saved sign-ins</span>
+                            </span>
+                          )}
+                        </span>
+                      </span>
+                    </button>
+                    <span className="entry-actions project-compact-actions">
+                      {project.remote === undefined && (
+                        <IconButton label={words.reveal} size="sm" onClick={() => void reveal(project.path)}>
+                          <FolderOpen size={14} />
+                        </IconButton>
+                      )}
+                      <IconButton
+                        label={`Remove ${project.name}`}
+                        size="sm"
+                        onClick={() =>
+                          confirmAction({
+                            title: `Remove ${project.name}?`,
+                            body: "The project and its threads leave the sidebar. Files on disk and engine history are not deleted.",
+                            confirm: "Remove",
+                            danger: true,
+                            onConfirm: () => void closeProject(project.id),
+                          })
+                        }
+                      >
+                        <Trash size={14} />
+                      </IconButton>
+                    </span>
+                  </div>
+                  {isOpen && hasDrawerContent && (
+                    <div className="project-compact-drawer">
+                      {needsHostConfirm && <ProjectGitLine project={project} records={hosts.records} onChanged={hosts.reload} />}
+                      {project.remote === undefined && <ProjectFolders project={project} />}
+                      {project.remote === undefined && <ProjectSignIns project={project} />}
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </Section>
       {hosts.problem !== undefined && <p className="setting-hint is-error">{hosts.problem}</p>}
       <GitSettings />
     </div>
@@ -282,5 +339,23 @@ export function ImportSection() {
       <p className="setting-hint">Addresses and environment variable names found in Codex, Pi, and opencode.</p>
       <ImportProviders />
     </div>
+  )
+}
+
+function ProjectServiceMark({ service, title }: { readonly service?: string | undefined; readonly title: string }) {
+  return (
+    <span className="project-service" title={title} aria-label={title}>
+      {service === "github" ? (
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+        </svg>
+      ) : service === "gitlab" ? (
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M15.97 9.058 15.08 6.32l-1.766-5.43a.453.453 0 0 0-.862 0L10.686 6.32H5.314L3.548.89a.453.453 0 0 0-.862 0L.92 6.32.03 9.058a.91.91 0 0 0 .33 1.016L8 15.62l7.64-5.546a.91.91 0 0 0 .33-1.016Z" />
+        </svg>
+      ) : (
+        <GitBranch size={12} aria-hidden="true" />
+      )}
+    </span>
   )
 }

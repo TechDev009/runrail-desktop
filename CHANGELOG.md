@@ -4,6 +4,38 @@ All notable changes to Runrail Desktop will be documented here.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-21
+
+- Switch GitHub Issues to remote-first `git.issue.search` across all projects
+  and remote repositories, allowing `git.issue.search` on the system engine and
+  matching local projects for worktree/edit actions.
+- Redesign GitHub Issues and Pull Requests detail panes with unified
+  single-column grouped-box layouts, clickable `owner/repo / #number` header
+  breadcrumbs, edit-only label/assignee controls, taller description editing,
+  and Description ordered above Checks.
+- Widen Settings pages (`max-width: 1080px`) and make the theme orb grid
+  auto-fill (`minmax(90px, 1fr)`) so 10 cards fit per row at desktop widths.
+- Expand curated themes from 42 to 50 and set `officeMode` default to `"off"`
+  (keeping `sidebarGlass` translucent mode `"on"` by default).
+- Include updated MCP/Tauri host integrations, UI polish across views and
+  settings, and refreshed screenshots and site assets.
+- Add explicit plugin activate, deactivate, test, and configure actions, plus
+  live Pi extension host status, a package marketplace with version-pinned
+  project-local installs, paged search, and scoped uninstall. Show configured
+  project and user packages in the installed list.
+- Replace the legacy generic Packages settings tab with Pi Installed and
+  Marketplace package management, and display bounded package icons where
+  available.
+- Clarify local plugin installation and count Pi extensions alongside native
+  plugins in Settings.
+- Add Orca plugin catalog browsing and approved installs, show installed Orca
+  plugins with their contributions, and open HTML panels in script-only iframes
+  with a capability-gated host bridge.
+- Apply Orca themes to the Runrail theme system and load Orca syntax definitions
+  into the editor.
+- Add MCP Registry and Skills Marketplace tabs to Extensions, and add an Open
+  Source Libraries settings page with generated web, engine, and desktop licenses.
+
 ## [0.6.0] - 2026-12-19
 
 - Add a native IDE workspace with project navigation, split editors, Quick

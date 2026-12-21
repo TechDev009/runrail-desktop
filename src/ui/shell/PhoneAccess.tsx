@@ -95,22 +95,25 @@ export function PhoneAccess() {
             )}
           </div>
           {status.devices.length > 0 && (
-            <ul className="settings-list" aria-label="Paired phones">
-              {status.devices.map((device) => (
-                <li key={device.id} className="settings-list-row">
-                  <Smartphone size={14} className="muted" />
-                  <span className="settings-list-text">
-                    <span className="settings-list-title">{device.name}</span>
-                    <span className="settings-list-hint">
-                      Paired {relativeTime(device.addedAt, now)} · last used {relativeTime(device.seenAt, now)}
+            <>
+              <ul className="settings-list" aria-label="Paired phones">
+                {status.devices.map((device) => (
+                  <li key={device.id} className="settings-list-row">
+                    <Smartphone size={14} className="muted" />
+                    <span className="settings-list-text">
+                      <span className="settings-list-title">{device.name}</span>
+                      <span className="settings-list-hint">
+                        Paired {relativeTime(device.addedAt, now)} · last used {relativeTime(device.seenAt, now)}
+                      </span>
                     </span>
-                  </span>
-                  <IconButton label={`Remove ${device.name}`} size="sm" onClick={() => void forgetPhone(device.id)}>
-                    <Trash size={14} />
-                  </IconButton>
-                </li>
-              ))}
-            </ul>
+                    <IconButton label={`Remove ${device.name}`} size="sm" onClick={() => void forgetPhone(device.id)}>
+                      <Trash size={14} />
+                    </IconButton>
+                  </li>
+                ))}
+              </ul>
+              <p className="setting-hint">Removing a phone revokes its access immediately. It does not remotely erase data already saved in that phone&rsquo;s browser.</p>
+            </>
           )}
           <SharedLinks shares={status.shares} name={tailscale?.name} now={now} busy={busy} onPublish={() => act(publishPage)} />
           {status.hooks.length > 0 && <WorkflowLinks hooks={status.hooks} now={now} />}

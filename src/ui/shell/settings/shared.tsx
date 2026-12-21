@@ -18,11 +18,51 @@ export function Row({ id, label, hint, children }: { readonly id?: string; reado
   )
 }
 
+/** A grouped settings card block with an optional heading above it. */
+export function Section({
+  id,
+  title,
+  count,
+  hint,
+  actions,
+  children,
+}: {
+  readonly id?: string
+  readonly title?: ReactNode
+  readonly count?: number
+  readonly hint?: ReactNode
+  readonly actions?: ReactNode
+  readonly children: ReactNode
+}) {
+  return (
+    <section className="settings-section" {...(id === undefined ? {} : { "data-setting": id })}>
+      {(title !== undefined || actions !== undefined) && (
+        <div className="settings-section-head">
+          <h3>
+            <span>{title}</span>
+            {count !== undefined && <span className="settings-pill is-count">{count}</span>}
+          </h3>
+          {actions}
+        </div>
+      )}
+      {hint !== undefined && <p className="settings-section-hint">{hint}</p>}
+      <div className="settings-card">{children}</div>
+    </section>
+  )
+}
+
 /** A section's own heading and lead line. */
-export function Head({ title, lead }: { readonly title: string; readonly lead?: ReactNode }) {
+export function Head({ title, lead, actions }: { readonly title: string; readonly lead?: ReactNode; readonly actions?: ReactNode }) {
   return (
     <>
-      <h2>{title}</h2>
+      {actions === undefined ? (
+        <h2>{title}</h2>
+      ) : (
+        <div className="settings-head-row">
+          <h2>{title}</h2>
+          <div className="settings-head-actions">{actions}</div>
+        </div>
+      )}
       {lead !== undefined && <p className="settings-lead">{lead}</p>}
     </>
   )

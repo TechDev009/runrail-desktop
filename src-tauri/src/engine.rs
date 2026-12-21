@@ -2027,7 +2027,10 @@ mod tests {
         assert_eq!(sdk_dir.map(PathBuf::from), Some(supervisor.app_data().join("agent-sdk")));
         let args: Vec<String> = command.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
         let at = args.iter().position(|arg| arg == "--continue-from-dir").expect("continue flag");
-        assert_eq!(PathBuf::from(args[at + 1].as_str()), root.join("appdata/threads/parent/transcript"));
+        assert_eq!(
+            PathBuf::from(&args[at + 1]),
+            root.join("appdata").join("threads").join("parent").join("transcript")
+        );
         assert_eq!(args[at + 2], "--continue-from-session");
         assert_eq!(args[at + 3], "parent");
         assert!(!args.iter().any(|arg| arg.starts_with("--browser")), "browser use is off unless asked");
@@ -2036,7 +2039,7 @@ mod tests {
         let system = EngineStartInput { engine_id: SYSTEM_ENGINE_ID.into(), session_id: SYSTEM_ENGINE_ID.into(), continue_from: None, ..input.clone() };
         let args: Vec<String> = supervisor.launch_command(&system, &root.join("appdata/system/session"), &root.join("config.json")).unwrap().get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
         let at = args.iter().position(|arg| arg == "--threads-dir").expect("threads folder flag");
-    assert_eq!(PathBuf::from(args[at + 1].as_str()), root.join("appdata/threads"));
+        assert_eq!(PathBuf::from(&args[at + 1]), root.join("appdata").join("threads"));
         assert!(!args.iter().any(|arg| arg == "--transcript-dir" || arg == "--checkpoints"));
         let browsing = EngineStartInput { browser_tools: true, browser_any_site: true, ..input.clone() };
         let args: Vec<String> = supervisor.launch_command(&browsing, &root.join("appdata/threads/child"), &root.join("config.json")).unwrap().get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
@@ -2176,7 +2179,10 @@ mod tests {
         let nul = Behavior { instructions: Some("a\0b".into()), ..Behavior::default() };
         assert!(EngineStartInput { behavior: Some(nul), ..base.clone() }.normalized().is_err());
         // A terminal shell is one the system lists as a login shell, never any program.
-        let listed_shell = crate::shells::list().into_iter().next().expect("system has a listed login shell");
+        let listed_shell = crate::shells::list()
+            .into_iter()
+            .next()
+            .expect("system lists a login shell");
         let listed = Behavior { shell: Some(listed_shell), ..Behavior::default() };
         assert!(EngineStartInput { behavior: Some(listed), ..base.clone() }.normalized().is_ok());
         let program = Behavior { shell: Some("/usr/bin/true".into()), ..Behavior::default() };
@@ -2301,7 +2307,7 @@ mod tests {
             remote: None,
             no_nifra: false,
         };
-        let server = crate::mcp::McpServer { name: "docs".into(), command: "npx".into(), args: vec!["-y".into(), "docs-mcp".into()], env: vec!["DOCS_TOKEN".into()], url: None, bearer_env: None, project: None, enabled: false };
+        let server = crate::mcp::McpServer { name: "docs".into(), command: "npx".into(), args: vec!["-y".into(), "docs-mcp".into()], env: vec!["DOCS_TOKEN".into()], url: None, bearer_env: None, project: None, read_only_tools: Vec::new(), enabled: false };
         McpStore::new(&root.join("appdata")).save(server, None, |_| true).unwrap();
         let info = supervisor.start(input.clone()).expect("engine starts");
         assert_eq!(info.state, "running");

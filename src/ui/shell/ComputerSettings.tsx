@@ -7,6 +7,7 @@ import { toast } from "../../app/store"
 import { getHost, toHostError, type RunningComputerApp } from "../../host"
 import type { AndroidStatus, ComputerAccess } from "../../host/types"
 import { Button, cx, IconButton, Menu, Toggle } from "../common"
+import { Section } from "./settings/shared"
 
 /**
  * Computer use in Settings → Permissions. Agents may use only the apps listed here,
@@ -35,10 +36,11 @@ export function ComputerSettings() {
   if (access === undefined) return null
   if (!access.supported) {
     return (
-      <div data-setting="computer-use">
-        <h3>Computer use</h3>
-        <p className="setting-hint">{access.reason ?? "Agents can use apps on macOS only."}</p>
-        <EmulatorRow />
+      <div className="computer-settings" data-setting="computer-use">
+        <Section title="Computer use">
+          <p className="setting-hint">{access.reason ?? "Agents can use apps on macOS only."}</p>
+          <EmulatorRow />
+        </Section>
       </div>
     )
   }
@@ -65,95 +67,96 @@ export function ComputerSettings() {
   const choices = running.filter((app) => !apps.some((entry) => entry.bundleId === app.bundleId))
   return (
     <div className="computer-settings" data-setting="computer-use">
-      <h3>Computer use</h3>
-      <p className="setting-hint">
-        In a thread you turn it on in, from the composer's + menu, a Codex or Claude Code agent can see and use the apps below, one action at a time. It never uses another app, and Runrail never lets agents use password managers, security settings, or terminals.
-      </p>
-      {access.session === "x11" ? (
-        <X11Session access={access} />
-      ) : (
-        <ul className="settings-list">
-          {ACCESS.map((item) => {
-            const on = access[item.kind]
-            return (
-              <li key={item.kind} className="settings-list-row">
-                <MonitorCheck size={14} className="muted" />
+      <Section title="Computer use">
+        {access.session === "x11" ? (
+          <X11Session access={access} />
+        ) : (
+          <ul className="settings-list">
+            {ACCESS.map((item) => {
+              const on = access[item.kind]
+              return (
+                <li key={item.kind} className="settings-list-row">
+                  <MonitorCheck size={14} className="muted" />
+                  <span className="settings-list-text">
+                    <span className="settings-list-title">{item.label}</span>
+                    <span className="settings-list-hint">{item.hint}</span>
+                  </span>
+                  {on ? (
+                    <span className="pill is-ok">On</span>
+                  ) : (
+                    <>
+                      <Button size="sm" onClick={() => void getHost().computerOpenSettings(item.kind).catch(() => undefined)}>
+                        Open System Settings
+                      </Button>
+                      <Button size="sm" onClick={() => void requestComputerAccess(item.kind).catch((error: unknown) => toast("error", toHostError(error).message))}>
+                        Turn on
+                      </Button>
+                    </>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        <div className="settings-card-subhead">
+          <span className="settings-card-subhead-title">
+            <span>Apps agents may use</span>
+            <span className="settings-pill is-count">{apps.length}</span>
+          </span>
+          <Menu
+            align="end"
+            width={280}
+            items={
+              choices.length === 0
+                ? [{ heading: running.length === 0 ? "Looking for open apps…" : "Every open app is listed already", id: "none" }]
+                : [
+                    { heading: "Open apps", id: "heading" },
+                    ...choices.map((app) => ({
+                      id: app.bundleId,
+                      label: app.name,
+                      hint: app.never ? "Never allowed" : undefined,
+                      disabled: app.never,
+                      onSelect: () => void add(app),
+                    })),
+                  ]
+            }
+            trigger={({ toggle, ref, open }) => (
+              <Button
+                ref={ref}
+                size="sm"
+                icon={<Plus size={12} />}
+                className={cx(open && "is-active")}
+                onClick={() => {
+                  if (!open) loadRunning()
+                  toggle()
+                }}
+              >
+                Add an open app
+              </Button>
+            )}
+          />
+        </div>
+        {apps.length === 0 ? (
+          <p className="setting-hint">No apps yet. Open the app, then add it here.</p>
+        ) : (
+          <ul className="settings-list computer-apps">
+            {apps.map((app) => (
+              <li key={app.bundleId} className="settings-list-row">
+                <AppWindowMac size={14} className="muted" />
                 <span className="settings-list-text">
-                  <span className="settings-list-title">{item.label}</span>
-                  <span className="settings-list-hint">{item.hint}</span>
+                  <span className="settings-list-title">{app.name}</span>
+                  <span className="settings-list-hint">{app.bundleId}</span>
                 </span>
-                {on ? (
-                  <span className="pill is-ok">On</span>
-                ) : (
-                  <>
-                    <Button size="sm" onClick={() => void getHost().computerOpenSettings(item.kind).catch(() => undefined)}>
-                      Open System Settings
-                    </Button>
-                    <Button size="sm" onClick={() => void requestComputerAccess(item.kind).catch((error: unknown) => toast("error", toHostError(error).message))}>
-                      Turn on
-                    </Button>
-                  </>
-                )}
+                <IconButton label={`Stop letting agents use ${app.name}`} size="sm" onClick={() => remove(app.bundleId)}>
+                  <X size={14} />
+                </IconButton>
               </li>
-            )
-          })}
-        </ul>
-      )}
-      <div className="computer-apps-head">
-        <span className="settings-list-title">Apps agents may use</span>
-        <Menu
-          align="end"
-          width={280}
-          items={
-            choices.length === 0
-              ? [{ heading: running.length === 0 ? "Looking for open apps…" : "Every open app is listed already", id: "none" }]
-              : [
-                  { heading: "Open apps", id: "heading" },
-                  ...choices.map((app) => ({
-                    id: app.bundleId,
-                    label: app.name,
-                    hint: app.never ? "Never allowed" : undefined,
-                    disabled: app.never,
-                    onSelect: () => void add(app),
-                  })),
-                ]
-          }
-          trigger={({ toggle, ref, open }) => (
-            <Button
-              ref={ref}
-              size="sm"
-              icon={<Plus size={12} />}
-              className={cx(open && "is-active")}
-              onClick={() => {
-                if (!open) loadRunning()
-                toggle()
-              }}
-            >
-              Add an open app
-            </Button>
-          )}
-        />
-      </div>
-      {apps.length === 0 ? (
-        <p className="setting-hint">No apps yet. Open the app, then add it here.</p>
-      ) : (
-        <ul className="settings-list computer-apps">
-          {apps.map((app) => (
-            <li key={app.bundleId} className="settings-list-row">
-              <AppWindowMac size={14} className="muted" />
-              <span className="settings-list-text">
-                <span className="settings-list-title">{app.name}</span>
-                <span className="settings-list-hint">{app.bundleId}</span>
-              </span>
-              <IconButton label={`Stop letting agents use ${app.name}`} size="sm" onClick={() => remove(app.bundleId)}>
-                <X size={14} />
-              </IconButton>
-            </li>
-          ))}
-        </ul>
-      )}
-      <SimulatorRow />
-      <EmulatorRow />
+            ))}
+          </ul>
+        )}
+        <SimulatorRow />
+        <EmulatorRow />
+      </Section>
     </div>
   )
 }
@@ -194,31 +197,32 @@ export function WaylandWindow({ access }: { readonly access: ComputerAccess }) {
   }
   return (
     <div className="computer-settings" data-setting="computer-use" data-computer-session="wayland">
-      <h3>Computer use</h3>
-      <p className="setting-hint">
-        On Wayland the desktop shares one window with Runrail, the one you pick in its dialog. In a thread you turn it on in, from the composer's + menu, a Codex or Claude Code agent can see and use that window only, one action at a time, until you stop sharing or quit Runrail.
-      </p>
-      <ul className="settings-list">
-        <li className="settings-list-row" data-computer-portal={access.portal}>
-          <MonitorCheck size={14} className="muted" />
-          <span className="settings-list-text">
-            <span className="settings-list-title">{shared ? "A window is shared" : "No window is shared"}</span>
-            <span className="settings-list-hint">
-              {shared ? "Agents may see it and click, type, and scroll in it. The desktop asks again after you stop." : "Wayland does not say which app a window belongs to, so Runrail cannot keep agents out of password managers, settings, or terminals here. Do not share one of those."}
+      <Section
+        title="Computer use"
+        hint="On Wayland the desktop shares one window with Runrail, the one you pick in its dialog. In a thread you turn it on in, from the composer's + menu, a Codex or Claude Code agent can see and use that window only, one action at a time, until you stop sharing or quit Runrail."
+      >
+        <ul className="settings-list">
+          <li className="settings-list-row" data-computer-portal={access.portal}>
+            <MonitorCheck size={14} className="muted" />
+            <span className="settings-list-text">
+              <span className="settings-list-title">{shared ? "A window is shared" : "No window is shared"}</span>
+              <span className="settings-list-hint">
+                {shared ? "Agents may see it and click, type, and scroll in it. The desktop asks again after you stop." : "Wayland does not say which app a window belongs to, so Runrail cannot keep agents out of password managers, settings, or terminals here. Do not share one of those."}
+              </span>
             </span>
-          </span>
-          {shared ? (
-            <Button size="sm" onClick={stop}>
-              Stop sharing
-            </Button>
-          ) : (
-            <Button size="sm" onClick={share}>
-              Share a window
-            </Button>
-          )}
-        </li>
-      </ul>
-      <EmulatorRow />
+            {shared ? (
+              <Button size="sm" onClick={stop}>
+                Stop sharing
+              </Button>
+            ) : (
+              <Button size="sm" onClick={share}>
+                Share a window
+              </Button>
+            )}
+          </li>
+        </ul>
+        <EmulatorRow />
+      </Section>
     </div>
   )
 }

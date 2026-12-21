@@ -1,7 +1,7 @@
 import { CircleDot, GitPullRequest } from "lucide-react"
 import { useReviews } from "../../app/reviews"
 import { set } from "../../app/store"
-import { Segmented } from "../common"
+import { Tabs } from "../common"
 import { IssuesView } from "./Issues"
 import { ReviewsView } from "./Reviews"
 
@@ -16,9 +16,8 @@ export function GitHubView({ tab }: { readonly tab: GitHubTab }) {
   const waiting = useReviews((state) => state.waiting)
   const switcher = (
     <div className="github-switcher">
-      <Segmented<GitHubTab>
+      <Tabs<GitHubTab>
         label="GitHub section"
-        size="sm"
         value={tab}
         onChange={(next) => set({ view: { kind: next === "prs" ? "reviews" : "issues" } })}
         options={[

@@ -90,7 +90,10 @@ export function Sidebar() {
   return (
     <aside className="sidebar" style={{ width }} aria-label={workspaceMode === "ide" ? "IDE Explorer" : "Projects and threads"}>
       <div className="sidebar-top" data-tauri-drag-region>
-        <ModeSwitch />
+        <div className="sidebar-top-lead">
+          <ModeSwitch />
+          <img className="mode-switch-brand" src="/runrail-icon.png" width={20} height={20} alt="" aria-hidden="true" />
+        </div>
         <IconButton label="Hide sidebar" kbd="mod+b" size="sm" onClick={() => setLayout({ sidebarOpen: false })}>
           <PanelLeftClose size={16} />
         </IconButton>

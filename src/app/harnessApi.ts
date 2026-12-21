@@ -45,7 +45,7 @@ const SYSTEM_RPC = new Set([
   "auth.mcp.client.clear", "auth.mcp.signout", "claude.sdk.install", "claude.sdk.status", "codehost.connect", "codehost.list",
   "codehost.remotes", "codehost.status", "connection.addTool", "connection.detect", "connection.importable", "connection.list", "connection.models", "connection.presets", "connection.setDefault", "connection.setImageModel",
   "connection.status", "connection.test", "connection.update", "connection.vendorSignOut", "connector.setup.list", "connector.setup.remove", "connector.setup.save", "conversation.peek",
-  "git.pr.diff", "git.pr.merge", "git.pr.review.post", "git.pr.review.threads", "git.pr.search", "git.pr.teams", "git.pr.view", "harness.status", "push.vapid", "setup.run.saved",
+  "git.issue.search", "git.pr.diff", "git.pr.merge", "git.pr.review.post", "git.pr.review.threads", "git.pr.search", "git.pr.teams", "git.pr.view", "harness.status", "push.vapid", "setup.run.saved",
   "thread.copy", "usage.read", "workflow.due", "workflow.upcoming",
 ])
 

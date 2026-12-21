@@ -14,8 +14,7 @@ import { Button, cx, IconButton, Select } from "../../common"
 import { ConnectionsPage } from "../../connections/ConnectionsPage"
 import { ModelPicker } from "../../thread/ModelPicker"
 import { ComputerSettings } from "../ComputerSettings"
-import { IntegrationGrantsSection } from "../../views/Integrations"
-import { Head, Row, usePrefs, useSettingsProject } from "./shared"
+import { Head, Row, Section, usePrefs, useSettingsProject } from "./shared"
 
 export function Models() {
   const prefs = usePrefs()
@@ -29,31 +28,32 @@ export function Models() {
   return (
     <div className="settings-page">
       <Head title="Models" lead="What a new thread starts with, and the connections models come through. Every thread changes its model and reasoning from the model menu in the composer." />
-      <Row
-        id="start-on"
-        label="Default model and reasoning"
-        hint={catalog.tools === undefined ? "What a new thread starts on, and how hard it thinks. Follows the model you last picked for a new thread. Claude Code, Codex, GitHub Copilot, and Pi run with the login they already have." : "What a new thread starts on, and how hard it thinks. Follows the model you last picked for a new thread; adding a provider never changes it."}
-      >
-        <ModelPicker
-          className="is-field"
-          side="bottom"
-          align="end"
-          catalog={catalog}
-          value={{ ...start, thinking: prefs.defaultThinking }}
-          problem={selectionProblem(start, known, prefs.developer, known === undefined ? undefined : catalog.tools)}
-          busy={false}
-          onPick={setStartDefault}
-          onThinking={(defaultThinking: Thinking) => setPrefs({ defaultThinking })}
-        />
-      </Row>
+      <Section title="Defaults">
+        <Row
+          id="start-on"
+          label="Default model and reasoning"
+          hint={catalog.tools === undefined ? "What a new thread starts on, and how hard it thinks. Follows the model you last picked for a new thread. Claude Code, Codex, GitHub Copilot, and Pi run with the login they already have." : "What a new thread starts on, and how hard it thinks. Follows the model you last picked for a new thread; adding a provider never changes it."}
+        >
+          <ModelPicker
+            className="is-field"
+            side="bottom"
+            align="end"
+            catalog={catalog}
+            value={{ ...start, thinking: prefs.defaultThinking }}
+            problem={selectionProblem(start, known, prefs.developer, known === undefined ? undefined : catalog.tools)}
+            busy={false}
+            onPick={setStartDefault}
+            onThinking={(defaultThinking: Thinking) => setPrefs({ defaultThinking })}
+          />
+        </Row>
+      </Section>
 
       <div className="settings-embed" data-setting="connections">
         <ConnectionsPage />
       </div>
 
       {tools.length > 0 && (
-        <>
-          <h3 data-setting="coding-tools">Coding tools on this computer</h3>
+        <Section id="coding-tools" title="Coding tools on this computer">
           <ul className="provider-list">
             {tools.map((tool) => {
               // The model menu offers only the tools the app knows how to start.
@@ -86,7 +86,7 @@ export function Models() {
               )
             })}
           </ul>
-        </>
+        </Section>
       )}
     </div>
   )
@@ -280,7 +280,6 @@ export function Permissions() {
         })}
       </div>
       <ScopedRulesEditor />
-      <IntegrationGrantsSection />
       <div className="callout">
         <ShieldCheck size={14} />
         <span>Approvals gate what the agent may do, but the agent still runs as your user. Local processes are not a sandbox for untrusted code; use a worktree or a container for risky work.</span>

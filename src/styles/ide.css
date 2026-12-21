@@ -4,6 +4,22 @@
   flex: none;
 }
 
+.sidebar-top-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6);
+  flex: none;
+}
+
+.mode-switch-brand {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-xs);
+  object-fit: cover;
+  flex: none;
+}
+
 .mode-switch .segment {
   width: 26px;
   height: 22px;

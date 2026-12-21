@@ -41,6 +41,7 @@ export function SidebarReveal() {
         <PanelLeft size={16} />
       </IconButton>
       <ModeSwitch />
+      <img className="mode-switch-brand" src="/runrail-icon.png" width={20} height={20} alt="" aria-hidden="true" />
       <IconButton label="New thread" kbd="mod+n" size="sm" onClick={() => startNewThread()}>
         <SquarePen size={16} />
       </IconButton>

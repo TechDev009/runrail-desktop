@@ -96,7 +96,16 @@
   font-size: var(--fs-xs);
   font-weight: 700;
   letter-spacing: -0.02em;
+  overflow: hidden;
   --mark: var(--text-2);
+}
+
+.plugin-icon-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  display: block;
 }
 
 .integrations-logo.is-linear {
@@ -173,6 +182,13 @@
   color: var(--text-3);
   font-size: var(--fs-xs);
   line-height: 1.4;
+}
+
+.integrations-line-clamp {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .integrations-line svg {
@@ -263,6 +279,17 @@
   margin-top: var(--sp-12);
 }
 
+.integrations-extensions .view-body {
+  padding: 0;
+  overflow-y: visible;
+}
+
+.integrations-extensions .view-body > * {
+  max-width: none;
+  margin-left: 0;
+  margin-right: 0;
+}
+
 .extensions-toolbar {
   display: flex;
   flex-direction: column;
@@ -277,8 +304,43 @@
   gap: var(--sp-12);
 }
 
-.extensions-toolbar .search-field {
+.extensions-toolbar .search-field,
+.ext-section > .search-field,
+.ext-filter-row > .search-field,
+.settings-page > .search-field {
   flex: none;
+}
+
+.ext-filter-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+}
+
+.ext-filter-row > .search-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pi-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  flex: none;
+  border-radius: var(--radius-xs);
+  background: var(--surface-3);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-ide-sm);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.settings-page > .search-field {
+  margin-top: var(--sp-12);
 }
 
 .agents-note[data-setting="connectors-signin"] {
