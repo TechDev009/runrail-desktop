@@ -95,13 +95,14 @@ export function ExtensionsView({
   const [query, setQuery] = useState("")
   const plugins = useListing(projectId, "plugin.list", parsePlugins)
   const packages = useListing(projectId, "package.list", parsePackages)
+  const [piCount, setPiCount] = useState(0)
 
   useEffect(() => {
     onCountsChange?.({
-      plugins: plugins.loading && plugins.items.length === 0 ? undefined : plugins.items.length,
+      plugins: plugins.loading && plugins.items.length === 0 && piCount === 0 ? undefined : plugins.items.length + piCount,
       packages: packages.loading && packages.items.length === 0 ? undefined : packages.items.length,
     })
-  }, [plugins.loading, plugins.items.length, packages.loading, packages.items.length, onCountsChange])
+  }, [plugins.loading, plugins.items.length, piCount, packages.loading, packages.items.length, onCountsChange])
 
   useEffect(() => {
     if (wantedProjectId !== undefined) setProjectId(wantedProjectId)
@@ -164,6 +165,7 @@ export function ExtensionsView({
             hideToolbarActions={hideToolbarActions}
             installOpen={installOpen}
             onInstallOpenChange={onInstallOpenChange}
+            onPiCountChange={setPiCount}
           />
         )}
         {tab === "packages" && (
@@ -265,24 +267,45 @@ function InstallBar({
         void submit()
       }}
     >
-      <input className="input grow" autoFocus value={source} placeholder="Folder or .tar/.tgz archive path" aria-label={`${label} source`} onChange={(event) => setSource(event.target.value)} />
-      <Button
-        size="sm"
-        icon={<FolderOpen size={14} />}
-        onClick={() =>
-          void getHost()
-            .workspacePick()
-            .then((picked) => picked !== null && setSource(picked.path))
-        }
-      >
-        Choose…
-      </Button>
-      <Button size="sm" variant="primary" type="submit" loading={busy} disabled={source.trim().length === 0}>
-        Install
-      </Button>
-      <IconButton label="Cancel" size="sm" onClick={() => setOpen(false)}>
-        <X size={14} />
-      </IconButton>
+      <div className="install-bar-head">
+        <span className="install-bar-title">Install local {label}</span>
+        <IconButton label="Cancel" size="sm" onClick={() => setOpen(false)}>
+          <X size={14} />
+        </IconButton>
+      </div>
+      <p className="install-bar-hint">
+        Choose a folder or <code>.tar</code>/<code>.tgz</code> archive on your computer. To search and install npm Pi packages, use <strong>Marketplace</strong>.
+      </p>
+      <div className="install-bar-row">
+        <input
+          className="input"
+          autoFocus
+          value={source}
+          placeholder={`/path/to/${label} or archive.tgz`}
+          aria-label={`${label} source`}
+          onChange={(event) => setSource(event.target.value)}
+        />
+        <Button
+          size="sm"
+          type="button"
+          icon={<FolderOpen size={14} />}
+          onClick={() =>
+            void getHost()
+              .workspacePick()
+              .then((picked) => picked !== null && setSource(picked.path))
+          }
+        >
+          Browse…
+        </Button>
+      </div>
+      <div className="install-bar-actions">
+        <Button size="sm" type="button" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+        <Button size="sm" variant="primary" type="submit" loading={busy} disabled={source.trim().length === 0}>
+          Install {label}
+        </Button>
+      </div>
     </form>
   )
 }
@@ -329,12 +352,14 @@ function Plugins({
   hideToolbarActions = false,
   installOpen,
   onInstallOpenChange,
+  onPiCountChange,
 }: {
   readonly projectId: string
   readonly listing: Listing<PluginEntry>
   readonly hideToolbarActions?: boolean
   readonly installOpen?: boolean | undefined
   readonly onInstallOpenChange?: (open: boolean) => void
+  readonly onPiCountChange?: (count: number) => void
 }) {
   const [busy, setBusy] = useState<string | undefined>()
   const [pluginsTab, setPluginsTab] = useState<PluginsSubTab>("installed")
@@ -378,7 +403,12 @@ function Plugins({
     [inactiveDiscovered, installedQuery],
   )
 
-  const installedCount = (piStatus?.installedPackages.length ?? 0) + (piStatus?.extensions.length ?? 0) + inactiveDiscovered.length + listing.items.length
+  const piCount = (piStatus?.installedPackages.length ?? 0) + (piStatus?.extensions.length ?? 0) + inactiveDiscovered.length
+  const installedCount = piCount + listing.items.length
+
+  useEffect(() => {
+    onPiCountChange?.(piCount)
+  }, [piCount, onPiCountChange])
 
   useEffect(() => {
     let live = true
@@ -597,22 +627,11 @@ function Plugins({
     <section className="ext-section">
       <div className="ext-toolbar">
         <p className="ext-lead">Plugins add tools, commands, and hooks to the agent. Each package is integrity-checked before it loads; updates keep the previous version for rollback.</p>
-        <InstallBar
-          label="plugin"
-          hideTrigger={hideToolbarActions}
-          open={installOpen}
-          onOpenChange={onInstallOpenChange}
-          onInstall={async (source) => {
-            try {
-              await projectRpc(projectId, "plugin.install", { source })
-              toast("success", "Plugin installed. Enable it to load it into new turns.")
-              listing.reload()
-            } catch (error) {
-              toast("error", explain(error))
-              throw error
-            }
-          }}
-        />
+        {!hideToolbarActions && !installOpen && (
+          <Button size="sm" variant="secondary" icon={<Plus size={14} />} onClick={() => onInstallOpenChange?.(true)}>
+            Install plugin
+          </Button>
+        )}
       </div>
       <div className="extensions-toolbar-row">
         <Tabs
@@ -625,6 +644,22 @@ function Plugins({
           ]}
         />
       </div>
+      <InstallBar
+        label="plugin"
+        hideTrigger
+        open={installOpen}
+        onOpenChange={onInstallOpenChange}
+        onInstall={async (source) => {
+          try {
+            await projectRpc(projectId, "plugin.install", { source })
+            toast("success", "Plugin installed. Enable it to load it into new turns.")
+            listing.reload()
+          } catch (error) {
+            toast("error", explain(error))
+            throw error
+          }
+        }}
+      />
       {pluginsTab === "installed" && (
         <div className="ext-filter-row">
           <div className="search-field">

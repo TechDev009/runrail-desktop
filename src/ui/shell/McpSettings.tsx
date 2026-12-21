@@ -13,7 +13,7 @@ import { setPrefs, toast, useApp } from "../../app/store"
 import { toHostError, type McpServer } from "../../host"
 import { basename, plural } from "../../lib/format"
 import { fuzzyScore } from "../../lib/fuzzy"
-import { parseList, PluginEntrySchema } from "../../protocol/schemas"
+import { parseList, parseOr, PiRuntimeStatusSchema, PluginEntrySchema } from "../../protocol/schemas"
 import { Button, cx, Menu, Segmented, Select, Spinner, Tabs, Toggle } from "../common"
 import { signInProblem } from "../connections/text"
 import { ExtensionsView } from "../views/Extensions"
@@ -561,12 +561,22 @@ export function McpSection() {
       return
     }
     let live = true
-    projectRpc(id, "plugin.list")
-      .then((value) => parseList(PluginEntrySchema, value).length)
-      .catch(() => undefined)
-      .then((plugins) => {
-        if (live) setPluginCount(plugins)
-      })
+    Promise.all([
+      projectRpc(id, "plugin.list")
+        .then((value) => parseList(PluginEntrySchema, value).length)
+        .catch(() => 0),
+      projectRpc(id, "plugin.pi.status")
+        .then((value) => {
+          const status = parseOr(PiRuntimeStatusSchema, value)
+          if (status === undefined) return 0
+          const activePaths = new Set(status.extensions.map((ext) => ext.path).filter((p): p is string => p !== undefined))
+          const inactiveDiscovered = status.discovered.filter((p) => !activePaths.has(p))
+          return status.installedPackages.length + status.extensions.length + inactiveDiscovered.length
+        })
+        .catch(() => 0),
+    ]).then(([nativeCount, piCount]) => {
+      if (live) setPluginCount(nativeCount + piCount)
+    })
     return () => {
       live = false
     }

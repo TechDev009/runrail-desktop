@@ -26,6 +26,8 @@ All notable changes to Runrail Desktop will be documented here.
 - Replace the legacy generic Packages settings tab with Pi Installed and
   Marketplace package management, and display bounded package icons where
   available.
+- Clarify local plugin installation and count Pi extensions alongside native
+  plugins in Settings.
 
 ## [0.6.0] - 2026-12-19
 
