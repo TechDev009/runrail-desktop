@@ -128,6 +128,7 @@ export const PiRuntimeStatusSchema = z.object({
     version: z.string().max(64).optional(),
     description: z.string().max(512).optional(),
     icon: z.string().max(100_000).optional(),
+    extensionPaths: z.array(z.string().max(1_024)).max(32).optional(),
   })).max(256).default([]),
   extensions: z.array(z.object({
     id: z.string().max(128),
@@ -186,6 +187,7 @@ export const PiRegistryInstallResponseSchema = z.object({
     version: z.string().max(64).optional(),
     description: z.string().max(512).optional(),
     icon: z.string().max(100_000).optional(),
+    extensionPaths: z.array(z.string().max(1_024)).max(32).optional(),
   })).max(256).default([]),
 })
 
@@ -358,4 +360,122 @@ export const BotRunListSchema = z.looseObject({
 })
 
 export const BotDeleteSchema = z.looseObject({ deleted: z.boolean() })
+
+// Orca Plugins ------------------------------------------------------------------------
+
+export const OrcaExecutionProfileSchema = z.enum(["data", "declarative", "sandboxed-ui", "trusted-worker"])
+export type OrcaExecutionProfile = z.infer<typeof OrcaExecutionProfileSchema>
+
+export const OrcaCompatibilityLevelSchema = z.enum(["supported", "partial", "unsupported"])
+export type OrcaCompatibilityLevel = z.infer<typeof OrcaCompatibilityLevelSchema>
+
+export const OrcaCatalogSourceSchema = z.looseObject({
+  id: z.string().min(1).max(64),
+  name: z.string().min(1).max(128),
+  url: z.string().min(1).max(2_048),
+  ref: z.string().min(1).max(128),
+  builtIn: z.boolean(),
+})
+export type OrcaCatalogSource = z.infer<typeof OrcaCatalogSourceSchema>
+
+export const OrcaCatalogReleaseSchema = z.looseObject({
+  version: z.string().min(1).max(64),
+  commit: z.string().min(1).max(64),
+  contentHash: z.string().min(1).max(128),
+  execution: OrcaExecutionProfileSchema.optional(),
+  minOrca: z.string().max(64).optional(),
+  contributions: z.array(z.string().max(64)).max(32).default([]),
+  capabilities: z.array(z.string().max(64)).max(64).default([]),
+})
+export type OrcaCatalogRelease = z.infer<typeof OrcaCatalogReleaseSchema>
+
+export const OrcaCatalogPluginSchema = z.looseObject({
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(128),
+  description: z.string().max(1_024).optional(),
+  catalogId: z.string().min(1).max(64),
+  catalogName: z.string().min(1).max(128),
+  categories: z.array(z.string().max(64)).max(16).default([]),
+  source: z.looseObject({
+    kind: z.literal("git"),
+    url: z.string().min(1).max(2_048),
+    ref: z.string().max(128).optional(),
+    path: z.string().max(256).optional(),
+  }),
+  latest: OrcaCatalogReleaseSchema,
+  compatibility: OrcaCompatibilityLevelSchema,
+  compatibilityReason: z.string().max(512).optional(),
+})
+export type OrcaCatalogPlugin = z.infer<typeof OrcaCatalogPluginSchema>
+
+export const OrcaCatalogSearchResponseSchema = z.looseObject({
+  total: z.number().int().nonnegative(),
+  plugins: z.array(OrcaCatalogPluginSchema).max(50).default([]),
+  catalogs: z.array(OrcaCatalogSourceSchema).max(32).default([]),
+})
+export type OrcaCatalogSearchResponse = z.infer<typeof OrcaCatalogSearchResponseSchema>
+
+export const OrcaInstalledPluginSchema = z.looseObject({
+  id: z.string().min(1).max(128),
+  scope: z.enum(["project", "user"]),
+  enabled: z.boolean(),
+  dir: z.string().max(4_096).optional(),
+  contentHash: z.string().max(128),
+  installedAt: z.number(),
+  sourceUrl: z.string().max(2_048).optional(),
+  commit: z.string().max(64).optional(),
+  manifest: z.looseObject({
+    manifestVersion: z.literal(2),
+    id: z.string().min(1).max(128),
+    name: z.string().min(1).max(128),
+    version: z.string().min(1).max(64),
+    execution: OrcaExecutionProfileSchema,
+    description: z.string().max(1_024).optional(),
+    capabilities: z.array(z.string().max(64)).max(64).default([]),
+    contributes: z.looseObject({
+      themes: z.array(z.looseObject({ id: z.string(), label: z.string(), path: z.string(), appearance: z.enum(["dark", "light"]).optional() })).default([]),
+      syntaxes: z.array(z.looseObject({ id: z.string(), scopeName: z.string(), path: z.string(), extensions: z.array(z.string()).default([]), filenames: z.array(z.string()).default([]) })).default([]),
+      mcpServers: z.array(z.looseObject({ name: z.string(), transport: z.enum(["http", "stdio"]), url: z.string().optional(), command: z.string().optional() })).default([]),
+      agentHarnesses: z.array(z.looseObject({ id: z.string(), name: z.string(), command: z.string() })).default([]),
+      panels: z.array(z.looseObject({ id: z.string(), title: z.string(), entry: z.string(), ui: z.enum(["html", "components"]), icon: z.string().optional() })).default([]),
+      settings: z.array(z.looseObject({ key: z.string(), title: z.string(), type: z.enum(["boolean", "string", "number"]) })).default([]),
+    }).default({ themes: [], syntaxes: [], mcpServers: [], agentHarnesses: [], panels: [], settings: [] }),
+  }),
+  compatibility: z.looseObject({
+    level: OrcaCompatibilityLevelSchema,
+    reasons: z.array(z.string().max(512)).default([]),
+  }),
+  settings: z.record(z.string(), z.union([z.boolean(), z.string(), z.number()])).default({}),
+})
+export type OrcaInstalledPlugin = z.infer<typeof OrcaInstalledPluginSchema>
+
+export const OrcaPluginStatusSchema = z.looseObject({
+  plugins: z.array(OrcaInstalledPluginSchema).max(256).default([]),
+  mcpServers: z.array(z.looseObject({ pluginId: z.string(), name: z.string(), transport: z.enum(["http", "stdio"]), url: z.string().optional(), command: z.string().optional() })).default([]),
+  harnesses: z.array(z.looseObject({ pluginId: z.string(), id: z.string(), name: z.string(), command: z.string(), tier: z.literal("terminal-only"), approvals: z.literal(false), evidence: z.literal(false) })).default([]),
+  themes: z.array(z.looseObject({ pluginId: z.string(), id: z.string(), label: z.string(), path: z.string(), appearance: z.enum(["dark", "light"]).optional() })).default([]),
+  syntaxes: z.array(z.looseObject({ pluginId: z.string(), id: z.string(), scopeName: z.string(), path: z.string(), extensions: z.array(z.string()).default([]), filenames: z.array(z.string()).default([]) })).default([]),
+  panels: z.array(z.looseObject({ pluginId: z.string(), id: z.string(), title: z.string(), entry: z.string(), ui: z.literal("html"), capabilities: z.array(z.string()).default([]) })).default([]),
+})
+export type OrcaPluginStatus = z.infer<typeof OrcaPluginStatusSchema>
+
+export const OrcaAssetResultSchema = z.looseObject({
+  pluginId: z.string(),
+  path: z.string(),
+  bytes: z.number().int().nonnegative(),
+  mediaType: z.string(),
+  content: z.string(),
+})
+export type OrcaAssetResult = z.infer<typeof OrcaAssetResultSchema>
+
+export const OrcaPanelLoadResultSchema = z.looseObject({
+  pluginId: z.string(),
+  panelId: z.string(),
+  title: z.string(),
+  entry: z.string(),
+  html: z.string(),
+  capabilities: z.array(z.string()).default([]),
+  settings: z.record(z.string(), z.union([z.boolean(), z.string(), z.number()])).default({}),
+})
+export type OrcaPanelLoadResult = z.infer<typeof OrcaPanelLoadResultSchema>
 

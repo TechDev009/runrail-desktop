@@ -856,26 +856,27 @@ select:focus-visible {
 
 /* ---------- Segmented ---------- */
 
-/* Sharp, themed segmented control with a crisp accent-tinted sliding selection. */
+/* Sharp, themed segmented control: active selection fills the full height and width with zero inset padding. */
 .segmented {
   position: relative;
   display: inline-flex;
-  align-items: center;
-  padding: var(--sp-2);
-  gap: var(--sp-2);
+  align-items: stretch;
+  padding: 0;
+  gap: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--surface) 75%, var(--segment-track));
+  overflow: hidden;
   flex: none;
 }
 
 .segmented-thumb {
   position: absolute;
-  top: 2px;
-  bottom: 2px;
+  top: 0;
+  bottom: 0;
   left: 0;
-  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border-strong));
-  border-radius: var(--radius-xs);
+  border: 0;
+  border-radius: 0;
   background: color-mix(in srgb, var(--accent) 16%, var(--surface-3));
   box-shadow: none;
   transition:
@@ -890,9 +891,9 @@ select:focus-visible {
   align-items: center;
   justify-content: center;
   gap: var(--sp-6);
-  height: calc(var(--control-h) - 4px);
+  height: calc(var(--control-h) - 2px);
   padding: 0 var(--sp-12);
-  border-radius: var(--radius-xs);
+  border-radius: 0;
   color: var(--text-2);
   font-size: var(--fs-sm);
   font-weight: 500;
@@ -901,7 +902,7 @@ select:focus-visible {
 }
 
 .segmented-sm .segment {
-  height: calc(var(--control-h-sm) - 4px);
+  height: calc(var(--control-h-sm) - 2px);
   padding: 0 var(--sp-10);
 }
 
@@ -924,7 +925,7 @@ select:focus-visible {
 
 /* Before the thumb is measured (first paint), the choice still shows. */
 .segmented:not(.has-thumb) .segment.is-active {
-  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border-strong));
+  border: 0;
   background: color-mix(in srgb, var(--accent) 16%, var(--surface-3));
   box-shadow: none;
 }
@@ -962,37 +963,41 @@ select:focus-visible {
 
 /* ---------- Page tabs ---------- */
 
-/* Refined underline tabs (Linear-style): subtle hover pill, pill counts, and a sliding accent ink bar. */
+/* Flush filled segmented track: active selection fills the full height and width with zero inset padding. */
 .page-tabs {
   position: relative;
-  display: flex;
+  display: inline-flex;
   align-items: stretch;
-  gap: var(--sp-2);
-  border-bottom: 1px solid var(--border);
+  gap: 0;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  overflow: hidden;
+  scrollbar-width: none;
+}
+
+.page-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .page-tab {
   position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--sp-6);
-  height: var(--control-h);
-  padding: 0 var(--sp-10);
+  height: calc(var(--control-h) - 2px);
+  padding: 0 var(--sp-14);
+  border-radius: 0;
   color: var(--text-3);
-  font-size: var(--fs-ui);
+  font-size: var(--fs-sm);
   font-weight: 500;
   white-space: nowrap;
   transition: color var(--t-fast) var(--ease);
-}
-
-.page-tab::before {
-  content: "";
-  position: absolute;
-  inset: var(--sp-4) 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  transition: background var(--t-fast) var(--ease);
-  pointer-events: none;
 }
 
 .page-tab > * {
@@ -1002,10 +1007,6 @@ select:focus-visible {
 
 .page-tab:hover {
   color: var(--text);
-}
-
-.page-tab:hover::before {
-  background: var(--surface-hover);
 }
 
 .page-tab.is-active {
@@ -1021,7 +1022,7 @@ select:focus-visible {
   height: 16px;
   padding: 0 var(--sp-6);
   border-radius: var(--radius-full);
-  background: var(--surface-3);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text-3);
   font-size: var(--fs-xs);
   font-weight: 500;
@@ -1033,32 +1034,28 @@ select:focus-visible {
 }
 
 .page-tab.is-active .page-tab-count {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--surface-2);
+  color: var(--text-2);
 }
 
 .page-tabs-ink {
   position: absolute;
+  top: 0;
+  bottom: 0;
   left: 0;
-  bottom: -1px;
-  height: 2px;
-  border-radius: var(--radius-full);
-  background: var(--accent);
+  z-index: 0;
+  border-radius: 0;
+  background: var(--surface);
+  box-shadow: none;
+  pointer-events: none;
   transition:
     transform var(--t) var(--ease),
     width var(--t) var(--ease);
 }
 
-/* Before the ink bar is measured (first paint), the active underline still shows. */
-.page-tabs:not(.has-ink) .page-tab.is-active::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 2px;
-  border-radius: var(--radius-full);
-  background: var(--accent);
+/* Before the thumb is measured (first paint), the active tab still shows. */
+.page-tabs:not(.has-ink) .page-tab.is-active {
+  background: var(--surface);
 }
 
 @media (prefers-reduced-motion: reduce) {

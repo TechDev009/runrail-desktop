@@ -2039,7 +2039,7 @@ mod tests {
         let system = EngineStartInput { engine_id: SYSTEM_ENGINE_ID.into(), session_id: SYSTEM_ENGINE_ID.into(), continue_from: None, ..input.clone() };
         let args: Vec<String> = supervisor.launch_command(&system, &root.join("appdata/system/session"), &root.join("config.json")).unwrap().get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
         let at = args.iter().position(|arg| arg == "--threads-dir").expect("threads folder flag");
-        assert_eq!(args[at + 1], root.join("appdata/threads").to_string_lossy());
+    assert_eq!(PathBuf::from(&args[at + 1]), root.join("appdata").join("threads"));
         assert!(!args.iter().any(|arg| arg == "--transcript-dir" || arg == "--checkpoints"));
         let browsing = EngineStartInput { browser_tools: true, browser_any_site: true, ..input.clone() };
         let args: Vec<String> = supervisor.launch_command(&browsing, &root.join("appdata/threads/child"), &root.join("config.json")).unwrap().get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();

@@ -28,6 +28,11 @@ All notable changes to Runrail Desktop will be documented here.
   available.
 - Clarify local plugin installation and count Pi extensions alongside native
   plugins in Settings.
+- Add Orca plugin catalog browsing and approved installs, show installed Orca
+  plugins with their contributions, and open HTML panels in script-only iframes
+  with a capability-gated host bridge.
+- Apply Orca themes to the Runrail theme system and load Orca syntax definitions
+  into the editor.
 
 ## [0.6.0] - 2026-12-19
 

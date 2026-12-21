@@ -57,20 +57,14 @@
   flex: none;
 }
 
-/* Tabs in a toolbar sit on the toolbar's own hairline, their underline on top of it. */
+/* Tabs in a toolbar sit centered inside the toolbar with clean vertical breathing room. */
 .view-toolbar:has(.page-tabs) {
-  padding-top: 0;
-  padding-bottom: 0;
+  padding-top: var(--sp-8);
+  padding-bottom: var(--sp-8);
 }
 
 .view-toolbar .page-tabs {
-  align-self: stretch;
-  border-bottom: 0;
   margin-right: auto;
-}
-
-.view-toolbar .page-tab {
-  height: calc(var(--control-h) + var(--sp-16));
 }
 
 .view-toolbar .search-field {

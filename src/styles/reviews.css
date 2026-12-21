@@ -440,12 +440,7 @@
 }
 
 .reviews-bar .page-tabs {
-  align-self: stretch;
-  border-bottom: 0;
-}
-
-.reviews-bar .page-tab {
-  height: 100%;
+  flex: none;
 }
 
 .reviews-bar .btn {

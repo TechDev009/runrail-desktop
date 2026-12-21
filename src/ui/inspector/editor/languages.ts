@@ -1,5 +1,102 @@
-import { StreamLanguage } from "@codemirror/language"
+import { StreamLanguage, type StreamParser } from "@codemirror/language"
 import type { Extension } from "@codemirror/state"
+
+export interface OrcaSyntaxRegistration {
+  readonly id: string
+  readonly scopeName: string
+  readonly extensions: readonly string[]
+  readonly filenames: readonly string[]
+  readonly grammar?: unknown
+}
+
+interface CompiledOrcaRule {
+  readonly regex: RegExp
+  readonly token: string
+}
+
+const orcaByExt = new Map<string, Extension>()
+const orcaByFilename = new Map<string, Extension>()
+
+function mapTextMateScope(scope: string): string {
+  const s = scope.toLowerCase()
+  if (s.includes("comment")) return "comment"
+  if (s.includes("string")) return "string"
+  if (s.includes("keyword") || s.includes("storage")) return "keyword"
+  if (s.includes("constant.numeric")) return "number"
+  if (s.includes("constant")) return "atom"
+  if (s.includes("entity.name.type") || s.includes("support.type")) return "typeName"
+  if (s.includes("entity.name.function") || s.includes("support.function")) return "variableName"
+  if (s.includes("variable")) return "variableName"
+  if (s.includes("operator")) return "operator"
+  return "propertyName"
+}
+
+function compileTextMateRules(grammar: unknown): CompiledOrcaRule[] {
+  if (typeof grammar !== "object" || grammar === null) return []
+  const root = grammar as { patterns?: unknown; repository?: unknown }
+  const rawPatterns: unknown[] = []
+  if (Array.isArray(root.patterns)) rawPatterns.push(...root.patterns)
+  if (typeof root.repository === "object" && root.repository !== null) {
+    for (const entry of Object.values(root.repository as Record<string, unknown>)) {
+      if (typeof entry === "object" && entry !== null) {
+        rawPatterns.push(entry)
+        if (Array.isArray((entry as { patterns?: unknown }).patterns)) {
+          rawPatterns.push(...((entry as { patterns: unknown[] }).patterns))
+        }
+      }
+    }
+  }
+  const rules: CompiledOrcaRule[] = []
+  for (const item of rawPatterns.slice(0, 64)) {
+    if (typeof item !== "object" || item === null) continue
+    const rec = item as { match?: unknown; name?: unknown }
+    if (typeof rec.match !== "string" || typeof rec.name !== "string") continue
+    if (rec.match.length === 0 || rec.match.length > 256) continue
+    try {
+      rules.push({ regex: new RegExp(`^(?:${rec.match})`), token: mapTextMateScope(rec.name) })
+    } catch {
+      // Skip PCRE/Oniguruma patterns that are not valid JS regexes.
+    }
+  }
+  return rules
+}
+
+function buildOrcaStreamLanguage(grammar: unknown): Extension {
+  const rules = compileTextMateRules(grammar)
+  const parser: StreamParser<null> = {
+    token(stream) {
+      if (stream.eatSpace()) return null
+      for (const rule of rules) {
+        if (stream.match(rule.regex)) return rule.token
+      }
+      if (stream.match(/^"(?:[^"\\]|\\.)*"/) || stream.match(/^'(?:[^'\\]|\\.)*'/)) return "string"
+      if (stream.match(/^\/\/.*$/)) return "comment"
+      if (stream.match(/^\d+(?:\.\d+)?/)) return "number"
+      stream.next()
+      return null
+    },
+  }
+  return StreamLanguage.define(parser)
+}
+
+/** Register an Orca plugin syntax grammar for CodeMirror highlighting. */
+export function registerOrcaSyntax(spec: OrcaSyntaxRegistration): void {
+  const extension = buildOrcaStreamLanguage(spec.grammar)
+  for (const rawExt of spec.extensions) {
+    const clean = rawExt.replace(/^\./, "").toLowerCase()
+    if (clean.length > 0) orcaByExt.set(clean, extension)
+  }
+  for (const rawFile of spec.filenames) {
+    const clean = rawFile.toLowerCase()
+    if (clean.length > 0) orcaByFilename.set(clean, extension)
+  }
+}
+
+/** Clear dynamically registered Orca syntaxes (for reload or tests). */
+export function clearOrcaSyntaxes(): void {
+  orcaByExt.clear()
+  orcaByFilename.clear()
+}
 
 const JSON_FILENAMES = new Set(["bun.lock", "flake.lock", "composer.lock", "package-lock.json", ".eslintrc", ".prettierrc", ".babelrc", ".swcrc", "tsconfig.json", "jsconfig.json"])
 const TOML_FILENAMES = new Set(["cargo.lock", "poetry.lock", "uv.lock", "pipfile.lock", "pipfile"])
@@ -270,7 +367,11 @@ export async function languageFor(path: string): Promise<Extension> {
       return StreamLanguage.define((await import("@codemirror/legacy-modes/mode/gherkin")).gherkin)
     case "pp":
       return StreamLanguage.define((await import("@codemirror/legacy-modes/mode/puppet")).puppet)
-    default:
-      return []
+    default: {
+      const byFile = orcaByFilename.get(name)
+      if (byFile !== undefined) return byFile
+      const byExt = ext.length > 0 ? orcaByExt.get(ext) : undefined
+      return byExt ?? []
+    }
   }
 }

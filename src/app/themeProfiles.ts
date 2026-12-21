@@ -340,3 +340,97 @@ export function downloadThemeFile(profile: ThemeProfile): void {
   anchor.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 0)
 }
+
+export interface ParsedOrcaTheme {
+  readonly name: string
+  readonly appearance: "dark" | "light"
+  readonly seedColor: string
+}
+
+const ORCA_ACCENT_KEYS = [
+  "accent",
+  "primary",
+  "button.background",
+  "focusBorder",
+  "textLink.foreground",
+  "activityBarBadge.background",
+  "statusBar.background",
+  "terminal.ansiBlue",
+] as const
+
+function extractSixHex(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined
+  const trimmed = value.trim()
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed.toLowerCase()
+  if (/^#[0-9a-fA-F]{8}$/.test(trimmed)) return trimmed.slice(0, 7).toLowerCase()
+  if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
+    return `#${trimmed[1]}${trimmed[1]}${trimmed[2]}${trimmed[2]}${trimmed[3]}${trimmed[3]}`.toLowerCase()
+  }
+  return undefined
+}
+
+/** Parse an Orca / VS Code theme JSON object into a Runrail seed color + appearance. */
+export function parseOrcaThemeJson(value: unknown, fallbackName = "Orca Theme"): ParsedOrcaTheme | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined
+  const record = value as Record<string, unknown>
+  const colors = typeof record.colors === "object" && record.colors !== null && !Array.isArray(record.colors)
+    ? (record.colors as Record<string, unknown>)
+    : {}
+  const name = typeof record.name === "string" && record.name.trim().length > 0
+    ? record.name.trim().slice(0, MAX_NAME_LENGTH)
+    : fallbackName.slice(0, MAX_NAME_LENGTH)
+
+  let seedColor: string | undefined
+  for (const key of ORCA_ACCENT_KEYS) {
+    seedColor = extractSixHex(colors[key])
+    if (seedColor !== undefined) break
+  }
+  if (seedColor === undefined) {
+    const bgHex = extractSixHex(colors.background ?? colors["editor.background"])
+    seedColor = bgHex ?? DEFAULT_THEME_SEED
+  }
+
+  let appearance: "dark" | "light" = "dark"
+  if (record.type === "light" || record.appearance === "light" || record.uiTheme === "vs") {
+    appearance = "light"
+  } else if (record.type === "dark" || record.appearance === "dark" || record.uiTheme === "vs-dark") {
+    appearance = "dark"
+  } else {
+    const bgHex = extractSixHex(colors.background ?? colors["editor.background"])
+    if (bgHex !== undefined && luminance(rgbFromHex(bgHex)) > 0.45) {
+      appearance = "light"
+    }
+  }
+
+  return { name, appearance, seedColor }
+}
+
+/** Convert an Orca plugin theme JSON text into a persisted Runrail `ThemeProfile`. */
+export function themeProfileFromOrcaTheme(
+  pluginId: string,
+  themeId: string,
+  jsonText: string,
+  fallbackName?: string,
+  now = Date.now(),
+): { readonly profile: ThemeProfile; readonly appearance: "dark" | "light" } | undefined {
+  let raw: unknown
+  try {
+    raw = JSON.parse(jsonText) as unknown
+  } catch {
+    return undefined
+  }
+  const parsed = parseOrcaThemeJson(raw, fallbackName ?? themeId)
+  if (parsed === undefined) return undefined
+  const safeId = `orca-${pluginId}-${themeId}`.replace(/[^A-Za-z0-9._-]+/g, "-").slice(0, 120)
+  return {
+    appearance: parsed.appearance,
+    profile: {
+      id: safeId,
+      name: parsed.name,
+      palette: "default",
+      seedColor: parsed.seedColor,
+      createdAt: now,
+      updatedAt: now,
+    },
+  }
+}

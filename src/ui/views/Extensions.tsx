@@ -1,13 +1,38 @@
-import { BookOpen, Box, Ellipsis, FlaskConical, FolderOpen, Play, Plus, Puzzle, RefreshCw, Search, ShieldCheck, SlidersHorizontal, Sparkles, Square, Undo2, X } from "lucide-react"
+import { BookOpen, Box, Ellipsis, FlaskConical, FolderOpen, LayoutPanelLeft, Palette, Play, Plus, Puzzle, RefreshCw, Search, ShieldCheck, SlidersHorizontal, Sparkles, Square, Undo2, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { confirmAction } from "../../app/actions"
 import { invalidateCatalog } from "../../app/catalog"
 import { projectRpc, setSkillEnabled } from "../../app/engines"
-import { toast, useApp } from "../../app/store"
+import { openPluginPanel } from "../../app/panels"
+import { saveThemeProfile, toast, useApp } from "../../app/store"
+import { themeProfileFromOrcaTheme } from "../../app/themeProfiles"
 import { getHost, isUnsupported, toHostError } from "../../host"
 import { fuzzyScore } from "../../lib/fuzzy"
-import { PackageEntrySchema, parseList, parseOr, PiRegistryInstallResponseSchema, PiRegistrySearchResponseSchema, PiRuntimeStatusSchema, PluginEntrySchema, SkillSchema, type PackageEntry, type PiRegistryPackage, type PiRuntimeStatus, type PluginEntry, type Skill } from "../../protocol/schemas"
+import {
+  OrcaAssetResultSchema,
+  OrcaCatalogSearchResponseSchema,
+  OrcaCatalogSourceSchema,
+  OrcaPluginStatusSchema,
+  PackageEntrySchema,
+  parseList,
+  parseOr,
+  PiRegistryInstallResponseSchema,
+  PiRegistrySearchResponseSchema,
+  PiRuntimeStatusSchema,
+  PluginEntrySchema,
+  SkillSchema,
+  type OrcaCatalogPlugin,
+  type OrcaCatalogSource,
+  type OrcaInstalledPlugin,
+  type OrcaPluginStatus,
+  type PackageEntry,
+  type PiRegistryPackage,
+  type PiRuntimeStatus,
+  type PluginEntry,
+  type Skill,
+} from "../../protocol/schemas"
 import { Button, cx, EmptyState, IconButton, Menu, Select, Spinner, Tabs, Toggle } from "../common"
+import { registerOrcaSyntax } from "../inspector/editor/languages"
 
 /**
  * Extensions: plugins and packages for a project, with install, update, rollback,
@@ -318,6 +343,14 @@ function PiMark() {
   )
 }
 
+function OrcaMark() {
+  return (
+    <span className="pi-mark" title="Orca plugin" aria-label="Orca plugin">
+      Orca
+    </span>
+  )
+}
+
 function PluginIcon({ src, fallback }: { readonly src?: string | undefined; readonly fallback: ReactNode }) {
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -345,6 +378,7 @@ function parsePiPackageDisplay(source: string): { readonly displayName: string; 
 }
 
 type PluginsSubTab = "installed" | "marketplace"
+type MarketplaceSource = "pi" | "orca"
 
 function Plugins({
   projectId,
@@ -361,12 +395,25 @@ function Plugins({
   readonly onInstallOpenChange?: (open: boolean) => void
   readonly onPiCountChange?: (count: number) => void
 }) {
+  const activeThreadId = useApp((state) => state.layout.activeThreadId)
   const [busy, setBusy] = useState<string | undefined>()
   const [pluginsTab, setPluginsTab] = useState<PluginsSubTab>("installed")
+  const [marketSource, setMarketSource] = useState<MarketplaceSource>("pi")
   const [installedQuery, setInstalledQuery] = useState("")
   const [piStatus, setPiStatus] = useState<PiRuntimeStatus | undefined>()
   const [piStatusNonce, setPiStatusNonce] = useState(0)
   const [piActionBusy, setPiActionBusy] = useState<string | undefined>()
+  const [orcaStatus, setOrcaStatus] = useState<OrcaPluginStatus | undefined>()
+  const [orcaActionBusy, setOrcaActionBusy] = useState<string | undefined>()
+  const [orcaQuery, setOrcaQuery] = useState("")
+  const [orcaActiveQuery, setOrcaActiveQuery] = useState("")
+  const [orcaLoading, setOrcaLoading] = useState(false)
+  const [orcaError, setOrcaError] = useState<string | undefined>()
+  const [orcaCatalogs, setOrcaCatalogs] = useState<readonly OrcaCatalogSource[]>([])
+  const [orcaResults, setOrcaResults] = useState<readonly OrcaCatalogPlugin[]>([])
+  const [orcaTotal, setOrcaTotal] = useState(0)
+  const [orcaCatalogUrl, setOrcaCatalogUrl] = useState("")
+  const [orcaCatalogBusy, setOrcaCatalogBusy] = useState(false)
   const [registryQuery, setRegistryQuery] = useState("")
   const [registryActiveQuery, setRegistryActiveQuery] = useState("")
   const [registryLoading, setRegistryLoading] = useState(false)
@@ -377,13 +424,28 @@ function Plugins({
   const [registryHasMore, setRegistryHasMore] = useState(false)
   const [registryInstalling, setRegistryInstalling] = useState<string | undefined>()
   const registrySentinelRef = useRef<HTMLDivElement | null>(null)
+  const orcaSearchSeqRef = useRef(0)
+  const registrySearchSeqRef = useRef(0)
   const visible = useMemo(() => filterBy(listing.items, installedQuery, (item) => `${item.manifest.id} ${item.manifest.description ?? ""}`), [listing.items, installedQuery])
+
+  const packageExtensionPaths = useMemo(() => {
+    const set = new Set<string>()
+    for (const pkg of piStatus?.installedPackages ?? []) {
+      for (const p of pkg.extensionPaths ?? []) set.add(p)
+    }
+    return set
+  }, [piStatus?.installedPackages])
+
+  const unownedActiveExtensions = useMemo(
+    () => (piStatus?.extensions ?? []).filter((ext) => ext.path === undefined || !packageExtensionPaths.has(ext.path)),
+    [piStatus?.extensions, packageExtensionPaths],
+  )
 
   const inactiveDiscovered = useMemo(() => {
     if (piStatus === undefined) return []
     const activePaths = new Set(piStatus.extensions.map((ext) => ext.path).filter((p): p is string => p !== undefined))
-    return piStatus.discovered.filter((p) => !activePaths.has(p))
-  }, [piStatus])
+    return piStatus.discovered.filter((p) => !activePaths.has(p) && !packageExtensionPaths.has(p))
+  }, [piStatus, packageExtensionPaths])
 
   const filteredInstalledPackages = useMemo(() => {
     const list = piStatus?.installedPackages ?? []
@@ -394,8 +456,8 @@ function Plugins({
   }, [piStatus?.installedPackages, installedQuery])
 
   const filteredActiveExtensions = useMemo(
-    () => filterBy(piStatus?.extensions ?? [], installedQuery, (ext) => `${ext.id} ${ext.path ?? ""}`),
-    [piStatus?.extensions, installedQuery],
+    () => filterBy(unownedActiveExtensions, installedQuery, (ext) => `${ext.id} ${ext.path ?? ""}`),
+    [unownedActiveExtensions, installedQuery],
   )
 
   const filteredDiscovered = useMemo(
@@ -403,7 +465,18 @@ function Plugins({
     [inactiveDiscovered, installedQuery],
   )
 
-  const piCount = (piStatus?.installedPackages.length ?? 0) + (piStatus?.extensions.length ?? 0) + inactiveDiscovered.length
+  const filteredOrcaPlugins = useMemo(
+    () =>
+      filterBy(
+        orcaStatus?.plugins ?? [],
+        installedQuery,
+        (item) => `${item.manifest.name} ${item.id} ${item.manifest.description ?? ""} ${item.manifest.execution} ${item.scope}`,
+      ),
+    [orcaStatus?.plugins, installedQuery],
+  )
+
+  const orcaCount = orcaStatus?.plugins.length ?? 0
+  const piCount = (piStatus?.installedPackages.length ?? 0) + unownedActiveExtensions.length + inactiveDiscovered.length + orcaCount
   const installedCount = piCount + listing.items.length
 
   useEffect(() => {
@@ -421,10 +494,218 @@ function Plugins({
         // Status is an optional readout; older engines can lack this RPC method.
         if (live) setPiStatus(undefined)
       })
+    projectRpc(projectId, "plugin.orca.status")
+      .then((value) => {
+        if (!live) return
+        const parsed = parseOr(OrcaPluginStatusSchema, value)
+        setOrcaStatus(parsed)
+        if (parsed !== undefined) {
+          for (const syntax of parsed.syntaxes) {
+            void projectRpc(projectId, "plugin.orca.asset", { pluginId: syntax.pluginId, path: syntax.path })
+              .then((assetRaw) => {
+                const asset = parseOr(OrcaAssetResultSchema, assetRaw)
+                if (asset === undefined) return
+                try {
+                  registerOrcaSyntax({
+                    id: syntax.id,
+                    scopeName: syntax.scopeName,
+                    extensions: syntax.extensions,
+                    filenames: syntax.filenames,
+                    grammar: JSON.parse(asset.content) as unknown,
+                  })
+                } catch {
+                  // Ignore malformed TextMate grammar files.
+                }
+              })
+              .catch(() => undefined)
+          }
+        }
+      })
+      .catch(() => {
+        if (live) setOrcaStatus(undefined)
+      })
     return () => {
       live = false
     }
   }, [projectId, piStatusNonce])
+
+  const searchOrcaCatalog = useCallback(async (searchText: string): Promise<void> => {
+    const trimmed = searchText.trim()
+    if (trimmed.length < 2) {
+      orcaSearchSeqRef.current += 1
+      setOrcaResults([])
+      setOrcaTotal(0)
+      setOrcaActiveQuery("")
+      setOrcaError(undefined)
+      setOrcaLoading(false)
+      return
+    }
+    const seq = (orcaSearchSeqRef.current += 1)
+    setOrcaLoading(true)
+    setOrcaError(undefined)
+    setOrcaActiveQuery(trimmed)
+    try {
+      const raw = await projectRpc(projectId, "plugin.orca.catalog.search", { query: trimmed, size: 30 })
+      if (seq !== orcaSearchSeqRef.current) return
+      const parsed = parseOr(OrcaCatalogSearchResponseSchema, raw)
+      if (parsed === undefined) {
+        setOrcaError("Orca catalog search returned an unexpected response.")
+        setOrcaResults([])
+        setOrcaTotal(0)
+        return
+      }
+      setOrcaCatalogs(parsed.catalogs)
+      setOrcaResults(parsed.plugins)
+      setOrcaTotal(parsed.total)
+    } catch (error) {
+      if (seq !== orcaSearchSeqRef.current) return
+      setOrcaError(explain(error))
+      setOrcaResults([])
+      setOrcaTotal(0)
+    } finally {
+      if (seq === orcaSearchSeqRef.current) setOrcaLoading(false)
+    }
+  }, [projectId])
+
+  useEffect(() => {
+    if (pluginsTab !== "marketplace" || marketSource !== "orca") return
+    let live = true
+    void projectRpc(projectId, "plugin.orca.catalog.list")
+      .then((raw) => {
+        if (!live) return
+        const list = typeof raw === "object" && raw !== null && "catalogs" in raw ? (raw as { catalogs?: unknown }).catalogs : undefined
+        setOrcaCatalogs(parseList(OrcaCatalogSourceSchema, list))
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [pluginsTab, marketSource, projectId])
+
+  useEffect(() => {
+    if (pluginsTab !== "marketplace" || marketSource !== "orca") return
+    const trimmed = orcaQuery.trim()
+    if (trimmed.length < 2) {
+      orcaSearchSeqRef.current += 1
+      setOrcaResults([])
+      setOrcaTotal(0)
+      setOrcaActiveQuery("")
+      setOrcaError(undefined)
+      setOrcaLoading(false)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      void searchOrcaCatalog(trimmed)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [pluginsTab, marketSource, orcaQuery, searchOrcaCatalog])
+
+  const installOrcaCatalogPlugin = (plugin: OrcaCatalogPlugin): void => {
+    confirmAction({
+      title: `Install Orca plugin ${plugin.name}?`,
+      body: `Installs ${plugin.id} v${plugin.latest.version} pinned to commit ${plugin.latest.commit.slice(0, 10)} (sha256:${plugin.latest.contentHash.slice(0, 12)}…) into this project.`,
+      confirm: "Install",
+      danger: true,
+      onConfirm: () => {
+        setOrcaActionBusy(`install:${plugin.id}`)
+        void projectRpc(projectId, "plugin.orca.install", {
+          source: {
+            kind: "git",
+            url: plugin.source.url,
+            ...(plugin.source.ref === undefined ? {} : { ref: plugin.source.ref }),
+            ...(plugin.source.path === undefined ? {} : { path: plugin.source.path }),
+            commit: plugin.latest.commit,
+            expectedContentHash: plugin.latest.contentHash,
+          },
+          scope: "project",
+          approvalGranted: true,
+        })
+          .then(() => {
+            toast("success", `Installed Orca plugin ${plugin.name}`)
+            invalidateCatalog(projectId)
+            setPiStatusNonce((n) => n + 1)
+          })
+          .catch((error: unknown) => toast("error", explain(error)))
+          .finally(() => setOrcaActionBusy(undefined))
+      },
+    })
+  }
+
+  const toggleOrcaPlugin = (item: OrcaInstalledPlugin, enabled: boolean): void => {
+    const run = (): void => {
+      setOrcaActionBusy(`toggle:${item.id}`)
+      void projectRpc(projectId, enabled ? "plugin.orca.enable" : "plugin.orca.disable", {
+        id: item.id,
+        scope: item.scope,
+        approvalGranted: true,
+      })
+        .then(() => {
+          toast("success", `${item.manifest.name} ${enabled ? "enabled" : "disabled"}`)
+          invalidateCatalog(projectId)
+          setPiStatusNonce((n) => n + 1)
+        })
+        .catch((error: unknown) => toast("error", explain(error)))
+        .finally(() => setOrcaActionBusy(undefined))
+    }
+    if (enabled) {
+      confirmAction({
+        title: `Enable ${item.manifest.name}?`,
+        body: `Enables Orca plugin ${item.id} (${item.manifest.execution})${item.manifest.capabilities.length > 0 ? ` with capabilities: ${item.manifest.capabilities.join(", ")}` : ""}.`,
+        confirm: "Enable",
+        danger: true,
+        onConfirm: run,
+      })
+    } else {
+      run()
+    }
+  }
+
+  const uninstallOrcaPlugin = (item: OrcaInstalledPlugin): void => {
+    confirmAction({
+      title: `Uninstall ${item.manifest.name}?`,
+      body: `Removes Orca plugin ${item.id} and its local plugin storage from this ${item.scope === "project" ? "project" : "user"} store.`,
+      confirm: "Uninstall",
+      danger: true,
+      onConfirm: () => {
+        setOrcaActionBusy(`uninstall:${item.id}`)
+        void projectRpc(projectId, "plugin.orca.uninstall", {
+          id: item.id,
+          scope: item.scope,
+          approvalGranted: true,
+        })
+          .then(() => {
+            toast("success", `Uninstalled ${item.manifest.name}`)
+            invalidateCatalog(projectId)
+            setPiStatusNonce((n) => n + 1)
+          })
+          .catch((error: unknown) => toast("error", explain(error)))
+          .finally(() => setOrcaActionBusy(undefined))
+      },
+    })
+  }
+
+  const applyOrcaTheme = async (pluginId: string, themeId: string, label: string, path: string): Promise<void> => {
+    setOrcaActionBusy(`theme:${pluginId}:${themeId}`)
+    try {
+      const raw = await projectRpc(projectId, "plugin.orca.asset", { pluginId, path })
+      const asset = parseOr(OrcaAssetResultSchema, raw)
+      if (asset === undefined) {
+        toast("error", "Theme asset could not be read.")
+        return
+      }
+      const mapped = themeProfileFromOrcaTheme(pluginId, themeId, asset.content, label)
+      if (mapped === undefined) {
+        toast("error", "Orca theme JSON is not in a recognized format.")
+        return
+      }
+      saveThemeProfile(mapped.profile, true)
+      toast("success", `Applied Orca theme “${mapped.profile.name}”`)
+    } catch (error) {
+      toast("error", explain(error))
+    } finally {
+      setOrcaActionBusy(undefined)
+    }
+  }
 
   const runPiAction = async (key: string, method: string, params: Record<string, unknown>, done: string): Promise<void> => {
     setPiActionBusy(key)
@@ -445,14 +726,17 @@ function Plugins({
     const append = options?.append === true
     if (trimmed.length < 2) {
       if (!append) {
+        registrySearchSeqRef.current += 1
         setRegistryPackages([])
         setRegistryTotal(0)
         setRegistryHasMore(false)
         setRegistryActiveQuery("")
         setRegistryError(undefined)
+        setRegistryLoading(false)
       }
       return
     }
+    const seq = append ? registrySearchSeqRef.current : (registrySearchSeqRef.current += 1)
     if (append) {
       setRegistryLoadingMore(true)
     } else {
@@ -466,6 +750,7 @@ function Plugins({
         PiRegistrySearchResponseSchema,
         await projectRpc(projectId, "plugin.pi.registry.search", { query: trimmed, size: 20, from }),
       )
+      if (seq !== registrySearchSeqRef.current) return
       if (response === undefined) {
         if (!append) {
           setRegistryError("Registry search returned an unexpected response.")
@@ -479,15 +764,17 @@ function Plugins({
       }
       setRegistryTotal(response.total)
       if (append) {
-        const seen = new Set(registryPackages.map((pkg) => pkg.name))
-        const merged = [...registryPackages, ...response.packages.filter((pkg) => !seen.has(pkg.name))]
-        setRegistryPackages(merged)
+        setRegistryPackages((prev) => {
+          const seen = new Set(prev.map((pkg) => pkg.name))
+          return [...prev, ...response.packages.filter((pkg) => !seen.has(pkg.name))]
+        })
         setRegistryHasMore(response.packages.length > 0 && from + response.packages.length < response.total)
       } else {
         setRegistryPackages(response.packages)
         setRegistryHasMore(response.packages.length > 0 && response.packages.length < response.total)
       }
     } catch (error) {
+      if (seq !== registrySearchSeqRef.current) return
       if (!append) {
         setRegistryError(explain(error))
         setRegistryPackages([])
@@ -498,10 +785,31 @@ function Plugins({
         setRegistryHasMore(false)
       }
     } finally {
-      setRegistryLoading(false)
-      setRegistryLoadingMore(false)
+      if (seq === registrySearchSeqRef.current) {
+        setRegistryLoading(false)
+        setRegistryLoadingMore(false)
+      }
     }
-  }, [projectId, registryPackages])
+  }, [projectId])
+
+  useEffect(() => {
+    if (pluginsTab !== "marketplace" || marketSource !== "pi") return
+    const trimmed = registryQuery.trim()
+    if (trimmed.length < 2) {
+      registrySearchSeqRef.current += 1
+      setRegistryPackages([])
+      setRegistryTotal(0)
+      setRegistryHasMore(false)
+      setRegistryActiveQuery("")
+      setRegistryError(undefined)
+      setRegistryLoading(false)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      void searchRegistry(trimmed)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [pluginsTab, marketSource, registryQuery, searchRegistry])
 
   const loadMoreRegistry = useCallback((): void => {
     if (registryLoading || registryLoadingMore || !registryHasMore || registryActiveQuery.length < 2) return
@@ -590,6 +898,52 @@ function Plugins({
       danger: true,
       onConfirm: () => void runPiAction(`activate:${path}`, "plugin.pi.activate", { path, approvalGranted: true }, `Activated ${path}`),
     })
+  }
+
+  const activatePiPackage = (source: string, displayName: string, paths: readonly string[]): void => {
+    const busyKey = `activate-pkg:${source}`
+    confirmAction({
+      title: `Activate ${displayName}?`,
+      body: `This loads and runs ${paths.length === 1 ? paths[0]! : `${paths.length} extension entrypoints from ${displayName}`} inside the Runrail native engine as your user. Continue only if you trust this package.`,
+      confirm: "Activate",
+      danger: true,
+      onConfirm: () => {
+        setPiActionBusy(busyKey)
+        void (async () => {
+          try {
+            for (const path of paths) {
+              await projectRpc(projectId, "plugin.pi.activate", { path, approvalGranted: true })
+            }
+            toast("success", `Activated ${displayName}`)
+            invalidateCatalog(projectId)
+            setPiStatusNonce((n) => n + 1)
+          } catch (error) {
+            toast("error", explain(error))
+          } finally {
+            setPiActionBusy(undefined)
+          }
+        })()
+      },
+    })
+  }
+
+  const deactivatePiPackage = (source: string, displayName: string, activeIds: readonly string[]): void => {
+    const busyKey = `deactivate-pkg:${source}`
+    setPiActionBusy(busyKey)
+    void (async () => {
+      try {
+        for (const id of activeIds) {
+          await projectRpc(projectId, "plugin.pi.deactivate", { id })
+        }
+        toast("success", `Deactivated ${displayName}`)
+        invalidateCatalog(projectId)
+        setPiStatusNonce((n) => n + 1)
+      } catch (error) {
+        toast("error", explain(error))
+      } finally {
+        setPiActionBusy(undefined)
+      }
+    })()
   }
 
   const mutate = async (id: string, method: string, params: Record<string, unknown>, done: string): Promise<void> => {
@@ -709,8 +1063,12 @@ function Plugins({
           {filteredInstalledPackages.map((pkg) => {
             const { displayName, version: parsedVersion, origin } = parsePiPackageDisplay(pkg.source)
             const version = pkg.version ?? parsedVersion
+            const entryPaths = pkg.extensionPaths ?? []
+            const activeExts = (piStatus?.extensions ?? []).filter((ext) => ext.path !== undefined && entryPaths.includes(ext.path))
+            const isActive = activeExts.length > 0
             const uninstallKey = `uninstall:${pkg.scope}:${pkg.source}`
             const uninstalling = piActionBusy === uninstallKey
+            const toggling = piActionBusy === `activate-pkg:${pkg.source}` || piActionBusy === `deactivate-pkg:${pkg.source}`
             return (
               <div key={`pkg-${pkg.scope}-${pkg.source}`} className="integrations-card" role="listitem">
                 <div className="integrations-card-top">
@@ -722,6 +1080,7 @@ function Plugins({
                       <strong>{displayName}</strong>
                       <PiMark />
                       {version !== undefined && <span className="ext-version">v{version}</span>}
+                      {isActive && <span className="integrations-state is-ok">Active</span>}
                     </div>
                     <span className="integrations-line integrations-line-clamp">
                       {pkg.description !== undefined ? `${pkg.description} · ${origin}` : origin}
@@ -729,6 +1088,20 @@ function Plugins({
                   </div>
                   <div className="integrations-actions">
                     <span className="integrations-state">{pkg.scope === "project" ? "Project" : "Global"}</span>
+                    {piStatus?.available && entryPaths.length > 0 && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        loading={toggling}
+                        disabled={piActionBusy !== undefined}
+                        onClick={() => isActive
+                          ? deactivatePiPackage(pkg.source, displayName, activeExts.map((ext) => ext.id))
+                          : activatePiPackage(pkg.source, displayName, entryPaths)
+                        }
+                      >
+                        {isActive ? "Deactivate" : "Activate"}
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="secondary"
@@ -804,13 +1177,276 @@ function Plugins({
           ))}
         </div>
       )}
-      {pluginsTab === "installed" && installedQuery.trim().length > 0 && filteredInstalledPackages.length === 0 && filteredActiveExtensions.length === 0 && filteredDiscovered.length === 0 && visible.length === 0 && (
+      {pluginsTab === "installed" && filteredOrcaPlugins.length > 0 && (
+        <div className="integrations-grid" role="list" aria-label="Installed Orca plugins" style={{ marginTop: "var(--sp-8)" }}>
+          {filteredOrcaPlugins.map((item) => {
+            const working = orcaActionBusy !== undefined && orcaActionBusy.includes(item.id)
+            const htmlPanels = item.manifest.contributes.panels.filter((p) => p.ui === "html")
+            return (
+              <div key={`orca-${item.scope}-${item.id}`} className={cx("integrations-card", !item.enabled && "is-disabled")} role="listitem">
+                <div className="integrations-card-top">
+                  <div className="integrations-logo">
+                    <Puzzle size={14} />
+                  </div>
+                  <div className="integrations-card-title">
+                    <div className="integrations-card-heading">
+                      <strong>{item.manifest.name}</strong>
+                      <OrcaMark />
+                      <span className="ext-version">v{item.manifest.version}</span>
+                      <span className="pill">{item.manifest.execution}</span>
+                      <span className={cx("pill", item.compatibility.level === "supported" ? "is-ok" : "is-warn")}>
+                        {item.compatibility.level === "supported" ? "Supported" : "Partial"}
+                      </span>
+                    </div>
+                    {item.manifest.description !== undefined && (
+                      <span className="integrations-line integrations-line-clamp">{item.manifest.description}</span>
+                    )}
+                    <div className="ext-caps" style={{ flexWrap: "wrap", marginTop: "var(--sp-4)" }}>
+                      {item.manifest.contributes.themes.length > 0 && <span className="chip">{item.manifest.contributes.themes.length} theme</span>}
+                      {item.manifest.contributes.syntaxes.length > 0 && <span className="chip">{item.manifest.contributes.syntaxes.length} syntax</span>}
+                      {item.manifest.contributes.mcpServers.length > 0 && <span className="chip">{item.manifest.contributes.mcpServers.length} MCP</span>}
+                      {item.manifest.contributes.agentHarnesses.length > 0 && <span className="chip">{item.manifest.contributes.agentHarnesses.length} CLI adapter (terminal only)</span>}
+                      {htmlPanels.length > 0 && <span className="chip">{htmlPanels.length} panel</span>}
+                    </div>
+                  </div>
+                  <div className="integrations-actions">
+                    {item.enabled && item.manifest.contributes.themes[0] !== undefined && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon={<Palette size={13} />}
+                        disabled={working}
+                        onClick={() => {
+                          const t = item.manifest.contributes.themes[0]!
+                          void applyOrcaTheme(item.id, t.id, t.label, t.path)
+                        }}
+                      >
+                        Apply theme
+                      </Button>
+                    )}
+                    {item.enabled && htmlPanels[0] !== undefined && activeThreadId !== undefined && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon={<LayoutPanelLeft size={13} />}
+                        disabled={working}
+                        onClick={() => {
+                          const p = htmlPanels[0]!
+                          openPluginPanel(activeThreadId, { pluginId: item.id, panelId: p.id, title: p.title })
+                        }}
+                      >
+                        Open panel
+                      </Button>
+                    )}
+                    <Toggle
+                      label={`${item.enabled ? "Disable" : "Enable"} ${item.manifest.name}`}
+                      checked={item.enabled}
+                      disabled={working}
+                      onChange={(enabled) => toggleOrcaPlugin(item, enabled)}
+                    />
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={working}
+                      onClick={() => uninstallOrcaPlugin(item)}
+                    >
+                      Uninstall
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {pluginsTab === "installed" && installedQuery.trim().length > 0 && filteredInstalledPackages.length === 0 && filteredActiveExtensions.length === 0 && filteredDiscovered.length === 0 && filteredOrcaPlugins.length === 0 && visible.length === 0 && (
         <div className="entry-empty">
           <Search size={16} />
           <span>No installed plugins match “{installedQuery.trim()}”.</span>
         </div>
       )}
       {pluginsTab === "marketplace" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-10)" }}>
+          <Tabs
+            label="Marketplace source"
+            value={marketSource}
+            onChange={setMarketSource}
+            options={[
+              { value: "pi", label: "Pi (npm)" },
+              { value: "orca", label: "Orca (Git catalogs)" },
+            ]}
+          />
+          {marketSource === "orca" && (
+            <div className="ext-card" role="region" aria-label="Orca plugin catalogs" style={{ flexDirection: "column", alignItems: "stretch", gap: "var(--sp-12)" }}>
+              <form
+                style={{ display: "flex", alignItems: "center", gap: "var(--sp-8)" }}
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void searchOrcaCatalog(orcaQuery)
+                }}
+              >
+                <div className="search-field" style={{ flex: 1 }}>
+                  <Search size={14} />
+                  <input
+                    value={orcaQuery}
+                    placeholder="Search Orca themes, syntaxes, MCP servers, sandboxed panels…"
+                    aria-label="Search Orca plugin catalogs"
+                    maxLength={200}
+                    onChange={(event) => setOrcaQuery(event.target.value)}
+                  />
+                  {orcaQuery.length > 0 && (
+                    <button
+                      type="button"
+                      className="search-clear"
+                      aria-label="Clear Orca search"
+                      onClick={() => {
+                        setOrcaQuery("")
+                        setOrcaResults([])
+                        setOrcaTotal(0)
+                        setOrcaActiveQuery("")
+                        setOrcaError(undefined)
+                      }}
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+                <Button size="sm" variant="primary" type="submit" loading={orcaLoading} disabled={orcaQuery.trim().length < 2}>
+                  Search
+                </Button>
+              </form>
+              <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-6)" }}>
+                {orcaCatalogs.map((cat) => (
+                  <span key={cat.id} className="chip" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-4)" }}>
+                    {cat.name}
+                    {!cat.builtIn && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${cat.name}`}
+                        style={{ background: "none", border: 0, padding: 0, cursor: "pointer", color: "inherit" }}
+                        onClick={() => {
+                          setOrcaCatalogBusy(true)
+                          void projectRpc(projectId, "plugin.orca.catalog.remove", { id: cat.id })
+                            .then((raw) => {
+                              const list = typeof raw === "object" && raw !== null && "catalogs" in raw ? (raw as { catalogs?: unknown }).catalogs : undefined
+                              if (list !== undefined) setOrcaCatalogs(parseList(OrcaCatalogSourceSchema, list))
+                              if (orcaQuery.trim().length >= 2) return searchOrcaCatalog(orcaQuery)
+                            })
+                            .catch((error: unknown) => toast("error", explain(error)))
+                            .finally(() => setOrcaCatalogBusy(false))
+                        }}
+                      >
+                        <X size={11} />
+                      </button>
+                    )}
+                  </span>
+                ))}
+                <form
+                  style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-6)", marginLeft: "auto" }}
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    const trimmed = orcaCatalogUrl.trim()
+                    if (trimmed.length === 0) return
+                    setOrcaCatalogBusy(true)
+                    void projectRpc(projectId, "plugin.orca.catalog.add", { url: trimmed })
+                      .then((raw) => {
+                        setOrcaCatalogUrl("")
+                        toast("success", "Added Orca catalog")
+                        const list = typeof raw === "object" && raw !== null && "catalogs" in raw ? (raw as { catalogs?: unknown }).catalogs : undefined
+                        if (list !== undefined) setOrcaCatalogs(parseList(OrcaCatalogSourceSchema, list))
+                        if (orcaQuery.trim().length >= 2) return searchOrcaCatalog(orcaQuery)
+                      })
+                      .catch((error: unknown) => toast("error", explain(error)))
+                      .finally(() => setOrcaCatalogBusy(false))
+                  }}
+                >
+                  <input
+                    className="input"
+                    value={orcaCatalogUrl}
+                    placeholder="Add custom https catalog repo URL…"
+                    aria-label="Custom Orca catalog URL"
+                    style={{ width: 240, height: 28 }}
+                    onChange={(event) => setOrcaCatalogUrl(event.target.value)}
+                  />
+                  <Button size="sm" variant="secondary" type="submit" loading={orcaCatalogBusy} disabled={orcaCatalogUrl.trim().length === 0}>
+                    Add catalog
+                  </Button>
+                </form>
+              </div>
+              {orcaQuery.trim().length < 2 && !orcaLoading && orcaError === undefined && (
+                <p className="ext-desc" style={{ margin: 0 }}>
+                  Type at least 2 characters to search Orca plugin catalogs.
+                </p>
+              )}
+              {orcaLoading && orcaResults.length === 0 && (
+                <div className="pane-loading">
+                  <Spinner size={12} /> Searching Orca plugin catalogs…
+                </div>
+              )}
+              {orcaError !== undefined && (
+                <p className="ext-desc" style={{ color: "var(--red)", margin: 0 }}>{orcaError}</p>
+              )}
+              {orcaActiveQuery.length >= 2 && !orcaLoading && orcaError === undefined && orcaResults.length === 0 && (
+                <p className="ext-desc" style={{ margin: 0 }}>No Orca plugins matched “{orcaActiveQuery}”.</p>
+              )}
+              {orcaResults.length > 0 && (
+                <>
+                  <p className="ext-desc" style={{ margin: 0 }}>
+                    Showing {orcaResults.length} of {orcaTotal.toLocaleString()} Orca catalog plugins.
+                  </p>
+                  <ul className="ext-list" style={{ margin: 0 }}>
+                    {orcaResults.map((plugin) => {
+                      const installed = (orcaStatus?.plugins ?? []).some((item) => item.id === plugin.id)
+                      const installing = orcaActionBusy === `install:${plugin.id}`
+                      const unsupported = plugin.compatibility === "unsupported"
+                      return (
+                        <li key={plugin.id} className="ext-card">
+                          <div className="ext-icon">
+                            <Puzzle size={15} />
+                          </div>
+                          <div className="ext-main">
+                            <div className="ext-title">
+                              <span className="ext-name">{plugin.name}</span>
+                              <OrcaMark />
+                              <span className="ext-version">v{plugin.latest.version}</span>
+                              {plugin.latest.execution !== undefined && <span className="pill">{plugin.latest.execution}</span>}
+                              <span className={cx("pill", unsupported ? "is-warn" : "is-ok")}>
+                                {unsupported ? "Unsupported (Tier 3)" : "Compatible"}
+                              </span>
+                              {installed && <span className="pill is-ok">Installed</span>}
+                            </div>
+                            {plugin.description !== undefined && <p className="ext-desc">{plugin.description}</p>}
+                            {unsupported && plugin.compatibilityReason !== undefined && (
+                              <p className="ext-desc" style={{ margin: 0 }}>{plugin.compatibilityReason}</p>
+                            )}
+                            {plugin.latest.contributions.length > 0 && (
+                              <div className="ext-caps" style={{ flexWrap: "wrap", marginTop: "var(--sp-4)" }}>
+                                {plugin.latest.contributions.map((kind) => (
+                                  <span key={kind} className="chip">{kind}</span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                          <div className="ext-actions">
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              loading={installing}
+                              disabled={installed || unsupported || orcaActionBusy !== undefined}
+                              onClick={() => installOrcaCatalogPlugin(plugin)}
+                            >
+                              {installed ? "Installed" : unsupported ? "Unsupported" : "Install"}
+                            </Button>
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </>
+              )}
+            </div>
+          )}
+          {marketSource === "pi" && (
         <div className="ext-card" role="region" aria-label="Pi package registry" style={{ flexDirection: "column", alignItems: "stretch", gap: "var(--sp-12)" }}>
           <form
             style={{ display: "flex", alignItems: "center", gap: "var(--sp-8)" }}
@@ -937,6 +1573,8 @@ function Plugins({
                 </div>
               )}
             </>
+          )}
+        </div>
           )}
         </div>
       )}

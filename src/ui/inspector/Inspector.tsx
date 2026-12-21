@@ -1,8 +1,9 @@
-import { FileDiff, FolderTree, Globe, Layers, ListChecks, MessageSquarePlus, Plus, Smartphone, SquareTerminal, TabletSmartphone, X } from "lucide-react"
+import { FileDiff, FolderTree, Globe, Layers, ListChecks, MessageSquarePlus, Plus, Puzzle, Smartphone, SquareTerminal, TabletSmartphone, X } from "lucide-react"
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { refreshBackground, useBackground } from "../../app/background"
 import { useContextBuffers } from "../../app/contextBuffers"
+import { projectRpc } from "../../app/engines"
 import {
   activeTab,
   canAdd,
@@ -12,6 +13,7 @@ import {
   movePanelTab,
   newPanelTab,
   openPanel,
+  openPluginPanel,
   selectPanelTab,
   useLauncherRequest,
 } from "../../app/panels"
@@ -21,11 +23,13 @@ import { useRunningTasks } from "../../app/tasks"
 import { setLayout, useApp } from "../../app/store"
 import { nativeItems, openContextMenu } from "../../lib/contextMenu"
 import { shortcut } from "../../lib/format"
+import { OrcaPluginStatusSchema, parseOr } from "../../protocol/schemas"
 import { cx, IconButton, Kbd, Menu, Resizer, Spinner, type MenuEntry } from "../common"
 import { useGit, useThread } from "../hooks"
 import { BrowserView } from "./BrowserView"
 import { BuffersPane } from "./BuffersPane"
 import { FilesPane } from "./FilesPane"
+import { OrcaPanelPane } from "./OrcaPanelPane"
 import { ReviewPane } from "./ReviewPane"
 import { SimulatorPane } from "./SimulatorPane"
 import { AndroidPane } from "./AndroidPane"
@@ -51,6 +55,7 @@ const KINDS: Readonly<Record<PanelKind, { readonly label: string; readonly icon:
   simulator: { label: "Simulator", icon: (size) => <Smartphone size={size} />, kbd: "mod+shift+s" },
   android: { label: "Android", icon: (size) => <TabletSmartphone size={size} />, kbd: "mod+shift+u" },
   sidechat: { label: "Side chat", icon: (size) => <MessageSquarePlus size={size} /> },
+  plugin: { label: "Plugin", icon: (size) => <Puzzle size={size} /> },
 }
 
 function hostOf(url: string | undefined): string | undefined {
@@ -105,6 +110,11 @@ function Body({ threadId, tab, archived }: { readonly threadId: string; readonly
       return <SideChatPane threadId={threadId} />
     case "browser":
       return <BrowserView key={tab.id} threadId={threadId} tab={tab} />
+    case "plugin":
+      if (tab.pluginId === undefined || tab.panelId === undefined) {
+        return <div className="inspect-empty pad">This plugin panel tab is missing its plugin metadata.</div>
+      }
+      return <OrcaPanelPane key={tab.id} threadId={threadId} pluginId={tab.pluginId} panelId={tab.panelId} {...(tab.title === undefined ? {} : { title: tab.title })} />
     case "terminal":
       if (archived) return <div className="inspect-empty pad">Unarchive this thread to open a terminal.</div>
       return (
@@ -260,6 +270,8 @@ function useTabLook(threadId: string, tab: PanelTab, number: number, many: boole
       const title = page?.title?.trim() || hostOf(url) || "New tab"
       return { title, ...(url === undefined ? {} : { detail: url }), ...(page?.loading === true ? { badge: <Spinner size={12} /> } : {}) }
     }
+    case "plugin":
+      return { title: tab.title?.trim() || tab.panelId || "Plugin", ...(tab.pluginId === undefined ? {} : { detail: `Orca plugin: ${tab.pluginId}` }) }
   }
 }
 
@@ -335,10 +347,37 @@ interface LaunchItem {
   readonly run: () => void
 }
 
-function useLaunchItems(threadId: string): { readonly items: readonly LaunchItem[]; readonly servers: readonly { readonly id: string; readonly label: string; readonly detail: string; readonly run: () => void }[] } {
+function useOrcaPanels(projectId: string | undefined): readonly { readonly pluginId: string; readonly panelId: string; readonly title: string }[] {
+  const [panels, setPanels] = useState<readonly { readonly pluginId: string; readonly panelId: string; readonly title: string }[]>([])
+  useEffect(() => {
+    if (projectId === undefined) return
+    let live = true
+    projectRpc(projectId, "plugin.orca.status")
+      .then((value) => {
+        if (!live) return
+        const parsed = parseOr(OrcaPluginStatusSchema, value)
+        setPanels((parsed?.panels ?? []).map((p) => ({ pluginId: p.pluginId, panelId: p.id, title: p.title })))
+      })
+      .catch(() => {
+        if (live) setPanels([])
+      })
+    return () => {
+      live = false
+    }
+  }, [projectId])
+  return panels
+}
+
+function useLaunchItems(threadId: string): {
+  readonly items: readonly LaunchItem[]
+  readonly pluginPanels: readonly { readonly id: string; readonly label: string; readonly detail: string; readonly run: () => void }[]
+  readonly servers: readonly { readonly id: string; readonly label: string; readonly detail: string; readonly run: () => void }[]
+} {
   const panel = useApp((state) => state.layout.panels[threadId]) ?? { tabs: [] }
-  const archived = useThread(threadId)?.archived === true
+  const thread = useThread(threadId)
+  const archived = thread?.archived === true
   const servers = useBackground((state) => state[threadId]?.servers)
+  const orcaPanels = useOrcaPanels(thread?.projectId)
   const browserRoom = canAdd(panel, "browser")
   // Xcode's simulators run on a Mac, the Android emulator on a Mac or Linux; the preview stands in for either.
   const simulators = useApp((state) => state.platform === "macos" || state.platform === "browser")
@@ -354,6 +393,12 @@ function useLaunchItems(threadId: string): { readonly items: readonly LaunchItem
       ...(emulators ? [{ id: "android", kind: "android" as const, label: "Android Emulator", kbd: "mod+shift+u", disabled: false, run: () => openPanel(threadId, "android") }] : []),
       { id: "sidechat", kind: "sidechat", label: "Side chat", disabled: archived, run: () => openPanel(threadId, "sidechat") },
     ],
+    pluginPanels: orcaPanels.slice(0, 8).map((p) => ({
+      id: `orca-panel-${p.pluginId}-${p.panelId}`,
+      label: p.title,
+      detail: p.pluginId,
+      run: () => openPluginPanel(threadId, p),
+    })),
     servers: (servers ?? []).slice(0, 8).map((server) => ({
       id: `server-${String(server.port)}`,
       label: `localhost:${String(server.port)}`,
@@ -367,7 +412,7 @@ function useLaunchItems(threadId: string): { readonly items: readonly LaunchItem
 
 /** The `+` menu: what a new tab can show, and the servers the thread's work is running. */
 function Launcher({ threadId }: { readonly threadId: string }) {
-  const { items, servers } = useLaunchItems(threadId)
+  const { items, pluginPanels, servers } = useLaunchItems(threadId)
   const pending = useLauncherRequest((state) => state.pending)
   const control = useRef<{ open: boolean; toggle: () => void }>({ open: false, toggle: () => undefined })
 
@@ -379,6 +424,7 @@ function Launcher({ threadId }: { readonly threadId: string }) {
 
   const entries: MenuEntry[] = [
     ...items.map((item) => ({ id: item.id, label: item.label, icon: KINDS[item.kind].icon(14), disabled: item.disabled, onSelect: item.run, ...(item.kbd === undefined ? {} : { hint: <Kbd keys={item.kbd} /> }) })),
+    ...(pluginPanels.length === 0 ? [] : [{ id: "orca-panels", heading: "Orca plugin panels" }, ...pluginPanels.map((p) => ({ id: p.id, label: p.label, icon: <Puzzle size={14} />, hint: <span className="menu-hint-text">{p.detail}</span>, onSelect: p.run }))]),
     ...(servers.length === 0 ? [] : [{ id: "servers", heading: "Running servers" }, ...servers.map((server) => ({ id: server.id, label: server.label, icon: <Globe size={14} />, hint: <span className="menu-hint-text">{server.detail}</span>, onSelect: server.run }))]),
   ]
   return (

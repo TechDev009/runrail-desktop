@@ -47,8 +47,8 @@
 
 .office-toolbar {
   display: flex;
-  align-items: stretch;
-  padding: 0 var(--sp-16);
+  align-items: center;
+  padding: var(--sp-8) var(--sp-16);
   border-bottom: 1px solid var(--border-subtle);
   flex: none;
   min-width: 0;
@@ -58,14 +58,6 @@
 
 .office-toolbar::-webkit-scrollbar {
   display: none;
-}
-
-.office-toolbar .page-tabs {
-  border-bottom: 0;
-}
-
-.office-toolbar .page-tab {
-  height: calc(var(--control-h) + var(--sp-10));
 }
 
 .office-scroll {
