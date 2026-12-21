@@ -9,6 +9,7 @@ import { projectRpc, restartEngines } from "../../app/engines"
 import { GRANT_LABELS, GRANT_ROLES, grantOf, GRANTS, mcpKey, ROLE_DEFAULTS, setGrant } from "../../app/integrations"
 import type { IntegrationGrant } from "../../app/persist"
 import { nifraOn, NIFRA_SETTING_HINT } from "../../app/nifra"
+import { fcgOn, FCG_SETTING_HINT } from "../../app/fcg"
 import { setPrefs, toast, useApp } from "../../app/store"
 import { toHostError, type McpServer } from "../../host"
 import { basename, plural } from "../../lib/format"
@@ -550,6 +551,7 @@ export function McpSection() {
   const [pluginCount, setPluginCount] = useState<number | undefined>(undefined)
   const run = useRef<SignInRun | undefined>(undefined)
   const nifra = useApp((state) => nifraOn(state.prefs))
+  const fcg = useApp((state) => fcgOn(state.prefs))
   const grants = useApp((state) => state.prefs.integrationGrants)
   const handleCountsChange = useCallback((counts: { readonly plugins: number | undefined; readonly packages: number | undefined }) => {
     setPluginCount((current) => (current === counts.plugins ? current : counts.plugins))
@@ -876,6 +878,34 @@ export function McpSection() {
         </div>
       </div>
       )}
+      {(mcpQuery.trim().length === 0 || fuzzyScore(mcpQuery.trim(), "fast code graph fcg mcp server") !== -1) && (
+      <div className="settings-card" data-setting="fcg">
+        <div className="settings-card-row">
+          <div className="settings-card-row-main">
+            <span className="entry-mark" aria-hidden="true">
+              <Sparkles size={14} />
+            </span>
+            <div className="settings-card-row-copy">
+              <div className="settings-card-row-title">
+                <span>Fast Code Graph (fcg) MCP server</span>
+                <span className={cx("settings-pill", fcg ? "is-ok" : "is-off")}>{fcg ? "On" : "Off"}</span>
+              </div>
+              <span className="settings-card-row-hint">
+                {FCG_SETTING_HINT}
+              </span>
+            </div>
+          </div>
+          <Toggle
+            label="Fast Code Graph (fcg)"
+            checked={fcg}
+            onChange={(next) => {
+              setPrefs({ fcg: next })
+              restartEngines()
+            }}
+          />
+        </div>
+      </div>
+      )}
       {loading ? (
         <div className="pane-loading">
           <Spinner size={12} /> Loading servers…
@@ -890,7 +920,7 @@ export function McpSection() {
               <span>No servers yet. Add one to give the agent tools such as GitHub, a database, or your docs.</span>
             </div>
           )}
-          {mcpQuery.trim().length > 0 && visibleServers.length === 0 && visibleHosted.length === 0 && fuzzyScore(mcpQuery.trim(), "nifra mcp server") === -1 && (
+          {mcpQuery.trim().length > 0 && visibleServers.length === 0 && visibleHosted.length === 0 && fuzzyScore(mcpQuery.trim(), "nifra mcp server") === -1 && fuzzyScore(mcpQuery.trim(), "fast code graph fcg mcp server") === -1 && (
             <div className="entry-empty">
               <Search size={16} />
               <span>No MCP servers match “{mcpQuery.trim()}”.</span>

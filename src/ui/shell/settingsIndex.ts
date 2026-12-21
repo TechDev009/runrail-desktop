@@ -57,6 +57,7 @@ function index(words: PlatformWords): readonly SettingEntry[] {
     { id: "lessons-seen", section: "general", label: "Lessons seen", keywords: "learn lessons reset show again seen" },
     { id: "game-layer", section: "general", label: "Game layer", keywords: "game xp level levels quests quest shift report points goals" },
     { id: "nifra", section: "mcp", label: "Nifra in Nifra projects", keywords: "nifra framework mcp tools check promotion authors starter turn off" },
+    { id: "fcg", section: "mcp", label: "Fast Code Graph (fcg)", keywords: "fcg fast code graph mcp index call graph trigram bm25 lsp ast turn off" },
     { id: "notifications", section: "notifications", label: "Notes in the window", keywords: "notifications alerts inbox finished approval toast" },
     { id: "system-notifications", section: "notifications", label: words.notifications, keywords: "notifications system banner notification center alerts background test" },
     { id: "notify-on", section: "notifications", label: "Notify about", keywords: "notifications finished failed approval which events" },

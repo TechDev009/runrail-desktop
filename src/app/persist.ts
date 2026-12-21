@@ -315,6 +315,8 @@ export interface Prefs {
   readonly game?: boolean
   /** Nifra's tools, instructions, and check in Nifra projects (the README's Nifra in Runrail); on while unset. */
   readonly nifra?: boolean
+  /** Fast Code Graph (`fcg`) MCP server and Code-Mode FCG/LSP handlers; on while unset. */
+  readonly fcg?: boolean
   /** Animations follow the system's setting, or are always reduced. */
   readonly motion: "system" | "reduce"
   readonly voice: VoicePrefs
@@ -862,6 +864,7 @@ const PrefsSchema = z.object({
   learn: z.enum(LEARN_LEVELS).optional().catch(undefined),
   game: z.boolean().optional().catch(undefined),
   nifra: z.boolean().optional().catch(undefined),
+  fcg: z.boolean().optional().catch(undefined),
   motion: z.enum(["system", "reduce"]).catch("system"),
   voice: z
     .object({
