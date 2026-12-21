@@ -6,7 +6,7 @@ import { projectRpc, setSkillEnabled } from "../../app/engines"
 import { toast, useApp } from "../../app/store"
 import { getHost, isUnsupported, toHostError } from "../../host"
 import { fuzzyScore } from "../../lib/fuzzy"
-import { PackageEntrySchema, parseList, parseOr, PiMigrationResponseSchema, PiRegistryInstallResponseSchema, PiRegistrySearchResponseSchema, PiRuntimeStatusSchema, PluginEntrySchema, SkillSchema, type PackageEntry, type PiMigrationPlan, type PiRegistryPackage, type PiRuntimeStatus, type PluginEntry, type Skill } from "../../protocol/schemas"
+import { PackageEntrySchema, parseList, parseOr, PiRegistryInstallResponseSchema, PiRegistrySearchResponseSchema, PiRuntimeStatusSchema, PluginEntrySchema, SkillSchema, type PackageEntry, type PiRegistryPackage, type PiRuntimeStatus, type PluginEntry, type Skill } from "../../protocol/schemas"
 import { Button, cx, EmptyState, IconButton, Menu, Select, Spinner, Tabs, Toggle } from "../common"
 
 /**
@@ -288,6 +288,14 @@ function InstallBar({
   )
 }
 
+function PiMark() {
+  return (
+    <span className="pi-mark" title="Pi plugin" aria-label="Pi plugin">
+      π
+    </span>
+  )
+}
+
 function parsePiPackageDisplay(source: string): { readonly displayName: string; readonly version: string | undefined; readonly origin: "npm" | "git" | "local" } {
   const isNpm = source.startsWith("npm:")
   const isGit = source.startsWith("git:") || source.startsWith("https://")
@@ -322,8 +330,6 @@ function Plugins({
   const [busy, setBusy] = useState<string | undefined>()
   const [pluginsTab, setPluginsTab] = useState<PluginsSubTab>("installed")
   const [installedQuery, setInstalledQuery] = useState("")
-  const [piBusy, setPiBusy] = useState(false)
-  const [piPlan, setPiPlan] = useState<PiMigrationPlan | undefined>()
   const [piStatus, setPiStatus] = useState<PiRuntimeStatus | undefined>()
   const [piStatusNonce, setPiStatusNonce] = useState(0)
   const [piActionBusy, setPiActionBusy] = useState<string | undefined>()
@@ -380,24 +386,6 @@ function Plugins({
       live = false
     }
   }, [projectId, piStatusNonce])
-
-  const inspectPiPackage = async (): Promise<void> => {
-    setPiBusy(true)
-    try {
-      const picked = await getHost().workspacePick()
-      if (picked === null) return
-      const response = parseOr(PiMigrationResponseSchema, await projectRpc(projectId, "plugin.pi.migrate", { source: picked.path }))
-      if (response === undefined) {
-        toast("error", "Pi package inspection returned no migration plan.")
-        return
-      }
-      setPiPlan(response.migration)
-    } catch (error) {
-      toast("error", explain(error))
-    } finally {
-      setPiBusy(false)
-    }
-  }
 
   const runPiAction = async (key: string, method: string, params: Record<string, unknown>, done: string): Promise<void> => {
     setPiActionBusy(key)
@@ -533,6 +521,28 @@ function Plugins({
     })
   }
 
+  const uninstallPiPackage = (source: string, scope: "project" | "user", displayName: string): void => {
+    const busyKey = `uninstall:${scope}:${source}`
+    confirmAction({
+      title: `Uninstall ${displayName}?`,
+      body: `This removes ${source} from ${scope === "project" ? "this project's Pi settings" : "your global Pi settings"} using \`pi remove${scope === "project" ? " -l" : ""}\`.`,
+      confirm: "Uninstall",
+      danger: true,
+      onConfirm: () => {
+        setPiActionBusy(busyKey)
+        void projectRpc(projectId, "plugin.pi.registry.uninstall", { source, scope, approvalGranted: true })
+          .then(() => {
+            toast("success", `Uninstalled ${displayName}`)
+            invalidateCatalog(projectId)
+            setPiStatusNonce((n) => n + 1)
+            listing.reload()
+          })
+          .catch((error: unknown) => toast("error", explain(error)))
+          .finally(() => setPiActionBusy(undefined))
+      },
+    })
+  }
+
   const activatePiExtension = (path: string): void => {
     confirmAction({
       title: "Activate Pi extension?",
@@ -607,143 +617,57 @@ function Plugins({
         />
       </div>
       {pluginsTab === "installed" && (
-        <div className="search-field">
-          <Search size={14} />
-          <input
-            value={installedQuery}
-            placeholder="Filter installed"
-            aria-label="Filter installed"
-            onChange={(event) => setInstalledQuery(event.target.value)}
-          />
-          {installedQuery.length > 0 && (
-            <button type="button" className="search-clear" aria-label="Clear filter" onClick={() => setInstalledQuery("")}>
-              <X size={12} />
-            </button>
+        <div className="ext-filter-row">
+          <div className="search-field">
+            <Search size={14} />
+            <input
+              value={installedQuery}
+              placeholder="Filter installed"
+              aria-label="Filter installed"
+              onChange={(event) => setInstalledQuery(event.target.value)}
+            />
+            {installedQuery.length > 0 && (
+              <button type="button" className="search-clear" aria-label="Clear filter" onClick={() => setInstalledQuery("")}>
+                <X size={12} />
+              </button>
+            )}
+          </div>
+          {piStatus?.available && piStatus.extensions.length > 0 && (
+            <Button
+              size="sm"
+              disabled={piActionBusy !== undefined}
+              loading={piActionBusy === "reload"}
+              onClick={() => confirmAction({
+                title: "Reload Pi extensions?",
+                body: "This reruns all active Pi extension code inside the Runrail native engine as your user.",
+                confirm: "Reload",
+                danger: true,
+                onConfirm: () => void runPiAction("reload", "plugin.pi.reload", { approvalGranted: true }, "Pi extensions reloaded"),
+              })}
+            >
+              Reload
+            </Button>
           )}
+          <IconButton
+            label="Refresh installed plugins"
+            size="sm"
+            onClick={() => {
+              setPiStatusNonce((n) => n + 1)
+              listing.reload()
+            }}
+          >
+            <RefreshCw size={14} />
+          </IconButton>
         </div>
       )}
-      {pluginsTab === "installed" && piStatus !== undefined && (
-        <>
-        {piPlan !== undefined && (
-          <div className="ext-card" role="region" aria-label={`Pi package ${piPlan.packageId}`}>
-            <div className="ext-icon">
-              <Box size={16} />
-            </div>
-            <div className="ext-main">
-              <div className="ext-title">
-                <span className="ext-name">{piPlan.packageId}</span>
-                <span className="ext-version">v{piPlan.packageVersion}</span>
-                <span className="pill is-ok">{piPlan.nativeResources} native</span>
-                {piPlan.callerOwnedResources > 0 && <span className="pill is-warn">{piPlan.callerOwnedResources} caller-owned</span>}
-              </div>
-              <p className="ext-desc">
-                {piPlan.requiresManualMigration
-                  ? "Includes caller-owned extensions that need a Runrail plugin adapter or the Pi pass-through backend."
-                  : "All discovered resources can load natively in Runrail."}
-              </p>
-              {piPlan.steps.length > 0 && (
-                <ul className="ext-list" style={{ marginTop: "var(--sp-8)" }}>
-                  {piPlan.steps.map((step) => (
-                    <li key={step.id} className="ext-caps">
-                      <span className={cx("pill", step.activation === "native" ? "is-ok" : "is-warn")}>{step.activation}</span>
-                      <span className="chip">{step.kind}</span>
-                      <span className="ext-desc" style={{ margin: 0 }}>{step.path}</span>
-                      <span className="chip">{step.action}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-            <div className="ext-actions">
-              <IconButton label="Dismiss Pi package report" size="sm" onClick={() => setPiPlan(undefined)}>
-                <X size={14} />
-              </IconButton>
-            </div>
-          </div>
-        )}
-        <div className="integrations-grid" role="region" aria-label="Pi extension host status">
-          <div className="integrations-card">
-            <div className="integrations-card-top">
-              <div className="integrations-logo">
-                <Sparkles size={15} />
-              </div>
-              <div className="integrations-card-title">
-                <div className="integrations-card-heading">
-                  <strong>Pi extensions</strong>
-                  {piStatus.revision !== undefined && <span className="ext-version">{piStatus.revision}</span>}
-                  {piStatus.available ? (
-                    <span className="integrations-state is-ok">{piStatus.extensions.length} loaded</span>
-                  ) : piStatus.installedPackages.length > 0 ? (
-                    <span className="integrations-state">{piStatus.installedPackages.length} installed</span>
-                  ) : piStatus.discovered.length > 0 ? (
-                    <span className="integrations-state">{piStatus.discovered.length} found</span>
-                  ) : null}
-                </div>
-                <span className="integrations-does">
-                  Works in Runrail (native) and Pi pass-through.
-                </span>
-              </div>
-              <div className="integrations-actions">
-                {hideToolbarActions && (
-                  <Button size="sm" icon={piBusy ? <Spinner size={12} /> : <Box size={13} />} disabled={piBusy} onClick={() => void inspectPiPackage()}>
-                    Check Pi package…
-                  </Button>
-                )}
-                {piStatus.available && piStatus.extensions.length > 0 && (
-                  <Button
-                    size="sm"
-                    disabled={piActionBusy !== undefined}
-                    loading={piActionBusy === "reload"}
-                    onClick={() => confirmAction({
-                      title: "Reload Pi extensions?",
-                      body: "This reruns all active Pi extension code inside the Runrail native engine as your user.",
-                      confirm: "Reload",
-                      danger: true,
-                      onConfirm: () => void runPiAction("reload", "plugin.pi.reload", { approvalGranted: true }, "Pi extensions reloaded"),
-                    })}
-                  >
-                    Reload
-                  </Button>
-                )}
-                <IconButton label="Refresh Pi extensions" size="sm" onClick={() => setPiStatusNonce((n) => n + 1)}>
-                  <RefreshCw size={14} />
-                </IconButton>
-              </div>
-            </div>
-            {(piStatus.ui?.title !== undefined || piStatus.ui?.theme !== undefined || piStatus.ui?.workingMessage !== undefined || piStatus.ui?.header !== undefined) && (
-              <span className="integrations-line">
-                {[
-                  piStatus.ui?.title !== undefined ? `Title: ${piStatus.ui.title}` : undefined,
-                  piStatus.ui?.theme !== undefined ? `Theme: ${piStatus.ui.theme}` : undefined,
-                  piStatus.ui?.workingMessage !== undefined ? `Status: ${piStatus.ui.workingMessage}` : undefined,
-                  piStatus.ui?.header !== undefined ? `Header: ${piStatus.ui.header}` : undefined,
-                ].filter((item): item is string => item !== undefined).join(" · ")}
-              </span>
-            )}
-            {(piStatus.tools.length > 0 || piStatus.commands.length > 0 || piStatus.shortcuts.length > 0 || piStatus.providers.length > 0 || piStatus.renderers.length > 0) && (
-              <div className="ext-caps" style={{ flexWrap: "wrap" }}>
-                {piStatus.tools.map((tool) => (
-                  <span key={`tool-${tool.name}`} className={cx("chip", !tool.active && "is-disabled")}>tool: {tool.name}</span>
-                ))}
-                {piStatus.commands.map((cmd) => (
-                  <span key={`cmd-${cmd.name}`} className="chip">/{cmd.name}</span>
-                ))}
-                {piStatus.shortcuts.map((sc) => (
-                  <span key={`sc-${sc.key}`} className="chip">{sc.key}</span>
-                ))}
-                {piStatus.providers.map((provider) => (
-                  <span key={`prov-${provider.name}`} className="chip">provider: {provider.name}</span>
-                ))}
-                {piStatus.renderers.map((renderer) => (
-                  <span key={`rend-${renderer.id}`} className="chip">{renderer.kind}: {renderer.id}</span>
-                ))}
-              </div>
-            )}
-          </div>
+      {pluginsTab === "installed" && (filteredInstalledPackages.length > 0 || filteredActiveExtensions.length > 0 || filteredDiscovered.length > 0) && (
+        <div className="integrations-grid" role="list" aria-label="Installed Pi plugins">
           {filteredInstalledPackages.map((pkg) => {
             const { displayName, version, origin } = parsePiPackageDisplay(pkg.source)
+            const uninstallKey = `uninstall:${pkg.scope}:${pkg.source}`
+            const uninstalling = piActionBusy === uninstallKey
             return (
-              <div key={`pkg-${pkg.scope}-${pkg.source}`} className="integrations-card">
+              <div key={`pkg-${pkg.scope}-${pkg.source}`} className="integrations-card" role="listitem">
                 <div className="integrations-card-top">
                   <div className="integrations-logo">
                     <Box size={14} />
@@ -751,19 +675,29 @@ function Plugins({
                   <div className="integrations-card-title">
                     <div className="integrations-card-heading">
                       <strong>{displayName}</strong>
+                      <PiMark />
                       {version !== undefined && <span className="ext-version">v{version}</span>}
                     </div>
                     <span className="integrations-line">{origin}</span>
                   </div>
                   <div className="integrations-actions">
                     <span className="integrations-state">{pkg.scope === "project" ? "Project" : "Global"}</span>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={uninstalling}
+                      disabled={piActionBusy !== undefined}
+                      onClick={() => uninstallPiPackage(pkg.source, pkg.scope, displayName)}
+                    >
+                      Uninstall
+                    </Button>
                   </div>
                 </div>
               </div>
             )
           })}
           {filteredActiveExtensions.map((ext) => (
-            <div key={`ext-${ext.id}`} className="integrations-card">
+            <div key={`ext-${ext.id}`} className="integrations-card" role="listitem">
               <div className="integrations-card-top">
                 <div className="integrations-logo">
                   <Puzzle size={14} />
@@ -771,11 +705,12 @@ function Plugins({
                 <div className="integrations-card-title">
                   <div className="integrations-card-heading">
                     <strong>{ext.id}</strong>
+                    <PiMark />
                     <span className={cx("integrations-state", ext.active && "is-ok")}>{ext.active ? "Active" : "Inactive"}</span>
                   </div>
                   {ext.path !== undefined && <span className="integrations-line"><code>{ext.path}</code></span>}
                 </div>
-                {piStatus.available && (
+                {piStatus?.available && (
                   <div className="integrations-actions">
                     <Button
                       size="sm"
@@ -791,7 +726,7 @@ function Plugins({
             </div>
           ))}
           {filteredDiscovered.map((extPath) => (
-            <div key={`disc-${extPath}`} className="integrations-card">
+            <div key={`disc-${extPath}`} className="integrations-card" role="listitem">
               <div className="integrations-card-top">
                 <div className="integrations-logo">
                   <Puzzle size={14} />
@@ -799,11 +734,12 @@ function Plugins({
                 <div className="integrations-card-title">
                   <div className="integrations-card-heading">
                     <strong>{extPath.split("/").pop() ?? extPath}</strong>
+                    <PiMark />
                   </div>
                   <span className="integrations-line"><code>{extPath}</code></span>
                 </div>
                 <div className="integrations-actions">
-                  {piStatus.available ? (
+                  {piStatus?.available ? (
                     <Button
                       size="sm"
                       disabled={piActionBusy !== undefined}
@@ -820,7 +756,12 @@ function Plugins({
             </div>
           ))}
         </div>
-        </>
+      )}
+      {pluginsTab === "installed" && installedQuery.trim().length > 0 && filteredInstalledPackages.length === 0 && filteredActiveExtensions.length === 0 && filteredDiscovered.length === 0 && visible.length === 0 && (
+        <div className="entry-empty">
+          <Search size={16} />
+          <span>No installed plugins match “{installedQuery.trim()}”.</span>
+        </div>
       )}
       {pluginsTab === "marketplace" && (
         <div className="ext-card" role="region" aria-label="Pi package registry" style={{ flexDirection: "column", alignItems: "stretch", gap: "var(--sp-12)" }}>
@@ -906,6 +847,7 @@ function Plugins({
                       <div className="ext-main">
                         <div className="ext-title">
                           <span className="ext-name">{pkg.name}</span>
+                          <PiMark />
                           <span className="ext-version">v{pkg.version}</span>
                           {installed && <span className="pill is-ok">Installed</span>}
                           {pkg.author !== undefined && <span className="ext-desc" style={{ margin: 0 }}>by {pkg.author}</span>}
@@ -951,7 +893,7 @@ function Plugins({
           )}
         </div>
       )}
-      {pluginsTab === "installed" && (
+      {pluginsTab === "installed" && (listing.items.length > 0 || (installedCount === 0 && installedQuery.trim().length === 0)) && (
         <ListState listing={listing} kind="plugins" empty={<EmptyState icon={<Puzzle size={20} />} title="No plugins installed">Install a plugin from a local folder or archive, or search Marketplace.</EmptyState>}>
         <ul className="ext-list">
           {visible.map((item) => {

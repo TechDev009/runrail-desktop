@@ -19,10 +19,10 @@ All notable changes to Runrail Desktop will be documented here.
   (keeping `sidebarGlass` translucent mode `"on"` by default).
 - Include updated MCP/Tauri host integrations, UI polish across views and
   settings, and refreshed screenshots and site assets.
-- Add explicit plugin activate, deactivate, test, and configure actions, plus Pi
-  package migration inspection, live extension host status, and Pi package
-  registry browsing with version-pinned project-local installs. Show configured
-  project and user packages and paginate registry results.
+- Add explicit plugin activate, deactivate, test, and configure actions, plus
+  live Pi extension host status, a package marketplace with version-pinned
+  project-local installs, paged search, and scoped uninstall. Show configured
+  project and user packages in the installed list.
 
 ## [0.6.0] - 2026-12-19
 
