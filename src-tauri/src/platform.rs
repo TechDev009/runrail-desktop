@@ -190,25 +190,28 @@ mod tests {
 
     #[test]
     fn home_dir_uses_home_on_unix_and_userprofile_on_windows() {
-        let unix = env_map(&[("HOME", "/Users/alice")]);
+        let alice = std::env::temp_dir().join("runrail-home-alice");
+        let unix = env_map(&[("HOME", alice.to_str().unwrap())]);
         assert_eq!(
             home_dir_from(|k| unix.get(k).cloned(), false),
-            Some(PathBuf::from("/Users/alice"))
+            Some(alice)
         );
 
         let relative = env_map(&[("HOME", "relative/home")]);
         assert_eq!(home_dir_from(|k| relative.get(k).cloned(), false), None);
 
-        let win_profile = env_map(&[("USERPROFILE", "/Users/bob"), ("HOME", "/ignored")]);
+        let bob = std::env::temp_dir().join("runrail-home-bob");
+        let win_profile = env_map(&[("USERPROFILE", bob.to_str().unwrap()), ("HOME", "/ignored")]);
         assert_eq!(
             home_dir_from(|k| win_profile.get(k).cloned(), true),
-            Some(PathBuf::from("/Users/bob"))
+            Some(bob)
         );
 
-        let win_fallback = env_map(&[("HOME", "/Users/carol")]);
+        let carol = std::env::temp_dir().join("runrail-home-carol");
+        let win_fallback = env_map(&[("HOME", carol.to_str().unwrap())]);
         assert_eq!(
             home_dir_from(|k| win_fallback.get(k).cloned(), true),
-            Some(PathBuf::from("/Users/carol"))
+            Some(carol)
         );
     }
 

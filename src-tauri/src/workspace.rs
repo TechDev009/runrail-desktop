@@ -852,7 +852,8 @@ mod tests {
     fn workspace_rules() {
         assert!(canonical_workspace("relative").is_err());
         assert!(canonical_workspace("/").is_err());
-        assert_eq!(canonical_workspace("/definitely/missing/path").unwrap_err().code, "WORKSPACE_MISSING");
+        let missing = std::env::temp_dir().join(format!("runrail-missing-workspace-{}", std::process::id()));
+        assert_eq!(canonical_workspace(missing.to_str().unwrap()).unwrap_err().code, "WORKSPACE_MISSING");
         let dir = std::env::temp_dir();
         let resolved = canonical_workspace(dir.to_str().unwrap()).unwrap();
         assert!(resolved.is_absolute());

@@ -852,18 +852,21 @@ mod tests {
     fn the_sdk_is_found_from_the_variables_then_android_studios_folder_then_path() {
         let root = std::env::temp_dir().join(format!("runrail-android-sdk-{}", std::process::id()));
         let studio = root.join("home").join(if cfg!(target_os = "macos") { "Library/Android/sdk" } else { "Android/Sdk" });
+        let adb_name = crate::platform::executable_name("adb");
+        let emulator_name = crate::platform::executable_name("emulator");
         std::fs::create_dir_all(studio.join("platform-tools")).unwrap();
         std::fs::create_dir_all(studio.join("emulator")).unwrap();
-        std::fs::write(studio.join("platform-tools/adb"), "").unwrap();
-        std::fs::write(studio.join("emulator/emulator"), "").unwrap();
+        std::fs::write(studio.join("platform-tools").join(&adb_name), "").unwrap();
+        std::fs::write(studio.join("emulator").join(&emulator_name), "").unwrap();
         let unset = root.join("unset");
         let env = |name: &str| (name == "ANDROID_HOME").then(|| unset.clone().into_os_string());
         let roots = sdk_roots(&env, Some(&root.join("home")));
         assert_eq!(roots, vec![unset.clone(), studio.clone()]);
         let found = sdk_in(&roots, &|_| None).unwrap();
-        assert_eq!(found, Sdk { adb: studio.join("platform-tools/adb"), emulator: Some(studio.join("emulator/emulator")), root: Some(studio.clone()) });
-        let on_path = sdk_in(&[unset], &|name| (name == "adb").then(|| PathBuf::from("/usr/bin/adb"))).unwrap();
-        assert_eq!(on_path, Sdk { adb: "/usr/bin/adb".into(), emulator: None, root: None });
+        assert_eq!(found, Sdk { adb: studio.join("platform-tools").join(adb_name), emulator: Some(studio.join("emulator").join(emulator_name)), root: Some(studio.clone()) });
+        let on_path_adb = root.join("path").join(crate::platform::executable_name("adb"));
+        let on_path = sdk_in(&[unset], &|name| (name == "adb").then(|| on_path_adb.clone())).unwrap();
+        assert_eq!(on_path, Sdk { adb: on_path_adb, emulator: None, root: None });
         assert_eq!(sdk_in(&[], &|_| None), None);
         let _ = std::fs::remove_dir_all(root);
     }
