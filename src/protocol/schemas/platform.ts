@@ -117,6 +117,37 @@ export const PiMigrationPlanSchema = z.object({
 export type PiMigrationPlan = z.infer<typeof PiMigrationPlanSchema>
 export const PiMigrationResponseSchema = z.object({ migration: PiMigrationPlanSchema })
 
+export const PiRuntimeStatusSchema = z.object({
+  available: z.boolean(),
+  revision: z.string().max(64).optional(),
+  discovered: z.array(z.string().max(4_096)).max(256).default([]),
+  extensions: z.array(z.object({
+    id: z.string().max(128),
+    path: z.string().max(4_096).optional(),
+    active: z.boolean(),
+  })).max(64).default([]),
+  commands: z.array(z.object({ name: z.string().max(128) })).max(256).default([]),
+  shortcuts: z.array(z.object({ key: z.string().max(64) })).max(256).default([]),
+  tools: z.array(z.object({
+    name: z.string().max(128),
+    active: z.boolean(),
+  })).max(256).default([]),
+  providers: z.array(z.object({
+    name: z.string().max(128),
+    hasAdapter: z.boolean(),
+  })).max(256).default([]),
+  renderers: z.array(z.object({ id: z.string().max(128), kind: z.enum(["message", "entry", "markdown"]) })).max(256).default([]),
+  uiContributions: z.number().int().nonnegative().max(256).default(0),
+  ui: z.object({
+    header: z.string().max(512).optional(),
+    title: z.string().max(256).optional(),
+    workingMessage: z.string().max(512).optional(),
+    theme: z.string().max(128).optional(),
+  }).optional(),
+  entriesCount: z.number().int().nonnegative().default(0),
+})
+export type PiRuntimeStatus = z.infer<typeof PiRuntimeStatusSchema>
+
 export const PackageEntrySchema = z.looseObject({
   manifest: z.looseObject({
     id: z.string().min(1).max(256),

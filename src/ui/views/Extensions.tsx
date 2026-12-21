@@ -6,7 +6,7 @@ import { projectRpc, setSkillEnabled } from "../../app/engines"
 import { toast, useApp } from "../../app/store"
 import { getHost, isUnsupported, toHostError } from "../../host"
 import { fuzzyScore } from "../../lib/fuzzy"
-import { PackageEntrySchema, parseList, parseOr, PiMigrationResponseSchema, PluginEntrySchema, SkillSchema, type PackageEntry, type PiMigrationPlan, type PluginEntry, type Skill } from "../../protocol/schemas"
+import { PackageEntrySchema, parseList, parseOr, PiMigrationResponseSchema, PiRuntimeStatusSchema, PluginEntrySchema, SkillSchema, type PackageEntry, type PiMigrationPlan, type PiRuntimeStatus, type PluginEntry, type Skill } from "../../protocol/schemas"
 import { Button, cx, EmptyState, IconButton, Menu, Select, Spinner, Tabs, Toggle } from "../common"
 
 /**
@@ -305,7 +305,26 @@ function Plugins({
   const [busy, setBusy] = useState<string | undefined>()
   const [piBusy, setPiBusy] = useState(false)
   const [piPlan, setPiPlan] = useState<PiMigrationPlan | undefined>()
+  const [piStatus, setPiStatus] = useState<PiRuntimeStatus | undefined>()
+  const [piStatusNonce, setPiStatusNonce] = useState(0)
+  const [piActionBusy, setPiActionBusy] = useState<string | undefined>()
   const visible = useMemo(() => filterBy(listing.items, query, (item) => `${item.manifest.id} ${item.manifest.description ?? ""}`), [listing.items, query])
+
+  useEffect(() => {
+    let live = true
+    projectRpc(projectId, "plugin.pi.status")
+      .then((value) => {
+        if (!live) return
+        setPiStatus(parseOr(PiRuntimeStatusSchema, value))
+      })
+      .catch(() => {
+        // Status is an optional readout; older engines can lack this RPC method.
+        if (live) setPiStatus(undefined)
+      })
+    return () => {
+      live = false
+    }
+  }, [projectId, piStatusNonce])
 
   const inspectPiPackage = async (): Promise<void> => {
     setPiBusy(true)
@@ -323,6 +342,30 @@ function Plugins({
     } finally {
       setPiBusy(false)
     }
+  }
+
+  const runPiAction = async (key: string, method: string, params: Record<string, unknown>, done: string): Promise<void> => {
+    setPiActionBusy(key)
+    try {
+      await projectRpc(projectId, method, params)
+      toast("success", done)
+      invalidateCatalog(projectId)
+      setPiStatusNonce((n) => n + 1)
+    } catch (error) {
+      toast("error", explain(error))
+    } finally {
+      setPiActionBusy(undefined)
+    }
+  }
+
+  const activatePiExtension = (path: string): void => {
+    confirmAction({
+      title: "Activate Pi extension?",
+      body: `This loads and runs ${path} inside the Runrail native engine as your user. Continue only if you trust this extension.`,
+      confirm: "Activate",
+      danger: true,
+      onConfirm: () => void runPiAction(`activate:${path}`, "plugin.pi.activate", { path, approvalGranted: true }, `Activated ${path}`),
+    })
   }
 
   const mutate = async (id: string, method: string, params: Record<string, unknown>, done: string): Promise<void> => {
@@ -415,6 +458,129 @@ function Plugins({
           <div className="ext-actions">
             <IconButton label="Dismiss Pi package report" size="sm" onClick={() => setPiPlan(undefined)}>
               <X size={14} />
+            </IconButton>
+          </div>
+        </div>
+      )}
+      {piStatus !== undefined && (
+        <div className="ext-card" role="region" aria-label="Pi extension host status">
+          <div className="ext-icon">
+            <Sparkles size={16} />
+          </div>
+          <div className="ext-main">
+            <div className="ext-title">
+              <span className="ext-name">Pi extensions</span>
+              {piStatus.revision !== undefined && <span className="ext-version">{piStatus.revision}</span>}
+              <span className={cx("pill", piStatus.available ? "is-ok" : "is-muted")}>{piStatus.available ? `${piStatus.extensions.length} loaded` : "Inactive"}</span>
+              {piStatus.discovered.length > 0 && <span className="chip">{piStatus.discovered.length} discovered</span>}
+              {piStatus.tools.length > 0 && <span className="chip">{piStatus.tools.filter((tool) => tool.active).length}/{piStatus.tools.length} tools active</span>}
+              {piStatus.commands.length > 0 && <span className="chip">{piStatus.commands.length} commands</span>}
+              {piStatus.shortcuts.length > 0 && <span className="chip">{piStatus.shortcuts.length} shortcuts</span>}
+              {piStatus.providers.length > 0 && <span className="chip">{piStatus.providers.length} providers</span>}
+              {piStatus.renderers.length > 0 && <span className="chip">{piStatus.renderers.length} renderers</span>}
+              {piStatus.uiContributions > 0 && <span className="chip">{piStatus.uiContributions} UI contributions</span>}
+              {piStatus.entriesCount > 0 && <span className="chip">{piStatus.entriesCount} entries</span>}
+            </div>
+            <p className="ext-desc">
+              Runs in the Runrail native engine and Pi pass-through (not Claude Code).
+              {!piStatus.available ? " Switch this thread to the Runrail native engine to activate extensions here." : ""}
+            </p>
+            {(piStatus.ui?.title !== undefined || piStatus.ui?.theme !== undefined || piStatus.ui?.workingMessage !== undefined || piStatus.ui?.header !== undefined) && (
+              <p className="ext-desc">
+                {[
+                  piStatus.ui?.title !== undefined ? `Title: ${piStatus.ui.title}` : undefined,
+                  piStatus.ui?.theme !== undefined ? `Theme: ${piStatus.ui.theme}` : undefined,
+                  piStatus.ui?.workingMessage !== undefined ? `Status: ${piStatus.ui.workingMessage}` : undefined,
+                  piStatus.ui?.header !== undefined ? `Header: ${piStatus.ui.header}` : undefined,
+                ].filter((item): item is string => item !== undefined).join(" · ")}
+              </p>
+            )}
+            {piStatus.extensions.length > 0 && (
+              <ul className="ext-list" style={{ marginTop: 8 }}>
+                {piStatus.extensions.map((ext) => (
+                  <li key={`ext-${ext.id}`} className="ext-caps" style={{ justifyContent: "space-between", gap: 8 }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <span className={cx("pill", ext.active ? "is-ok" : "is-muted")}>{ext.active ? "active" : "inactive"}</span>
+                      <span className="ext-name">{ext.id}</span>
+                      {ext.path !== undefined && <span className="ext-desc" style={{ margin: 0 }}>{ext.path}</span>}
+                    </span>
+                    <Button
+                      size="sm"
+                      disabled={!piStatus.available || piActionBusy !== undefined}
+                      loading={piActionBusy === `deactivate:${ext.id}`}
+                      onClick={() => void runPiAction(`deactivate:${ext.id}`, "plugin.pi.deactivate", { id: ext.id }, `Deactivated ${ext.id}`)}
+                    >
+                      Deactivate
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {(() => {
+              const activePaths = new Set(piStatus.extensions.map((ext) => ext.path).filter((p): p is string => p !== undefined))
+              const inactive = piStatus.discovered.filter((p) => !activePaths.has(p))
+              if (inactive.length === 0) return null
+              return (
+                <ul className="ext-list" style={{ marginTop: 8 }}>
+                  {inactive.map((extPath) => (
+                    <li key={`disc-${extPath}`} className="ext-caps" style={{ justifyContent: "space-between", gap: 8 }}>
+                      <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <span className="chip">discovered</span>
+                        <span className="ext-desc" style={{ margin: 0 }}>{extPath}</span>
+                      </span>
+                      <Button
+                        size="sm"
+                        disabled={!piStatus.available || piActionBusy !== undefined}
+                        loading={piActionBusy === `activate:${extPath}`}
+                        title={!piStatus.available ? "Requires the Runrail native engine" : undefined}
+                        onClick={() => activatePiExtension(extPath)}
+                      >
+                        Activate
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )
+            })()}
+            {(piStatus.tools.length > 0 || piStatus.commands.length > 0 || piStatus.shortcuts.length > 0 || piStatus.providers.length > 0 || piStatus.renderers.length > 0) && (
+              <div className="ext-caps" style={{ flexWrap: "wrap", marginTop: 8 }}>
+                {piStatus.tools.map((tool) => (
+                  <span key={`tool-${tool.name}`} className={cx("chip", !tool.active && "is-disabled")}>tool: {tool.name}</span>
+                ))}
+                {piStatus.commands.map((cmd) => (
+                  <span key={`cmd-${cmd.name}`} className="chip">/{cmd.name}</span>
+                ))}
+                {piStatus.shortcuts.map((sc) => (
+                  <span key={`sc-${sc.key}`} className="chip">{sc.key}</span>
+                ))}
+                {piStatus.providers.map((provider) => (
+                  <span key={`prov-${provider.name}`} className="chip">provider: {provider.name}</span>
+                ))}
+                {piStatus.renderers.map((renderer) => (
+                  <span key={`rend-${renderer.id}`} className="chip">{renderer.kind}: {renderer.id}</span>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="ext-actions">
+            {piStatus.available && piStatus.extensions.length > 0 && (
+              <Button
+                size="sm"
+                disabled={piActionBusy !== undefined}
+                loading={piActionBusy === "reload"}
+          onClick={() => confirmAction({
+            title: "Reload Pi extensions?",
+            body: "This reruns all active Pi extension code inside the Runrail native engine as your user.",
+            confirm: "Reload",
+            danger: true,
+            onConfirm: () => void runPiAction("reload", "plugin.pi.reload", { approvalGranted: true }, "Pi extensions reloaded"),
+          })}
+              >
+                Reload
+              </Button>
+            )}
+            <IconButton label="Refresh Pi extension host status" size="sm" onClick={() => setPiStatusNonce((n) => n + 1)}>
+              <RefreshCw size={14} />
             </IconButton>
           </div>
         </div>

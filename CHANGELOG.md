@@ -19,6 +19,8 @@ All notable changes to Runrail Desktop will be documented here.
   (keeping `sidebarGlass` translucent mode `"on"` by default).
 - Include updated MCP/Tauri host integrations, UI polish across views and
   settings, and refreshed screenshots and site assets.
+- Add explicit plugin activate, deactivate, test, and configure actions, plus Pi
+  package migration inspection and live extension host status.
 
 ## [0.6.0] - 2026-12-19
 
