@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 use std::fs;
 
 #[cfg(unix)]
@@ -37,7 +37,7 @@ pub fn list() -> Vec<String> {
     }
 }
 
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 fn list_from(file: &Path) -> Vec<String> {
     let Ok(text) = fs::read_to_string(file) else {
         return Vec::new();
