@@ -273,7 +273,7 @@ fn indicator_library() -> bool {
 
 /// Another launch of Runrail while it runs: the window comes back, unless that
 /// launch was a login or wake start, which would have opened none.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub fn launched_again(app: &AppHandle, args: &[String]) {
     if args.iter().skip(1).any(|arg| crate::wake::is_woken_flag(arg) || crate::desktop::login::is_login_flag(arg)) {
         return;

@@ -1320,7 +1320,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let pool = FcgPool::new(1, Duration::from_millis(100));
         let worker = pool.pool.get_or_spawn(&dir, &bin).unwrap();
-        assert!(worker.lock().unwrap().call_tool("fcg_status", json!({"json":true})).is_ok());
+        assert!(
+            worker
+                .lock()
+                .unwrap()
+                .call_tool("fcg_find", json!({"query":"runrail","json":true}))
+                .is_ok()
+        );
         assert_eq!(pool.pool.get_or_spawn(&dir.join("other"), &bin).err().unwrap().code, "FCG_BUSY");
         drop(worker);
         let deadline = Instant::now() + Duration::from_secs(3);
