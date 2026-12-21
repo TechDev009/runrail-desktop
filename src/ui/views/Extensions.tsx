@@ -1,4 +1,4 @@
-import { BookOpen, Box, Ellipsis, FolderOpen, Plus, Puzzle, RefreshCw, Search, ShieldCheck, Sparkles, Undo2, X } from "lucide-react"
+import { BookOpen, Box, Ellipsis, FlaskConical, FolderOpen, Play, Plus, Puzzle, RefreshCw, Search, ShieldCheck, SlidersHorizontal, Sparkles, Square, Undo2, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { confirmAction } from "../../app/actions"
 import { invalidateCatalog } from "../../app/catalog"
@@ -6,7 +6,7 @@ import { projectRpc, setSkillEnabled } from "../../app/engines"
 import { toast, useApp } from "../../app/store"
 import { getHost, isUnsupported, toHostError } from "../../host"
 import { fuzzyScore } from "../../lib/fuzzy"
-import { PackageEntrySchema, parseList, PluginEntrySchema, SkillSchema, type PackageEntry, type PluginEntry, type Skill } from "../../protocol/schemas"
+import { PackageEntrySchema, parseList, parseOr, PiMigrationResponseSchema, PluginEntrySchema, SkillSchema, type PackageEntry, type PiMigrationPlan, type PluginEntry, type Skill } from "../../protocol/schemas"
 import { Button, cx, EmptyState, IconButton, Menu, Select, Spinner, Tabs, Toggle } from "../common"
 
 /**
@@ -303,7 +303,27 @@ function Plugins({
   readonly onInstallOpenChange?: (open: boolean) => void
 }) {
   const [busy, setBusy] = useState<string | undefined>()
+  const [piBusy, setPiBusy] = useState(false)
+  const [piPlan, setPiPlan] = useState<PiMigrationPlan | undefined>()
   const visible = useMemo(() => filterBy(listing.items, query, (item) => `${item.manifest.id} ${item.manifest.description ?? ""}`), [listing.items, query])
+
+  const inspectPiPackage = async (): Promise<void> => {
+    setPiBusy(true)
+    try {
+      const picked = await getHost().workspacePick()
+      if (picked === null) return
+      const response = parseOr(PiMigrationResponseSchema, await projectRpc(projectId, "plugin.pi.migrate", { source: picked.path }))
+      if (response === undefined) {
+        toast("error", "Pi package inspection returned no migration plan.")
+        return
+      }
+      setPiPlan(response.migration)
+    } catch (error) {
+      toast("error", explain(error))
+    } finally {
+      setPiBusy(false)
+    }
+  }
 
   const mutate = async (id: string, method: string, params: Record<string, unknown>, done: string): Promise<void> => {
     setBusy(id)
@@ -319,10 +339,32 @@ function Plugins({
     }
   }
 
+  const runPlugin = (item: PluginEntry, method: "plugin.activate" | "plugin.test", action: "Activate" | "Test"): void => {
+    const id = item.manifest.id
+    const capabilities = item.manifest.capabilities ?? []
+    const permissions = item.manifest.permissions ?? []
+    const requested = [
+      ...(capabilities.length === 0 ? [] : [`capabilities: ${capabilities.join(", ")}`]),
+      ...(permissions.length === 0 ? [] : [`permissions: ${permissions.join(", ")}`]),
+    ].join("; ")
+    confirmAction({
+      title: `${action} ${id}?`,
+      body: `This runs plugin code as your user in this project's threads${requested.length === 0 ? "" : ` with ${requested}`}. Continue only if you trust this plugin.`,
+      confirm: action,
+      danger: true,
+      onConfirm: () => void mutate(id, method, { id, capabilities, permissions, approvalGranted: true }, `${id} ${action === "Activate" ? "activated" : "test passed"}`),
+    })
+  }
+
   return (
     <section className="ext-section">
       <div className="ext-toolbar">
         <p className="ext-lead">Plugins add tools, commands, and hooks to the agent. Each package is integrity-checked before it loads; updates keep the previous version for rollback.</p>
+        {!hideToolbarActions && (
+          <Button size="sm" icon={piBusy ? <Spinner size={12} /> : <Box size={13} />} disabled={piBusy} onClick={() => void inspectPiPackage()}>
+            Check Pi package…
+          </Button>
+        )}
         <InstallBar
           label="plugin"
           hideTrigger={hideToolbarActions}
@@ -340,6 +382,43 @@ function Plugins({
           }}
         />
       </div>
+      {piPlan !== undefined && (
+        <div className="ext-card" role="region" aria-label={`Pi package ${piPlan.packageId}`}>
+          <div className="ext-icon">
+            <Box size={16} />
+          </div>
+          <div className="ext-main">
+            <div className="ext-title">
+              <span className="ext-name">{piPlan.packageId}</span>
+              <span className="ext-version">v{piPlan.packageVersion}</span>
+              <span className="pill is-ok">{piPlan.nativeResources} native</span>
+              {piPlan.callerOwnedResources > 0 && <span className="pill is-warn">{piPlan.callerOwnedResources} caller-owned</span>}
+            </div>
+            <p className="ext-desc">
+              {piPlan.requiresManualMigration
+                ? "Includes caller-owned extensions that need a Runrail plugin adapter or the Pi pass-through backend."
+                : "All discovered resources can load natively in Runrail."}
+            </p>
+            {piPlan.steps.length > 0 && (
+              <ul className="ext-list" style={{ marginTop: 8 }}>
+                {piPlan.steps.map((step) => (
+                  <li key={step.id} className="ext-caps">
+                    <span className={cx("pill", step.activation === "native" ? "is-ok" : "is-warn")}>{step.activation}</span>
+                    <span className="chip">{step.kind}</span>
+                    <span className="ext-desc" style={{ margin: 0 }}>{step.path}</span>
+                    <span className="chip">{step.action}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="ext-actions">
+            <IconButton label="Dismiss Pi package report" size="sm" onClick={() => setPiPlan(undefined)}>
+              <X size={14} />
+            </IconButton>
+          </div>
+        </div>
+      )}
       <ListState listing={listing} kind="plugins" empty={<EmptyState icon={<Puzzle size={20} />} title="No plugins installed">Install a plugin from a local folder or archive. Runrail verifies its manifest and file digests first.</EmptyState>}>
         <ul className="ext-list">
           {visible.map((item) => {
@@ -399,6 +478,40 @@ function Plugins({
                       </IconButton>
                     )}
                     items={[
+                      {
+                        id: "activate",
+                        label: "Activate",
+                        icon: <Play size={14} />,
+                        onSelect: () => runPlugin(item, "plugin.activate", "Activate"),
+                      },
+                      {
+                        id: "deactivate",
+                        label: "Deactivate",
+                        icon: <Square size={14} />,
+                        onSelect: () => void mutate(id, "plugin.deactivate", { id }, `${id} deactivated`),
+                      },
+                      {
+                        id: "test",
+                        label: "Test plugin",
+                        icon: <FlaskConical size={14} />,
+                        onSelect: () => runPlugin(item, "plugin.test", "Test"),
+                      },
+                      {
+                        id: "configure",
+                        label: "Configure…",
+                        icon: <SlidersHorizontal size={14} />,
+                        onSelect: () => {
+                          const raw = window.prompt(`JSON configuration for ${id}:`, "{}")
+                          if (raw === null) return
+                          try {
+                            const config: unknown = JSON.parse(raw)
+                            void mutate(id, "plugin.configure", { id, config }, `${id} configured`)
+                          } catch {
+                            toast("error", "Configuration must be valid JSON.")
+                          }
+                        },
+                      },
+                      { separator: true, id: "sep-manage" },
                       {
                         id: "update",
                         label: "Update from folder…",

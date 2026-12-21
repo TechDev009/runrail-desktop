@@ -87,12 +87,35 @@ export const PluginEntrySchema = z.looseObject({
     mode: z.string().max(64).optional(),
     description: z.string().max(2048).optional(),
     capabilities: z.array(z.string().max(128)).max(128).optional(),
+    permissions: z.array(z.enum(["filesystem.read", "filesystem.write", "process.exec", "network.request", "credentials.read"])).max(16).optional(),
     contributes: z.array(z.string().max(64)).max(64).optional(),
   }),
   enabled: z.boolean().optional(),
   previousVersion: z.string().max(64).optional(),
 })
 export type PluginEntry = z.infer<typeof PluginEntrySchema>
+
+export const PiMigrationPlanSchema = z.object({
+  version: z.literal(1),
+  packageId: z.string().min(1).max(128),
+  packageVersion: z.string().min(1).max(64),
+  nativeResources: z.number().int().nonnegative().max(16_384),
+  callerOwnedResources: z.number().int().nonnegative().max(16_384),
+  requiresManualMigration: z.boolean(),
+  nextAction: z.enum(["load-native-resources", "author-runrail-plugin-or-use-pi-pass-through"]),
+  steps: z.array(z.object({
+    id: z.string().min(1).max(4_128),
+    kind: z.enum(["extension", "skill", "prompt", "theme"]),
+    path: z.string().min(1).max(4_096),
+    activation: z.enum(["native", "caller-owned"]),
+    status: z.enum(["ready", "manual-review"]),
+    action: z.enum(["load-skill", "map-prompt-template", "load-theme", "author-runrail-plugin"]),
+    target: z.string().min(1).max(256),
+    reason: z.string().max(512).optional(),
+  })).max(16_384),
+})
+export type PiMigrationPlan = z.infer<typeof PiMigrationPlanSchema>
+export const PiMigrationResponseSchema = z.object({ migration: PiMigrationPlanSchema })
 
 export const PackageEntrySchema = z.looseObject({
   manifest: z.looseObject({
