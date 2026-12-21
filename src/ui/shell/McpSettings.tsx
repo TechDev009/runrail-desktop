@@ -18,8 +18,10 @@ import { Button, cx, Menu, Segmented, Select, Spinner, Tabs, Toggle } from "../c
 import { signInProblem } from "../connections/text"
 import { ExtensionsView } from "../views/Extensions"
 import { ConnectorsSection } from "../views/Integrations"
+import { McpRegistryPanel } from "../views/MarketplaceTabs"
 
 type UnifiedTab = "connectors" | "mcp" | "plugins"
+type McpSubTab = "installed" | "marketplace"
 
 /**
  * Settings → Connectors & MCP. Built-in service connectors plus custom MCP servers.
@@ -542,6 +544,7 @@ export function McpSection() {
   const [formSaving, setFormSaving] = useState(false)
   const [formTransport, setFormTransport] = useState<"program" | "address">("program")
   const [tab, setTab] = useState<UnifiedTab>("connectors")
+  const [mcpSubTab, setMcpSubTab] = useState<McpSubTab>("installed")
   const [mcpQuery, setMcpQuery] = useState("")
   const [pluginInstallOpen, setPluginInstallOpen] = useState(false)
   const [pluginCount, setPluginCount] = useState<number | undefined>(undefined)
@@ -809,6 +812,30 @@ export function McpSection() {
         </div>
       )}
       {tab === "mcp" && (
+        <div className="integrations-extensions">
+          <section className="ext-section">
+            <div className="extensions-toolbar-row">
+              <Tabs
+                label="MCP view"
+                value={mcpSubTab}
+                onChange={setMcpSubTab}
+                options={[
+                  { value: "installed", label: "Installed", ...(loading ? {} : { count: servers.length }) },
+                  { value: "marketplace", label: "Marketplace" },
+                ]}
+              />
+            </div>
+      {mcpSubTab === "marketplace" && (
+        project !== undefined ? (
+          <McpRegistryPanel projectId={project.id} />
+        ) : (
+          <div className="entry-empty">
+            <Cable size={18} />
+            <span>Open a project to search and install MCP servers from the registry.</span>
+          </div>
+        )
+      )}
+      {mcpSubTab === "installed" && (
       <>
       {!loading && error === undefined && (servers.length > 0 || availableHosted.length > 0) && (
         <div className="search-field">
@@ -1014,6 +1041,9 @@ export function McpSection() {
         </>
       )}
       </>
+      )}
+          </section>
+        </div>
       )}
     </div>
   )

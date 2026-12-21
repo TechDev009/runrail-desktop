@@ -1,22 +1,43 @@
 import { create } from "zustand"
 import { getHost, toHostError, type NewPhoneHook, type PhoneCall, type PhoneShare, type PhoneStatus, type TailscaleStatus, type Unsubscribe } from "../host"
+import type { Question } from "../protocol/schemas"
 import { isQuestion, pendingApprovals, type TimelineItem } from "../thread/reducer"
 import { systemRpc } from "./connections"
-import { cancel, ensureEngine, resolveApproval, send, threadStatus } from "./engines"
+import { archiveThread, cancel, ensureEngine, renameThread, resolveApproval, send, threadStatus } from "./engines"
 import type { ThreadMeta } from "./persist"
 import { words } from "./platformWords"
-import { get, projectById, runtimeOf, threadById, toast } from "./store"
+import { createThread, get, projectById, runtimeOf, threadById, toast } from "./store"
 import { loadWorkflows, runWorkflow, useWorkflows } from "./workflowRuns"
 
 /**
  * Phone access: what a paired phone may do, run here with the window's own code.
- * A phone lists threads, reads one, sends a message, stops a turn, and answers an approval; nothing
- * else. Calls and their answers are never logged.
+ * A phone lists/creates/renames/archives threads, reads one, sends a message, stops a turn,
+ * answers approvals and non-secret questions; nothing else. Calls and their answers are never logged.
  */
 
+export const PHONE_PROTOCOL_VERSION = 3
+
 const MAX_THREADS = 100
+const DEFAULT_THREAD_LIMIT = 40
 const MAX_ITEMS = 200
+const DEFAULT_ITEM_LIMIT = 60
 const MAX_TEXT = 20_000
+const MAX_TOOL_DETAIL = 24_000
+const MAX_TITLE = 120
+const MAX_CLIENT_IDS = 256
+const MAX_ANSWER_LENGTH = 2_000
+const MAX_ANSWERS_PER_QUESTION = 9
+const MAX_CHANGES = 100
+
+const recentClientMessages = new Map<string, string>()
+
+function rememberClientMessage(clientMessageId: string, threadId: string): void {
+  recentClientMessages.set(clientMessageId, threadId)
+  if (recentClientMessages.size > MAX_CLIENT_IDS) {
+    const oldest = recentClientMessages.keys().next().value
+    if (oldest !== undefined) recentClientMessages.delete(oldest)
+  }
+}
 
 export class PhoneError extends Error {
   constructor(
@@ -29,16 +50,46 @@ export class PhoneError extends Error {
 
 export type PhoneItem =
   | { readonly kind: "user"; readonly key: string; readonly text: string; readonly failed?: true }
-  | { readonly kind: "assistant"; readonly key: string; readonly text: string; readonly streaming?: true }
-  | { readonly kind: "tool"; readonly key: string; readonly title: string; readonly status: string }
-  | { readonly kind: "approval"; readonly key: string; readonly approvalId: string; readonly action: string; readonly reason?: string; readonly status: "pending" | "approved" | "rejected"; readonly question?: true }
+  | { readonly kind: "assistant"; readonly key: string; readonly text: string; readonly streaming?: true; readonly clipped?: true }
+  | {
+      readonly kind: "tool"
+      readonly key: string
+      readonly title: string
+      readonly status: string
+      readonly hasOutput?: true
+      readonly hasDiff?: true
+      readonly additions?: number
+      readonly deletions?: number
+    }
+  | {
+      readonly kind: "approval"
+      readonly key: string
+      readonly approvalId: string
+      readonly action: string
+      readonly reason?: string
+      readonly status: "pending" | "approved" | "rejected"
+      readonly question?: true
+      readonly questions?: readonly Question[]
+      readonly hasSecret?: true
+    }
   | { readonly kind: "notice"; readonly key: string; readonly text: string }
 
 function clip(text: string): string {
   return text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}…` : text
 }
 
-/** The conversation as a phone shows it: messages, tool calls by title, approvals, and errors. */
+function cleanClientMessageId(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined
+  const trimmed = value.trim()
+  return /^[A-Za-z0-9._:-]{1,128}$/.test(trimmed) ? trimmed : undefined
+}
+
+function cleanTitle(value: unknown): string {
+  if (typeof value !== "string") return ""
+  return value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_TITLE)
+}
+
+/** The conversation as a phone shows it: messages, tool calls by title, approvals, questions, and errors. */
 export function phoneItems(items: readonly TimelineItem[]): readonly PhoneItem[] {
   const shown: PhoneItem[] = []
   for (const item of items.slice(-MAX_ITEMS)) {
@@ -47,14 +98,47 @@ export function phoneItems(items: readonly TimelineItem[]): readonly PhoneItem[]
         shown.push({ kind: "user", key: item.key, text: clip(item.text), ...(item.state === "failed" ? { failed: true as const } : {}) })
         break
       case "assistant":
-        if (item.text.length > 0) shown.push({ kind: "assistant", key: item.key, text: clip(item.text), ...(item.streaming ? { streaming: true as const } : {}) })
+        if (item.text.length > 0) {
+          shown.push({
+            kind: "assistant",
+            key: item.key,
+            text: clip(item.text),
+            ...(item.streaming ? { streaming: true as const } : {}),
+            ...(item.text.length > MAX_TEXT ? { clipped: true as const } : {}),
+          })
+        }
         break
-      case "tool":
-        shown.push({ kind: "tool", key: item.key, title: item.presentation.title.slice(0, 300), status: item.status })
+      case "tool": {
+        const hasOutput = (item.output !== undefined && item.output.length > 0) || (item.errorMessage !== undefined && item.errorMessage.length > 0)
+        const hasDiff = (item.presentation.edits !== undefined && item.presentation.edits.length > 0) || (item.presentation.content !== undefined && item.presentation.content.length > 0)
+        shown.push({
+          kind: "tool",
+          key: item.key,
+          title: item.presentation.title.slice(0, 300),
+          status: item.status,
+          ...(hasOutput ? { hasOutput: true as const } : {}),
+          ...(hasDiff ? { hasDiff: true as const } : {}),
+          ...(item.additions === undefined ? {} : { additions: item.additions }),
+          ...(item.deletions === undefined ? {} : { deletions: item.deletions }),
+        })
         break
+      }
       case "approval":
-        if (item.withdrawn !== true)
-          shown.push({ kind: "approval", key: item.key, approvalId: item.approvalId, action: item.action.slice(0, 2_000), ...(item.reason === undefined ? {} : { reason: item.reason.slice(0, 2_000) }), status: item.status, ...(isQuestion(item) ? { question: true as const } : {}) })
+        if (item.withdrawn !== true) {
+          const question = isQuestion(item)
+          const hasSecret = item.questions?.some((q) => q.secret === true) === true
+          shown.push({
+            kind: "approval",
+            key: item.key,
+            approvalId: item.approvalId,
+            action: item.action.slice(0, 2_000),
+            ...(item.reason === undefined ? {} : { reason: item.reason.slice(0, 2_000) }),
+            status: item.status,
+            ...(question ? { question: true as const } : {}),
+            ...(question && item.questions !== undefined ? { questions: item.questions } : {}),
+            ...(hasSecret ? { hasSecret: true as const } : {}),
+          })
+        }
         break
       case "notice":
         if (item.level === "error") shown.push({ kind: "notice", key: item.key, text: (item.message ?? item.code).slice(0, 2_000) })
@@ -71,6 +155,7 @@ function summary(thread: ThreadMeta) {
   const project = projectById(thread.projectId)
   return {
     id: thread.id,
+    projectId: thread.projectId,
     title: thread.title,
     project: project?.name ?? "",
     ...(project?.remote === undefined ? {} : { machine: project.remote.host }),
@@ -86,7 +171,49 @@ function threadParam(params: Readonly<Record<string, unknown>>): ThreadMeta {
 }
 
 /** What only a paired phone may call; the host relays them from paired phones alone, and this checks again. */
-const PAIRED_METHODS: ReadonlySet<string> = new Set(["push.key", "push.subscribe", "push.unsubscribe", "threads", "thread", "send", "stop", "approve"])
+const PAIRED_METHODS: ReadonlySet<string> = new Set([
+  "push.key",
+  "push.subscribe",
+  "push.unsubscribe",
+  "projects",
+  "threads",
+  "thread",
+  "thread.create",
+  "thread.rename",
+  "thread.archive",
+  "thread.changes",
+  "item.expand",
+  "tool.detail",
+  "commands",
+  "send",
+  "stop",
+  "approve",
+  "question.answer",
+])
+
+function validateAnswers(questions: readonly Question[], rawAnswers: unknown): Readonly<Record<string, readonly string[]>> {
+  if (typeof rawAnswers !== "object" || rawAnswers === null || Array.isArray(rawAnswers)) {
+    throw new PhoneError("PHONE_BAD_ANSWER", "Provide answers for the questions.")
+  }
+  const byId = new Map(questions.map((q) => [q.id, q]))
+  const validated: Record<string, readonly string[]> = {}
+  for (const [id, value] of Object.entries(rawAnswers as Record<string, unknown>)) {
+    const question = byId.get(id)
+    if (question === undefined) continue
+    if (question.secret === true) {
+      throw new PhoneError("PHONE_QUESTION_SECRET", `This question asks for a secret. Answer it on your ${words().computer}.`)
+    }
+    if (!Array.isArray(value)) throw new PhoneError("PHONE_BAD_ANSWER", "Each answer must be a list of values.")
+    const cleaned = value
+      .filter((entry): entry is string => typeof entry === "string")
+      .map((entry) => entry.trim().slice(0, MAX_ANSWER_LENGTH))
+      .filter((entry) => entry.length > 0)
+      .slice(0, MAX_ANSWERS_PER_QUESTION)
+    if (cleaned.length > 0) validated[id] = cleaned
+  }
+  if (Object.keys(validated).length === 0) throw new PhoneError("PHONE_BAD_ANSWER", "Choose or enter at least one answer.")
+  return validated
+}
 
 /** Runs one call from paired phone `device`; a refusal is a `PhoneError` the phone shows as it is. */
 export async function runPhoneCall(method: string, params: Readonly<Record<string, unknown>>, device: string): Promise<unknown> {
@@ -106,31 +233,203 @@ export async function runPhoneCall(method: string, params: Readonly<Record<strin
     case "push.unsubscribe":
       await getHost().phoneSetPush(device, null)
       return { subscribed: false }
+    case "projects": {
+      const projects = get().projects.map((project) => ({
+        id: project.id,
+        name: project.name,
+        ...(project.remote === undefined ? {} : { machine: project.remote.host }),
+      }))
+      const prefs = get().prefs
+      return {
+        protocolVersion: PHONE_PROTOCOL_VERSION,
+        projects,
+        defaultBackend: prefs.defaultBackend,
+        ...(prefs.defaultModel === undefined ? {} : { defaultModel: prefs.defaultModel }),
+      }
+    }
     case "threads": {
-      const threads = get()
+      const allActive = get()
         .threads.filter((thread) => thread.archived !== true)
         .sort((left, right) => right.updatedAt - left.updatedAt)
-        .slice(0, MAX_THREADS)
-      return { threads: threads.map(summary) }
+      const counts = { all: allActive.length, waiting: 0, running: 0, failed: 0 }
+      for (const t of allActive) {
+        const st = threadStatus(t, get().runtime[t.id])
+        if (st === "waiting") counts.waiting += 1
+        else if (st === "running") counts.running += 1
+        else if (st === "failed") counts.failed += 1
+      }
+      const statusFilter = typeof params.status === "string" ? params.status : undefined
+      const projectFilter = typeof params.projectId === "string" && params.projectId.length > 0 ? params.projectId : undefined
+      const queryFilter = typeof params.query === "string" ? params.query.trim().toLowerCase() : ""
+      const filtered = allActive.filter((t) => {
+        if (projectFilter !== undefined && t.projectId !== projectFilter) return false
+        if (statusFilter !== undefined && statusFilter !== "all" && threadStatus(t, get().runtime[t.id]) !== statusFilter) return false
+        if (queryFilter.length > 0) {
+          const proj = projectById(t.projectId)
+          const hay = `${t.title} ${proj?.name ?? ""} ${proj?.remote?.host ?? ""}`.toLowerCase()
+          if (!hay.includes(queryFilter)) return false
+        }
+        return true
+      })
+      const rawLimit = typeof params.limit === "number" && Number.isFinite(params.limit) ? Math.floor(params.limit) : DEFAULT_THREAD_LIMIT
+      const limit = Math.max(1, Math.min(MAX_THREADS, rawLimit))
+      const offset = typeof params.cursor === "string" && /^\d+$/.test(params.cursor) ? Number(params.cursor) : 0
+      const slice = filtered.slice(offset, offset + limit)
+      const nextCursor = offset + slice.length < filtered.length ? String(offset + slice.length) : undefined
+      return {
+        protocolVersion: PHONE_PROTOCOL_VERSION,
+        threads: slice.map(summary),
+        counts,
+        ...(nextCursor === undefined ? {} : { nextCursor }),
+      }
+    }
+    case "thread.create": {
+      const projectId = typeof params.projectId === "string" ? params.projectId : undefined
+      const project = projectId === undefined ? undefined : projectById(projectId)
+      if (project === undefined) throw new PhoneError("PHONE_NO_PROJECT", `That project is not on your ${words().computer} any more.`)
+      const clientMessageId = cleanClientMessageId(params.clientMessageId)
+      if (clientMessageId !== undefined) {
+        const existingId = recentClientMessages.get(clientMessageId)
+        const existing = existingId === undefined ? undefined : threadById(existingId)
+        if (existing !== undefined && existing.archived !== true) {
+          return { protocolVersion: PHONE_PROTOCOL_VERSION, thread: summary(existing), deduplicated: true }
+        }
+      }
+      const title = cleanTitle(params.title)
+      const model = typeof params.model === "string" && params.model.trim().length > 0 && params.model.trim().length <= 160 ? params.model.trim() : undefined
+      const prompt = typeof params.prompt === "string" ? params.prompt.trim() : ""
+      if (prompt.length > MAX_TEXT) throw new PhoneError("PHONE_BAD_MESSAGE", "Write a message of up to 20,000 characters.")
+      const thread = createThread({
+        projectId: project.id,
+        ...(title.length === 0 ? {} : { title }),
+        ...(model === undefined ? {} : { model }),
+        select: false,
+      })
+      if (clientMessageId !== undefined) rememberClientMessage(clientMessageId, thread.id)
+      if (prompt.length > 0) send(thread.id, { text: prompt, trackUsage: true })
+      return { protocolVersion: PHONE_PROTOCOL_VERSION, thread: summary(thread) }
+    }
+    case "thread.rename": {
+      const thread = threadParam(params)
+      const title = cleanTitle(params.title)
+      if (title.length === 0) throw new PhoneError("PHONE_BAD_TITLE", "Enter a thread title.")
+      renameThread(thread.id, title)
+      return { renamed: true, title }
+    }
+    case "thread.archive": {
+      const thread = typeof params.threadId === "string" ? threadById(params.threadId) : undefined
+      if (thread === undefined) throw new PhoneError("PHONE_NO_THREAD", `That thread is not on your ${words().computer} any more.`)
+      const archived = params.archived !== false
+      await archiveThread(thread.id, archived)
+      return { archived }
     }
     case "share.thread": {
       // Someone with the thread's read-only link: what it says, and nothing to act on.
       if (!device.startsWith("sh-")) throw new PhoneError("PHONE_UNKNOWN_METHOD", "Runrail does not do that from a phone.")
       const thread = threadParam(params)
       if (runtimeOf(thread.id).timeline.items.length === 0) await ensureEngine(thread.id).catch(() => undefined)
-      const items = phoneItems(runtimeOf(thread.id).timeline.items).map((item) => (item.kind === "approval" && item.status === "pending" ? { ...item, question: true as const } : item))
-      return { title: thread.title, status: threadStatus(thread, get().runtime[thread.id]), items }
+      const items = phoneItems(runtimeOf(thread.id).timeline.items).map((item) =>
+        item.kind === "approval" && item.status === "pending"
+          ? { kind: "approval" as const, key: item.key, approvalId: item.approvalId, action: item.action, ...(item.reason === undefined ? {} : { reason: item.reason }), status: item.status, question: true as const }
+          : item,
+      )
+      return { protocolVersion: PHONE_PROTOCOL_VERSION, title: thread.title, status: threadStatus(thread, get().runtime[thread.id]), items }
     }
     case "thread": {
       const thread = threadParam(params)
       // A thread not opened since launch has no conversation here until its engine loads it.
       if (runtimeOf(thread.id).timeline.items.length === 0) await ensureEngine(thread.id).catch(() => undefined)
-      return { ...summary(thread), items: phoneItems(runtimeOf(thread.id).timeline.items) }
+      const all = runtimeOf(thread.id).timeline.items
+      const rawLimit = typeof params.limit === "number" && Number.isFinite(params.limit) ? Math.floor(params.limit) : DEFAULT_ITEM_LIMIT
+      const limit = Math.max(1, Math.min(MAX_ITEMS, rawLimit))
+      const beforeKey = typeof params.beforeKey === "string" ? params.beforeKey : undefined
+      const endIdx = beforeKey === undefined ? all.length : all.findIndex((item) => item.key === beforeKey)
+      const sliceEnd = endIdx === -1 ? all.length : endIdx
+      const sliceStart = Math.max(0, sliceEnd - limit)
+      const windowItems = all.slice(sliceStart, sliceEnd)
+      const hasMore = sliceStart > 0
+      const nextBeforeKey = hasMore && windowItems.length > 0 ? windowItems[0]!.key : undefined
+      return {
+        protocolVersion: PHONE_PROTOCOL_VERSION,
+        ...summary(thread),
+        items: phoneItems(windowItems),
+        hasMore,
+        ...(nextBeforeKey === undefined ? {} : { nextBeforeKey }),
+      }
+    }
+    case "item.expand": {
+      const thread = threadParam(params)
+      const key = typeof params.key === "string" ? params.key : undefined
+      if (key === undefined) throw new PhoneError("PHONE_BAD_REQUEST", "Missing item key.")
+      const found = runtimeOf(thread.id).timeline.items.find((item) => item.key === key && item.kind === "assistant")
+      if (found === undefined || found.kind !== "assistant") throw new PhoneError("PHONE_NOT_FOUND", "That message is no longer available.")
+      const offset = typeof params.offset === "number" && Number.isFinite(params.offset) ? Math.max(0, Math.floor(params.offset)) : MAX_TEXT
+      const chunk = found.text.slice(offset, offset + MAX_TEXT)
+      const nextOffset = offset + chunk.length < found.text.length ? offset + chunk.length : undefined
+      return { key, text: chunk, totalLength: found.text.length, ...(nextOffset === undefined ? {} : { nextOffset }) }
+    }
+    case "tool.detail": {
+      const thread = threadParam(params)
+      const key = typeof params.toolKey === "string" ? params.toolKey : undefined
+      if (key === undefined) throw new PhoneError("PHONE_BAD_REQUEST", "Missing tool key.")
+      const found = runtimeOf(thread.id).timeline.items.find((item) => item.key === key && item.kind === "tool")
+      if (found === undefined || found.kind !== "tool") throw new PhoneError("PHONE_NOT_FOUND", "That tool call is no longer available.")
+      const rawOutput = [found.errorMessage, found.output].filter((part): part is string => typeof part === "string" && part.length > 0).join("\n\n")
+      const output = rawOutput.length > MAX_TOOL_DETAIL ? `${rawOutput.slice(0, MAX_TOOL_DETAIL)}\n… (truncated)` : rawOutput
+      const edits = (found.presentation.edits ?? []).slice(0, 12).map((edit) => ({
+        oldText: edit.oldText.slice(0, 4_000),
+        newText: edit.newText.slice(0, 4_000),
+      }))
+      return {
+        key,
+        title: found.presentation.title.slice(0, 300),
+        status: found.status,
+        ...(found.presentation.path === undefined ? {} : { path: found.presentation.path }),
+        ...(found.presentation.command === undefined ? {} : { command: found.presentation.command.slice(0, 2_000) }),
+        ...(output.length === 0 ? {} : { output }),
+        ...(edits.length === 0 ? {} : { edits }),
+        ...(found.additions === undefined ? {} : { additions: found.additions }),
+        ...(found.deletions === undefined ? {} : { deletions: found.deletions }),
+      }
+    }
+    case "thread.changes": {
+      const thread = threadParam(params)
+      const byPath = new Map<string, { path: string; additions: number; deletions: number; created: boolean }>()
+      for (const item of runtimeOf(thread.id).timeline.items) {
+        if (item.kind !== "tool") continue
+        const path = item.presentation.path
+        if (path === undefined || path.length === 0) continue
+        const hasChange = (item.additions ?? 0) > 0 || (item.deletions ?? 0) > 0 || item.created === true || item.presentation.kind === "edit" || item.presentation.kind === "write" || item.presentation.kind === "patch"
+        if (!hasChange) continue
+        const prev = byPath.get(path) ?? { path, additions: 0, deletions: 0, created: false }
+        prev.additions += item.additions ?? 0
+        prev.deletions += item.deletions ?? 0
+        prev.created = prev.created || item.created === true
+        byPath.set(path, prev)
+      }
+      const changes = [...byPath.values()].slice(0, MAX_CHANGES)
+      return { protocolVersion: PHONE_PROTOCOL_VERSION, changes }
+    }
+    case "commands": {
+      return {
+        commands: [
+          { name: "/plan", description: "Plan the approach before editing" },
+          { name: "/review", description: "Review changes and look for bugs" },
+          { name: "/compact", description: "Compact conversation context" },
+          { name: "/status", description: "Summarize current progress" },
+          { name: "/test", description: "Run relevant tests and checks" },
+        ],
+      }
     }
     case "send": {
       const thread = threadParam(params)
       const text = typeof params.text === "string" ? params.text.trim() : ""
       if (text.length === 0 || text.length > MAX_TEXT) throw new PhoneError("PHONE_BAD_MESSAGE", "Write a message of up to 20,000 characters.")
+      const clientMessageId = cleanClientMessageId(params.clientMessageId)
+      if (clientMessageId !== undefined && recentClientMessages.has(clientMessageId)) {
+        return { sent: true, deduplicated: true }
+      }
+      if (clientMessageId !== undefined) rememberClientMessage(clientMessageId, thread.id)
       send(thread.id, { text, trackUsage: true })
       return { sent: true }
     }
@@ -143,9 +442,25 @@ export async function runPhoneCall(method: string, params: Readonly<Record<strin
       const thread = threadParam(params)
       const pending = pendingApprovals(runtimeOf(thread.id).timeline).find((item) => item.approvalId === params.approvalId)
       if (pending === undefined) throw new PhoneError("PHONE_NOT_WAITING", "That is no longer waiting for an answer.")
-      if (isQuestion(pending)) throw new PhoneError("PHONE_QUESTION", `Answer this question on your ${words().computer}.`)
+      if (isQuestion(pending)) throw new PhoneError("PHONE_QUESTION", `Use the question form to answer this.`)
       if (typeof params.approved !== "boolean") throw new PhoneError("PHONE_BAD_ANSWER", "Say yes or no.")
       if (!(await resolveApproval(thread.id, pending.approvalId, params.approved))) throw new PhoneError("PHONE_ANSWER_FAILED", "The answer did not go through.")
+      return { answered: true }
+    }
+    case "question.answer": {
+      const thread = threadParam(params)
+      const pending = pendingApprovals(runtimeOf(thread.id).timeline).find((item) => item.approvalId === params.approvalId)
+      if (pending === undefined) throw new PhoneError("PHONE_NOT_WAITING", "That question is no longer waiting for an answer.")
+      if (!isQuestion(pending) || pending.questions === undefined) {
+        throw new PhoneError("PHONE_BAD_ANSWER", `Answer this question on your ${words().computer}.`)
+      }
+      if (pending.questions.some((q) => q.secret === true)) {
+        throw new PhoneError("PHONE_QUESTION_SECRET", `This question asks for a secret. Answer it on your ${words().computer}.`)
+      }
+      const answers = validateAnswers(pending.questions, params.answers)
+      if (!(await resolveApproval(thread.id, pending.approvalId, true, undefined, undefined, answers))) {
+        throw new PhoneError("PHONE_ANSWER_FAILED", "The answer did not go through.")
+      }
       return { answered: true }
     }
     case "hook.fire": {

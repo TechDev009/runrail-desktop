@@ -1023,12 +1023,73 @@ impl Phone {
             Err(response) => return write_response(&mut stream, &response, false),
         };
         let tailnet = lock(&self.tailnet).clone();
-        let response = if request.headers.get("host").is_none_or(|host| !host_allowed(host, tailnet.as_deref())) {
-            Response::error(421, "PHONE_HOST_REFUSED", "this address does not serve Runrail")
-        } else {
-            self.route(&request)
-        };
+        if request.headers.get("host").is_none_or(|host| !host_allowed(host, tailnet.as_deref())) {
+            let response = Response::error(421, "PHONE_HOST_REFUSED", "this address does not serve Runrail");
+            return write_response(&mut stream, &response, request.method == "HEAD");
+        }
+        if request.method == "GET" && request.path == "/api/events" {
+            self.stream_events(&mut stream, request.headers.get("authorization").map(String::as_str), request.headers.get("last-event-id").map(String::as_str));
+            return;
+        }
+        let response = self.route(&request);
         write_response(&mut stream, &response, request.method == "HEAD");
+    }
+
+    /// Header-authenticated SSE stream with periodic heartbeats so mobile clients detect drops quickly.
+    /// Sends periodic `tick` hints telling the phone to refresh live state without leaking secrets.
+    fn stream_events(&self, stream: &mut TcpStream, authorization: Option<&str>, _last_event_id: Option<&str>) {
+        use std::io::Write;
+        static ACTIVE_STREAMS: AtomicUsize = AtomicUsize::new(0);
+        const MAX_SSE_STREAMS: usize = 8;
+
+        if self.device_for(authorization).is_none() {
+            let response = Response::error(401, "PHONE_NOT_PAIRED", &format!("This phone is not paired with Runrail. Pair it again from your {COMPUTER}."));
+            write_response(stream, &response, false);
+            return;
+        }
+        if ACTIVE_STREAMS.fetch_add(1, Ordering::SeqCst) >= MAX_SSE_STREAMS {
+            ACTIVE_STREAMS.fetch_sub(1, Ordering::SeqCst);
+            let response = Response::error(429, "PHONE_TOO_MANY_STREAMS", "Too many open event streams.");
+            write_response(stream, &response, false);
+            return;
+        }
+        struct StreamGuard;
+        impl Drop for StreamGuard {
+            fn drop(&mut self) {
+                ACTIVE_STREAMS.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        let _guard = StreamGuard;
+
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-store\r\nX-Accel-Buffering: no\r\nConnection: keep-alive\r\n\r\n";
+        if stream.write_all(head.as_bytes()).is_err() || stream.flush().is_err() {
+            return;
+        }
+        let mut seq: u64 = 1;
+        let ready = format!("id: {seq}\nevent: ready\ndata: {{\"protocolVersion\":3}}\n\n");
+        if stream.write_all(ready.as_bytes()).is_err() || stream.flush().is_err() {
+            return;
+        }
+        // Emit a lightweight heartbeat comment every 15s and a refresh hint every 30s
+        // (until the client disconnects or phone access stops).
+        let mut ticks: u64 = 0;
+        loop {
+            std::thread::sleep(Duration::from_secs(15));
+            if lock(&self.state).server.is_none() {
+                break;
+            }
+            ticks += 1;
+            let frame = if ticks % 2 == 0 {
+                seq += 1;
+                format!("id: {seq}\nevent: tick\ndata: {{\"at\":{}}}\n\n", now_ms())
+            } else {
+                ": keep-alive\n\n".to_string()
+            };
+            if stream.write_all(frame.as_bytes()).is_err() || stream.flush().is_err() {
+                break;
+            }
+        }
     }
 
     fn route(&self, request: &Request) -> Response {
