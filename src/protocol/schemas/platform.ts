@@ -148,6 +148,32 @@ export const PiRuntimeStatusSchema = z.object({
 })
 export type PiRuntimeStatus = z.infer<typeof PiRuntimeStatusSchema>
 
+export const PiRegistryPackageSchema = z.object({
+  name: z.string().min(1).max(256),
+  version: z.string().min(1).max(64),
+  description: z.string().max(1_024).optional(),
+  author: z.string().max(128).optional(),
+  date: z.string().max(64).optional(),
+  keywords: z.array(z.string().max(64)).max(16).default([]),
+  links: z.object({
+    npm: z.string().max(2_048).optional(),
+    repository: z.string().max(2_048).optional(),
+    homepage: z.string().max(2_048).optional(),
+  }).default({}),
+})
+export type PiRegistryPackage = z.infer<typeof PiRegistryPackageSchema>
+
+export const PiRegistrySearchResponseSchema = z.object({
+  total: z.number().int().nonnegative(),
+  packages: z.array(PiRegistryPackageSchema).max(50),
+})
+
+export const PiRegistryInstallResponseSchema = z.object({
+  source: z.string().max(516),
+  output: z.string().max(32_000),
+  discovered: z.array(z.string().max(4_096)).max(256).default([]),
+})
+
 export const PackageEntrySchema = z.looseObject({
   manifest: z.looseObject({
     id: z.string().min(1).max(256),

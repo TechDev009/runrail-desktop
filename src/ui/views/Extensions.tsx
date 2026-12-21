@@ -6,7 +6,7 @@ import { projectRpc, setSkillEnabled } from "../../app/engines"
 import { toast, useApp } from "../../app/store"
 import { getHost, isUnsupported, toHostError } from "../../host"
 import { fuzzyScore } from "../../lib/fuzzy"
-import { PackageEntrySchema, parseList, parseOr, PiMigrationResponseSchema, PiRuntimeStatusSchema, PluginEntrySchema, SkillSchema, type PackageEntry, type PiMigrationPlan, type PiRuntimeStatus, type PluginEntry, type Skill } from "../../protocol/schemas"
+import { PackageEntrySchema, parseList, parseOr, PiMigrationResponseSchema, PiRegistryInstallResponseSchema, PiRegistrySearchResponseSchema, PiRuntimeStatusSchema, PluginEntrySchema, SkillSchema, type PackageEntry, type PiMigrationPlan, type PiRegistryPackage, type PiRuntimeStatus, type PluginEntry, type Skill } from "../../protocol/schemas"
 import { Button, cx, EmptyState, IconButton, Menu, Select, Spinner, Tabs, Toggle } from "../common"
 
 /**
@@ -308,6 +308,13 @@ function Plugins({
   const [piStatus, setPiStatus] = useState<PiRuntimeStatus | undefined>()
   const [piStatusNonce, setPiStatusNonce] = useState(0)
   const [piActionBusy, setPiActionBusy] = useState<string | undefined>()
+  const [registryOpen, setRegistryOpen] = useState(false)
+  const [registryQuery, setRegistryQuery] = useState("")
+  const [registryLoading, setRegistryLoading] = useState(false)
+  const [registryError, setRegistryError] = useState<string | undefined>()
+  const [registryTotal, setRegistryTotal] = useState(0)
+  const [registryPackages, setRegistryPackages] = useState<readonly PiRegistryPackage[]>([])
+  const [registryInstalling, setRegistryInstalling] = useState<string | undefined>()
   const visible = useMemo(() => filterBy(listing.items, query, (item) => `${item.manifest.id} ${item.manifest.description ?? ""}`), [listing.items, query])
 
   useEffect(() => {
@@ -356,6 +363,62 @@ function Plugins({
     } finally {
       setPiActionBusy(undefined)
     }
+  }
+
+  const searchRegistry = useCallback(async (searchText: string): Promise<void> => {
+    setRegistryLoading(true)
+    setRegistryError(undefined)
+    try {
+      const response = parseOr(
+        PiRegistrySearchResponseSchema,
+        await projectRpc(projectId, "plugin.pi.registry.search", { query: searchText.trim(), size: 20 }),
+      )
+      if (response === undefined) {
+        setRegistryError("Registry search returned an unexpected response.")
+        setRegistryPackages([])
+        setRegistryTotal(0)
+        return
+      }
+      setRegistryPackages(response.packages)
+      setRegistryTotal(response.total)
+    } catch (error) {
+      setRegistryError(explain(error))
+      setRegistryPackages([])
+      setRegistryTotal(0)
+    } finally {
+      setRegistryLoading(false)
+    }
+  }, [projectId])
+
+  const openRegistry = (): void => {
+    const next = !registryOpen
+    setRegistryOpen(next)
+    if (next && registryPackages.length === 0 && !registryLoading) {
+      void searchRegistry(registryQuery)
+    }
+  }
+
+  const installRegistryPackage = (pkg: PiRegistryPackage): void => {
+    const source = `npm:${pkg.name}@${pkg.version}`
+    confirmAction({
+      title: `Install ${pkg.name}?`,
+      body: `This installs ${source} into this project's Pi settings using \`pi install -l\`. Pi packages can execute code and influence agent behavior. Install only packages you trust.`,
+      confirm: "Install",
+      danger: true,
+      onConfirm: () => {
+        setRegistryInstalling(pkg.name)
+        void projectRpc(projectId, "plugin.pi.registry.install", { source, approvalGranted: true })
+          .then((value) => {
+            const parsed = parseOr(PiRegistryInstallResponseSchema, value)
+            toast("success", parsed !== undefined ? `Installed ${parsed.source}` : `Installed ${source}`)
+            invalidateCatalog(projectId)
+            setPiStatusNonce((n) => n + 1)
+            listing.reload()
+          })
+          .catch((error: unknown) => toast("error", explain(error)))
+          .finally(() => setRegistryInstalling(undefined))
+      },
+    })
   }
 
   const activatePiExtension = (path: string): void => {
@@ -571,6 +634,9 @@ function Plugins({
             )}
           </div>
           <div className="ext-actions">
+            <Button size="sm" variant={registryOpen ? "primary" : "secondary"} icon={<Search size={13} />} onClick={openRegistry}>
+              {registryOpen ? "Hide registry" : "Browse registry"}
+            </Button>
             {hideToolbarActions && (
               <Button size="sm" icon={piBusy ? <Spinner size={12} /> : <Box size={13} />} disabled={piBusy} onClick={() => void inspectPiPackage()}>
                 Check Pi package…
@@ -596,6 +662,93 @@ function Plugins({
               <RefreshCw size={14} />
             </IconButton>
           </div>
+        </div>
+      )}
+      {registryOpen && (
+        <div className="ext-card" role="region" aria-label="Pi package registry" style={{ flexDirection: "column", alignItems: "stretch", gap: "var(--sp-12)" }}>
+          <form
+            style={{ display: "flex", alignItems: "center", gap: "var(--sp-8)" }}
+            onSubmit={(event) => {
+              event.preventDefault()
+              void searchRegistry(registryQuery)
+            }}
+          >
+            <div className="search-field" style={{ flex: 1 }}>
+              <Search size={14} />
+              <input
+                value={registryQuery}
+                placeholder="Search npm pi-package extensions, skills, themes…"
+                aria-label="Search Pi package registry"
+                maxLength={200}
+                onChange={(event) => setRegistryQuery(event.target.value)}
+              />
+              {registryQuery.length > 0 && (
+                <button type="button" className="search-clear" aria-label="Clear registry search" onClick={() => { setRegistryQuery(""); void searchRegistry("") }}>
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+            <Button size="sm" variant="primary" type="submit" loading={registryLoading}>
+              Search
+            </Button>
+          </form>
+          {registryLoading && registryPackages.length === 0 && (
+            <div className="pane-loading">
+              <Spinner size={12} /> Searching npm pi-package registry…
+            </div>
+          )}
+          {registryError !== undefined && (
+            <p className="ext-desc" style={{ color: "var(--red)", margin: 0 }}>{registryError}</p>
+          )}
+          {!registryLoading && registryError === undefined && registryPackages.length === 0 && (
+            <p className="ext-desc" style={{ margin: 0 }}>No Pi packages matched your search.</p>
+          )}
+          {registryPackages.length > 0 && (
+            <>
+              <p className="ext-desc" style={{ margin: 0 }}>
+                Showing {registryPackages.length} of {registryTotal.toLocaleString()} packages tagged <code>pi-package</code> on npm.
+              </p>
+              <ul className="ext-list" style={{ margin: 0 }}>
+                {registryPackages.map((pkg) => {
+                  const installing = registryInstalling === pkg.name
+                  const tags = pkg.keywords.filter((k) => k !== "pi-package").slice(0, 4)
+                  return (
+                    <li key={pkg.name} className="ext-card">
+                      <div className="ext-icon">
+                        <Sparkles size={15} />
+                      </div>
+                      <div className="ext-main">
+                        <div className="ext-title">
+                          <span className="ext-name">{pkg.name}</span>
+                          <span className="ext-version">v{pkg.version}</span>
+                          {pkg.author !== undefined && <span className="ext-desc" style={{ margin: 0 }}>by {pkg.author}</span>}
+                        </div>
+                        {pkg.description !== undefined && <p className="ext-desc">{pkg.description}</p>}
+                        {tags.length > 0 && (
+                          <div className="ext-caps" style={{ flexWrap: "wrap", marginTop: "var(--sp-4)" }}>
+                            {tags.map((tag) => (
+                              <span key={tag} className="chip">{tag}</span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <div className="ext-actions">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          loading={installing}
+                          disabled={registryInstalling !== undefined}
+                          onClick={() => installRegistryPackage(pkg)}
+                        >
+                          Install
+                        </Button>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            </>
+          )}
         </div>
       )}
       <ListState listing={listing} kind="plugins" empty={<EmptyState icon={<Puzzle size={20} />} title="No plugins installed">Install a plugin from a local folder or archive. Runrail verifies its manifest and file digests first.</EmptyState>}>
