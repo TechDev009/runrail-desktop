@@ -2475,8 +2475,8 @@ pub fn run() {
     } else {
         builder
     };
-    #[cfg(target_os = "windows")]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| background::launched_again(app, &args)));
+#[cfg(target_os = "windows")]
+let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| background::show(app)));
     let builder = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())

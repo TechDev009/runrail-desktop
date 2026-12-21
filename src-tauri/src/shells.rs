@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 use std::fs;
 
 #[cfg(unix)]
@@ -37,7 +37,7 @@ pub fn list() -> Vec<String> {
     }
 }
 
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 fn list_from(file: &Path) -> Vec<String> {
     let Ok(text) = fs::read_to_string(file) else {
         return Vec::new();
@@ -161,6 +161,7 @@ pub fn is_login_shell(path: &str) -> bool {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn keeps_existing_absolute_paths_once() {
         let dir = std::env::temp_dir().join(format!("runrail-desktop-shells-{}", std::process::id()));
