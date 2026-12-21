@@ -370,7 +370,7 @@ button {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   background: var(--surface);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+  box-shadow: var(--shadow-2);
 }
 
 .ph-menu-item {
@@ -398,7 +398,7 @@ button {
   z-index: 20;
   display: flex;
   align-items: flex-end;
-  background: rgba(0, 0, 0, 0.52);
+  background: var(--overlay-scrim);
 }
 
 .ph-sheet {
@@ -749,7 +749,7 @@ button {
 .ph-md h2,
 .ph-md h3 {
   margin: var(--sp-10) 0 var(--sp-4);
-  font-size: var(--fs-md, 15px);
+  font-size: var(--fs-lg);
   font-weight: 600;
 }
 

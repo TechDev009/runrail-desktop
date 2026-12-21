@@ -5,6 +5,7 @@ import "../styles/phone.css"
 import type { PhoneItem } from "../app/phone"
 import type { Question } from "../protocol/schemas"
 import { COMPUTER, httpTransport, PhoneApiError, savedToken, saveToken, type PhoneTransport } from "./api"
+import { DRAFTS_KEY, readPhoneDraft, updatePhoneDraft } from "./drafts"
 import { Markdown } from "./markdown"
 import { needsHomeScreen, pushSupported, subscribe, subscribed, unsubscribe } from "./push"
 import { enqueueOutbox, listOutbox, readCached, removeOutbox, wipePhoneStorage, writeCached, type OutboxMessage } from "./storage"
@@ -17,7 +18,6 @@ import { enqueueOutbox, listOutbox, readCached, removeOutbox, wipePhoneStorage, 
  */
 
 const PHONE_PROTOCOL_VERSION = 3
-const DRAFTS_KEY = "runrail.phone.drafts"
 const CACHE_THREADS_KEY = "threads:index"
 
 interface ProjectSummary {
@@ -102,22 +102,16 @@ function makeClientMessageId(): string {
 
 function readDraft(threadId: string): string {
   try {
-    const raw = localStorage.getItem(DRAFTS_KEY)
-    if (raw === null) return ""
-    const parsed = JSON.parse(raw) as Record<string, unknown>
-    return typeof parsed[threadId] === "string" ? (parsed[threadId] as string) : ""
+    return readPhoneDraft(localStorage.getItem(DRAFTS_KEY), threadId)
   } catch {
+    // Private browsing may deny local storage; the composer can still open without a saved draft.
     return ""
   }
 }
 
 function writeDraft(threadId: string, text: string): void {
   try {
-    const raw = localStorage.getItem(DRAFTS_KEY)
-    const parsed: Record<string, string> = raw === null ? {} : (JSON.parse(raw) as Record<string, string>)
-    if (text.length === 0) delete parsed[threadId]
-    else parsed[threadId] = text
-    localStorage.setItem(DRAFTS_KEY, JSON.stringify(parsed))
+    localStorage.setItem(DRAFTS_KEY, updatePhoneDraft(localStorage.getItem(DRAFTS_KEY), threadId, text))
   } catch {
     // Ignore storage quota/private-mode errors.
   }
