@@ -479,3 +479,78 @@ export const OrcaPanelLoadResultSchema = z.looseObject({
 })
 export type OrcaPanelLoadResult = z.infer<typeof OrcaPanelLoadResultSchema>
 
+// MCP Registry ------------------------------------------------------------------------
+
+export const McpRegistryServerSchema = z.looseObject({
+  id: z.string().min(1).max(64),
+  name: z.string().min(1).max(128),
+  description: z.string().max(1_024).optional(),
+  version: z.string().max(64).optional(),
+  transport: z.enum(["http", "stdio"]),
+  url: z.string().max(2_048).optional(),
+  command: z.string().max(256).optional(),
+  args: z.array(z.string().max(4_096)).max(32).optional(),
+  envVars: z.array(z.string().max(64)).max(16).default([]),
+  sourceUrl: z.string().max(2_048).optional(),
+  packageIdentifier: z.string().max(256).optional(),
+})
+export type McpRegistryServer = z.infer<typeof McpRegistryServerSchema>
+
+export const McpRegistrySearchResponseSchema = z.looseObject({
+  total: z.number().int().nonnegative(),
+  registryUrl: z.string().max(2_048),
+  servers: z.array(McpRegistryServerSchema).max(50).default([]),
+})
+export type McpRegistrySearchResponse = z.infer<typeof McpRegistrySearchResponseSchema>
+
+export const McpInstalledServerRecordSchema = z.looseObject({
+  scope: z.enum(["project", "user"]),
+  server: z.looseObject({
+    name: z.string().min(1).max(64),
+    transport: z.enum(["http", "stdio"]),
+    url: z.string().max(2_048).optional(),
+    bearerEnv: z.string().max(64).optional(),
+    command: z.string().max(256).optional(),
+    args: z.array(z.string()).optional(),
+    env: z.array(z.string()).optional(),
+    enabled: z.boolean().default(true),
+  }),
+})
+export type McpInstalledServerRecord = z.infer<typeof McpInstalledServerRecordSchema>
+
+// Skills Marketplace ------------------------------------------------------------------
+
+export const SkillCatalogSourceSchema = z.looseObject({
+  id: z.string().min(1).max(64),
+  name: z.string().min(1).max(128),
+  url: z.string().min(1).max(2_048),
+  ref: z.string().min(1).max(128),
+  builtIn: z.boolean(),
+})
+export type SkillCatalogSource = z.infer<typeof SkillCatalogSourceSchema>
+
+export const SkillCatalogEntrySchema = z.looseObject({
+  id: z.string().min(1).max(128),
+  name: z.string().min(1).max(128),
+  description: z.string().max(1_024).optional(),
+  catalogId: z.string().min(1).max(64),
+  catalogName: z.string().min(1).max(128),
+  tags: z.array(z.string().max(48)).max(16).default([]),
+  version: z.string().max(64).optional(),
+  hasScripts: z.boolean().optional(),
+  source: z.looseObject({
+    kind: z.enum(["git", "local"]),
+    url: z.string().max(2_048).optional(),
+    ref: z.string().max(128).optional(),
+    path: z.string().max(256).optional(),
+  }),
+})
+export type SkillCatalogEntry = z.infer<typeof SkillCatalogEntrySchema>
+
+export const SkillCatalogSearchResponseSchema = z.looseObject({
+  total: z.number().int().nonnegative(),
+  skills: z.array(SkillCatalogEntrySchema).max(50).default([]),
+  catalogs: z.array(SkillCatalogSourceSchema).max(32).default([]),
+})
+export type SkillCatalogSearchResponse = z.infer<typeof SkillCatalogSearchResponseSchema>
+

@@ -33,6 +33,7 @@ import {
 } from "../../protocol/schemas"
 import { Button, cx, EmptyState, IconButton, Menu, Select, Spinner, Tabs, Toggle } from "../common"
 import { registerOrcaSyntax } from "../inspector/editor/languages"
+import { McpRegistryPanel, SkillsMarketplacePanel } from "./MarketplaceTabs"
 
 /**
  * Extensions: plugins and packages for a project, with install, update, rollback,
@@ -378,7 +379,7 @@ function parsePiPackageDisplay(source: string): { readonly displayName: string; 
 }
 
 type PluginsSubTab = "installed" | "marketplace"
-type MarketplaceSource = "pi" | "orca"
+type MarketplaceSource = "pi" | "orca" | "mcp" | "skills"
 
 function Plugins({
   projectId,
@@ -1274,8 +1275,12 @@ function Plugins({
             options={[
               { value: "pi", label: "Pi (npm)" },
               { value: "orca", label: "Orca (Git catalogs)" },
+              { value: "mcp", label: "MCP Registry" },
+              { value: "skills", label: "Skills" },
             ]}
           />
+          {marketSource === "mcp" && <McpRegistryPanel projectId={projectId} />}
+          {marketSource === "skills" && <SkillsMarketplacePanel projectId={projectId} />}
           {marketSource === "orca" && (
             <div className="ext-card" role="region" aria-label="Orca plugin catalogs" style={{ flexDirection: "column", alignItems: "stretch", gap: "var(--sp-12)" }}>
               <form
