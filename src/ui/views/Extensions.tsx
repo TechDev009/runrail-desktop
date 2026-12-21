@@ -139,7 +139,6 @@ export function ExtensionsView({
               onChange={setTab}
               options={[
                 { value: "plugins", label: "Plugins", ...(plugins.loading ? {} : { count: plugins.items.length }) },
-                { value: "packages", label: "Packages", ...(packages.loading ? {} : { count: packages.items.length }) },
               ]}
             />
             {projectSelect}
@@ -294,6 +293,16 @@ function PiMark() {
       π
     </span>
   )
+}
+
+function PluginIcon({ src, fallback }: { readonly src?: string | undefined; readonly fallback: ReactNode }) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    setFailed(false)
+  }, [src])
+  const safeSrc = src !== undefined && (src.startsWith("https://") || src.startsWith("data:image/")) ? src : undefined
+  if (safeSrc === undefined || failed) return <>{fallback}</>
+  return <img src={safeSrc} alt="" className="plugin-icon-img" onError={() => setFailed(true)} />
 }
 
 function parsePiPackageDisplay(source: string): { readonly displayName: string; readonly version: string | undefined; readonly origin: "npm" | "git" | "local" } {
@@ -671,7 +680,7 @@ function Plugins({
               <div key={`pkg-${pkg.scope}-${pkg.source}`} className="integrations-card" role="listitem">
                 <div className="integrations-card-top">
                   <div className="integrations-logo">
-                    <Box size={14} />
+                    <PluginIcon src={pkg.icon} fallback={<Box size={14} />} />
                   </div>
                   <div className="integrations-card-title">
                     <div className="integrations-card-heading">
@@ -905,7 +914,7 @@ function Plugins({
             return (
               <li key={id} className={cx("ext-card", item.enabled !== true && "is-disabled")}>
                 <div className="ext-icon">
-                  <Puzzle size={16} />
+                  <PluginIcon src={item.manifest.icon} fallback={<Puzzle size={16} />} />
                 </div>
                 <div className="ext-main">
                   <div className="ext-title">

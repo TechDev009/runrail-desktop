@@ -23,6 +23,8 @@ All notable changes to Runrail Desktop will be documented here.
   live Pi extension host status, a package marketplace with version-pinned
   project-local installs, paged search, and scoped uninstall. Show configured
   project and user packages in the installed list.
+- Replace the legacy generic Packages settings tab with Pi Installed and
+  Marketplace package management.
 
 ## [0.6.0] - 2026-12-19
 

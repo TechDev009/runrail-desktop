@@ -1,4 +1,4 @@
-import { ArrowLeft, Cable, CircleAlert, CircleCheck, Download, KeyRound, MoreHorizontal, Plus, Search, ShieldCheck, Sparkles, X } from "lucide-react"
+import { ArrowLeft, Cable, CircleAlert, CircleCheck, Download, KeyRound, MoreHorizontal, Plus, Search, Sparkles, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { confirmAction, openDialog } from "../../app/actions"
@@ -13,13 +13,13 @@ import { setPrefs, toast, useApp } from "../../app/store"
 import { toHostError, type McpServer } from "../../host"
 import { basename, plural } from "../../lib/format"
 import { fuzzyScore } from "../../lib/fuzzy"
-import { PackageEntrySchema, parseList, PluginEntrySchema } from "../../protocol/schemas"
+import { parseList, PluginEntrySchema } from "../../protocol/schemas"
 import { Button, cx, Menu, Segmented, Select, Spinner, Tabs, Toggle } from "../common"
 import { signInProblem } from "../connections/text"
 import { ExtensionsView } from "../views/Extensions"
 import { ConnectorsSection } from "../views/Integrations"
 
-type UnifiedTab = "connectors" | "mcp" | "plugins" | "packages"
+type UnifiedTab = "connectors" | "mcp" | "plugins"
 
 /**
  * Settings → Connectors & MCP. Built-in service connectors plus custom MCP servers.
@@ -544,15 +544,12 @@ export function McpSection() {
   const [tab, setTab] = useState<UnifiedTab>("connectors")
   const [mcpQuery, setMcpQuery] = useState("")
   const [pluginInstallOpen, setPluginInstallOpen] = useState(false)
-  const [packageInstallOpen, setPackageInstallOpen] = useState(false)
-  const [verifySignal, setVerifySignal] = useState(0)
-  const [verifyingPackages, setVerifyingPackages] = useState(false)
-  const [extCounts, setExtCounts] = useState<{ readonly plugins: number | undefined; readonly packages: number | undefined }>({ plugins: undefined, packages: undefined })
+  const [pluginCount, setPluginCount] = useState<number | undefined>(undefined)
   const run = useRef<SignInRun | undefined>(undefined)
   const nifra = useApp((state) => nifraOn(state.prefs))
   const grants = useApp((state) => state.prefs.integrationGrants)
   const handleCountsChange = useCallback((counts: { readonly plugins: number | undefined; readonly packages: number | undefined }) => {
-    setExtCounts((current) => (current.plugins === counts.plugins && current.packages === counts.packages ? current : counts))
+    setPluginCount((current) => (current === counts.plugins ? current : counts.plugins))
   }, [])
   const handleDraftChange = useCallback((draft: Draft) => {
     setFormTransport(draft.transport)
@@ -560,16 +557,16 @@ export function McpSection() {
   useEffect(() => {
     const id = project?.id
     if (id === undefined) {
-      setExtCounts({ plugins: undefined, packages: undefined })
+      setPluginCount(undefined)
       return
     }
     let live = true
-    Promise.all([
-      projectRpc(id, "plugin.list").then((value) => parseList(PluginEntrySchema, value).length).catch(() => undefined),
-      projectRpc(id, "package.list").then((value) => parseList(PackageEntrySchema, value).length).catch(() => undefined),
-    ]).then(([plugins, packages]) => {
-      if (live) setExtCounts({ plugins, packages })
-    })
+    projectRpc(id, "plugin.list")
+      .then((value) => parseList(PluginEntrySchema, value).length)
+      .catch(() => undefined)
+      .then((plugins) => {
+        if (live) setPluginCount(plugins)
+      })
     return () => {
       live = false
     }
@@ -774,30 +771,8 @@ export function McpSection() {
             </Button>
           </div>
         )}
-        {tab === "packages" && (
-          <div className="settings-head-actions">
-            <Button
-              size="sm"
-              icon={<ShieldCheck size={14} />}
-              loading={verifyingPackages}
-              disabled={project === undefined || (extCounts.packages ?? 0) === 0}
-              onClick={() => setVerifySignal((n) => n + 1)}
-            >
-              Verify all
-            </Button>
-            <Button
-              size="sm"
-              variant="primary"
-              icon={<Plus size={14} />}
-              disabled={project === undefined}
-              onClick={() => setPackageInstallOpen(true)}
-            >
-              Install package
-            </Button>
-          </div>
-        )}
       </div>
-      <p className="settings-lead">Built-in connectors, Model Context Protocol servers, plugins, and packages for Runrail.</p>
+      <p className="settings-lead">Built-in connectors, Model Context Protocol servers, and plugins for Runrail.</p>
       <Tabs
         label="Connectors and extensions"
         value={tab}
@@ -805,8 +780,7 @@ export function McpSection() {
         options={[
           { value: "connectors", label: "Connectors" },
           { value: "mcp", label: "MCP", ...(loading ? {} : { count: servers.length }) },
-          { value: "plugins", label: "Plugins", ...(extCounts.plugins === undefined ? {} : { count: extCounts.plugins }) },
-          { value: "packages", label: "Packages", ...(extCounts.packages === undefined ? {} : { count: extCounts.packages }) },
+          { value: "plugins", label: "Plugins", ...(pluginCount === undefined ? {} : { count: pluginCount }) },
         ]}
       />
       {tab === "connectors" && <ConnectorsSection onOpenMcp={() => setTab("mcp")} />}
@@ -820,22 +794,6 @@ export function McpSection() {
             projectId={project?.id}
             installOpen={pluginInstallOpen}
             onInstallOpenChange={setPluginInstallOpen}
-            onCountsChange={handleCountsChange}
-          />
-        </div>
-      )}
-      {tab === "packages" && (
-        <div data-setting="plugins-packages">
-          <ExtensionsView
-            embedded
-            hideTabs
-            hideToolbarActions
-            tab="packages"
-            projectId={project?.id}
-            installOpen={packageInstallOpen}
-            onInstallOpenChange={setPackageInstallOpen}
-            verifySignal={verifySignal}
-            onVerifyLoadingChange={setVerifyingPackages}
             onCountsChange={handleCountsChange}
           />
         </div>
