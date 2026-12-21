@@ -320,12 +320,12 @@
   width: 17px;
   height: 17px;
   flex: none;
-  border-radius: var(--radius-xs, 4px);
+  border-radius: var(--radius-xs);
   background: var(--surface-3);
   border: 1px solid var(--border-subtle);
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-ide-sm);
   font-weight: 700;
   line-height: 1;
 }
