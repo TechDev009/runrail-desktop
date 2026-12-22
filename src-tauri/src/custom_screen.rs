@@ -208,30 +208,30 @@ fn escape_script(value: &str) -> String {
     output
 }
 
-fn script_nonce() -> String {
+/// `None` when the system has no randomness: the screen is then served with scripts off.
+fn script_nonce() -> Option<String> {
     use ring::rand::{SecureRandom, SystemRandom};
     let mut bytes = [0u8; 16];
     if SystemRandom::new().fill(&mut bytes).is_err() {
-        return String::new();
+        return None;
     }
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn csp_header(nonce: &str) -> String {
-    if nonce.is_empty() {
-        "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'".to_string()
-    } else {
-        format!("default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'")
+fn csp_header(nonce: Option<&str>) -> String {
+    match nonce {
+        Some(nonce) => format!("default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'"),
+        None => "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'".to_string(),
     }
 }
 
-fn document(source: &Source, nonce: &str) -> Vec<u8> {
+fn document(source: &Source, nonce: Option<&str>) -> Vec<u8> {
     let mut html = String::with_capacity(source_size(source) + 320);
     html.push_str("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>");
     html.push_str(&escape_style(&source.css));
     html.push_str("</style></head><body>");
     html.push_str(&source.html);
-    if !nonce.is_empty() {
+    if let Some(nonce) = nonce {
         html.push_str("<script nonce=\"");
         html.push_str(nonce);
         html.push_str("\">");
@@ -242,7 +242,7 @@ fn document(source: &Source, nonce: &str) -> Vec<u8> {
     html.into_bytes()
 }
 
-fn protocol_response(status: u16, body: Vec<u8>, nonce: &str) -> tauri::http::Response<Vec<u8>> {
+fn protocol_response(status: u16, body: Vec<u8>, nonce: Option<&str>) -> tauri::http::Response<Vec<u8>> {
     tauri::http::Response::builder()
         .status(status)
         .header("Content-Type", "text/html; charset=utf-8")
@@ -259,7 +259,7 @@ pub fn respond(
     request: &tauri::http::Request<Vec<u8>>,
 ) -> tauri::http::Response<Vec<u8>> {
     if webview != LABEL || request.uri().path() != "/screen" {
-        return protocol_response(404, b"Not found".to_vec(), "");
+        return protocol_response(404, b"Not found".to_vec(), None);
     }
     let source = app
         .state::<CustomScreen>()
@@ -270,9 +270,9 @@ pub fn respond(
     match source {
         Some(source) => {
             let nonce = script_nonce();
-            protocol_response(200, document(&source, &nonce), &nonce)
+            protocol_response(200, document(&source, nonce.as_deref()), nonce.as_deref())
         }
-        None => protocol_response(404, b"No custom screen is active".to_vec(), ""),
+        None => protocol_response(404, b"No custom screen is active".to_vec(), None),
     }
 }
 
