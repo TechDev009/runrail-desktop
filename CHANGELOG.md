@@ -4,6 +4,24 @@ All notable changes to Runrail Desktop will be documented here.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-22
+
+- Add a Fast Code Graph (`fcg`) switch in Settings and onboarding, and warn in
+  IDE mode when `fcg` is missing or turned off.
+- Fix `fcg` 0.9 being reported as not installed, and the file outline failing.
+- Forward a port from a remote machine's dev server to this computer over SSH,
+  from Machines.
+- Make the plan step of **Plan, build, review** read-only, and pass each step's
+  answer to the steps after it instead of writing `PLAN-RELAY.md`. Needs
+  Runrail engine 0.8.0.
+- Add a flow overview to the workflow editor.
+- Save a pull request review workflow's findings as a draft in Reviews.
+- Start a worktree for a Linear issue from its identifier or link.
+- Prepare phone access for a native mobile app: the phone API accepts
+  cross-origin calls from that app's own origins.
+- Harden the desktop host: owner-only permissions on a created data folder,
+  collision-free temporary files, and locked reads of saved drafts.
+
 ## [0.7.0] - 2026-12-21
 
 - Switch GitHub Issues to remote-first `git.issue.search` across all projects
