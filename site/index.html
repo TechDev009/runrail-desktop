@@ -23,7 +23,7 @@
       <span>Runrail</span>
     </a>
     <nav class="nav-links" aria-label="Primary">
-      <a href="#features">Features</a>
+      <a href="#tour">Features</a>
       <a href="#agents">Agents</a>
       <a href="#install">Install</a>
       <a href="https://github.com/TechDev009/runrail-desktop/blob/main/docs/FEATURES.md">Docs</a>
@@ -122,6 +122,105 @@
       </div>
     </section>
 
+    <section class="section wrap tour" id="tour">
+      <h2 class="section-title">Everything on board.</h2>
+      <p class="section-sub">Screens from the app, filled with demo data.</p>
+
+      <article class="stop">
+        <a class="shot" href="assets/tour-thread.webp"><img src="assets/tour-thread.webp" width="1600" height="900" loading="lazy" alt="A thread waiting for approval to run a test command"></a>
+        <div>
+          <p class="stop-name">Threads and approvals</p>
+          <h3>Nothing runs behind your back.</h3>
+          <p>Tool calls fold into one line that says what ran and how the tests ended. Approval cards show the exact command or patch, its scope and its risk.</p>
+          <ul><li>Plan, Ask, Auto-edit or Full access per thread (Shift-Tab)</li><li>Context buffers: pin files and diffs, or attach compact code skeletons within a token budget</li><li>Verify gates, and rewind to an earlier turn from the status bar</li></ul>
+        </div>
+      </article>
+
+      <article class="stop">
+        <a class="shot" href="assets/tour-office.webp"><img src="assets/tour-office.webp" width="1600" height="900" loading="lazy" alt="The Office showing agents at desks and an approval opened from one of them"></a>
+        <div>
+          <p class="stop-name">Office</p>
+          <h3>Every agent, on one floor.</h3>
+          <p>Each project, agent, subagent, waiting approval and failure across your machine. Answer an approval without opening the thread.</p>
+          <ul><li>Live states and a needs-attention filter</li><li>A list view for when you want rows, not desks</li></ul>
+        </div>
+      </article>
+
+      <article class="stop">
+        <a class="shot" href="assets/tour-swarm.webp"><img src="assets/tour-swarm.webp" width="1600" height="900" loading="lazy" alt="Swarm Control with three threads selected for one broadcast message"></a>
+        <div>
+          <p class="stop-name">Swarm Control</p>
+          <h3>Steer a whole project at once.</h3>
+          <p>Every running thread on one board, each with its branch, tool and changed files.</p>
+          <ul><li>Broadcast one instruction to the threads you pick</li><li>Guardrails, per-thread scope, and verify per branch</li><li>Split one task into a swarm</li></ul>
+        </div>
+      </article>
+
+      <article class="stop">
+        <a class="shot" href="assets/tour-best-of-n.webp"><img src="assets/tour-best-of-n.webp" width="1600" height="900" loading="lazy" alt="Two finished runs of one task compared side by side"></a>
+        <div>
+          <p class="stop-name">Worktrees and Best of N</p>
+          <h3>One task, several runs. Keep the winner.</h3>
+          <p>Give the same prompt to different models or tools, each in its own git worktree, and compare diffs and checks side by side.</p>
+          <ul><li>Start a worktree from HEAD, a branch, a pull request or a GitHub issue</li><li>Apply the winner to your checkout in one step</li><li>Setup, run and archive hooks, approved before they run</li></ul>
+        </div>
+      </article>
+
+      <article class="stop">
+        <a class="shot" href="assets/tour-ide.webp"><img src="assets/tour-ide.webp" width="1600" height="900" loading="lazy" alt="IDE mode with a source file open beside the agent thread"></a>
+        <div>
+          <p class="stop-name">IDE mode</p>
+          <h3>A full IDE, one keystroke away.</h3>
+          <p>Press ⌘E for editors, terminals and the live thread in one window.</p>
+          <ul><li>Multi-tab editors, split panes and Quick Open (⌘P)</li><li>Diagnostics, completion, formatting and rename previews through fcg, installed separately</li><li>Multiple terminals, with output you can send to the agent</li></ul>
+        </div>
+      </article>
+
+      <article class="stop">
+        <a class="shot" href="assets/tour-diff.webp"><img src="assets/tour-diff.webp" width="1600" height="900" loading="lazy" alt="The review pane showing a diff beside the thread"></a>
+        <div>
+          <p class="stop-name">Review</p>
+          <h3>Read every diff before it lands.</h3>
+          <p>Unified or split diffs beside the conversation that made them.</p>
+          <ul><li>Stage, unstage or discard file by file</li><li>Inline comments go back to the agent</li><li>Commit from the same pane</li></ul>
+        </div>
+      </article>
+
+      <article class="stop">
+        <a class="shot" href="assets/tour-reviews.webp"><img src="assets/tour-reviews.webp" width="1600" height="900" loading="lazy" alt="A pull request opened inside Runrail with its checks"></a>
+        <div>
+          <p class="stop-name">Pull requests</p>
+          <h3>Your pull requests, without the browser.</h3>
+          <p>The ones waiting on you, the ones you opened and your teams', across repositories, through your own gh sign-in.</p>
+          <ul><li>Checks, reviews and changes file by file</li><li>Watch CI and fix a failure from its log</li><li>Post findings or merge, each only after you confirm</li></ul>
+        </div>
+      </article>
+
+      <article class="stop">
+        <a class="shot" href="assets/tour-workflows.webp"><img src="assets/tour-workflows.webp" width="1600" height="900" loading="lazy" alt="A workflow that reviews a pull request when your review is requested"></a>
+        <div>
+          <p class="stop-name">Automations</p>
+          <h3>Work that starts itself.</h3>
+          <p>Chain agent turns, checks, your approval and a draft pull request.</p>
+          <ul><li>Run by hand, on a schedule, or when a pull request is opened or your review is requested</li><li>Templates for review and for plan, build, review across models</li><li>Keeps going from the menu bar after you close the window</li></ul>
+        </div>
+      </article>
+
+      <article class="stop">
+        <a class="shot" href="assets/tour-connectors.webp"><img src="assets/tour-connectors.webp" width="1600" height="900" loading="lazy" alt="The connectors settings page"></a>
+        <div>
+          <p class="stop-name">Connectors and import</p>
+          <h3>Bring your setup with you.</h3>
+          <p>GitHub, Linear, Slack, Jira and any MCP server. Keys stay in your keychain.</p>
+          <ul><li>Import skills, MCP servers and instructions from Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI, OpenCode and Pi</li><li>Continue a Claude Code, Codex or Pi session</li></ul>
+        </div>
+      </article>
+
+      <h3 class="rest-title">And the rest of the train</h3>
+      <ul class="rest"><li><b>Voice and talk mode</b><span>Dictate on-device or with local Whisper, or talk and hear the answer.</span></li><li><b>Today</b><span>A day's threads, active hours and waiting reviews on one page.</span></li><li><b>Machines</b><span>Projects on remote hosts over SSH, with their threads and tools.</span></li><li><b>Bots</b><span>Persistent project agents with their own SOUL.md and isolated memory.</span></li><li><b>GitHub Issues</b><span>Browse, create and comment from the project that owns them.</span></li><li><b>Side panel</b><span>Terminals, files, tasks and browser previews the agent can read and click.</span></li><li><b>Menu bar</b><span>Pending runs and schedules keep going with the window closed.</span></li><li><b>Notifications</b><span>Know when a thread finishes, fails or needs you.</span></li><li><b>New apps</b><span>Start from Nifra, Vite + React, Next.js or an empty folder.</span></li><li><b>Themes</b><span>Light, dark and your own .rrtheme palettes.</span></li><li><b>Extensions</b><span>A plugin browser with verification and rollback.</span></li><li><b>Usage history</b><span>Optional, local only, and off until you turn it on.</span></li></ul>
+      <p class="also"><a class="more" href="https://github.com/TechDev009/runrail-desktop/blob/main/docs/FEATURES.md">Full feature guide →</a></p>
+    </section>
+
     <section class="section wrap" id="features">
       <h2 class="section-title">Built for more than one agent at a time.</h2>
 
@@ -187,27 +286,22 @@
         </article>
       </div>
 
-      <p class="also">
-        Also on board: pull request review and CI watch, GitHub Issues, scheduled workflows, project bots, MCP servers, and worktree hooks.
-        <a class="more" href="https://github.com/TechDev009/runrail-desktop/blob/main/docs/FEATURES.md">Full feature guide →</a>
-      </p>
     </section>
 
     <section class="section wrap agents" id="agents">
       <h2 class="section-title">Bring the agents you already use.</h2>
       <p class="section-sub">Each tool keeps its own login. Or use Runrail's built-in agent with your own provider key.</p>
       <ul class="roster">
-        <li style="--c:#ff9d66">Claude Code</li>
-        <li style="--c:#62dcc6">Codex</li>
-        <li style="--c:#b3a4ff">GitHub Copilot</li>
-        <li style="--c:#f2a0d0">Pi</li>
-        <li style="--c:#7cb8ff">OpenCode</li>
-        <li style="--c:#8fd0ff">Gemini CLI</li>
-        <li style="--c:#c9d36a">Goose</li>
-        <li style="--c:#e6e2d8">Grok Build *</li>
-        <li style="--c:#ffc861">Runrail Native</li>
+        <li style="--c:#ff9d66"><b>Claude Code</b><span>Your installed CLI and login, with full approval controls.</span></li>
+        <li style="--c:#62dcc6"><b>Codex</b><span>Your own login, with reasoning effort and optional plan usage.</span></li>
+        <li style="--c:#b3a4ff"><b>GitHub Copilot</b><span>Copilot models in the composer, through your Copilot sign-in.</span></li>
+        <li style="--c:#f2a0d0"><b>Pi</b><span>Session import, Nifra instructions and Best of N.</span></li>
+        <li style="--c:#7cb8ff"><b>OpenCode</b><span>Thread runs, Best of N and skill and MCP import.</span></li>
+        <li style="--c:#8fd0ff"><b>Gemini CLI</b><span>Your local login, with its skills and MCP setup.</span></li>
+        <li style="--c:#c9d36a"><b>Goose</b><span>Supervised threads and side-by-side runs.</span></li>
+        <li style="--c:#e6e2d8"><b>Grok Build *</b><span>Full access only: it does not ask before editing.</span></li>
+        <li style="--c:#ffc861"><b>Runrail Native</b><span>The built-in agent on any provider key or connection.</span></li>
       </ul>
-      <p class="footnote">* Grok Build runs with full access only: it does not ask before it edits.</p>
     </section>
 
     <section class="section wrap private">
