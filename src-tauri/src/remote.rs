@@ -230,25 +230,120 @@ fn free_port() -> BridgeResult<u16> {
     listener.local_addr().map(|address| address.port()).map_err(|_| BridgeError::new("REMOTE_FORWARD_FAILED", "no local port is free for the remote engine"))
 }
 
+/// An active SSH local port forward for a dev server running on a remote machine.
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PortForward {
+    pub id: String,
+    pub remote_id: String,
+    pub host: String,
+    pub remote_port: u16,
+    pub local_port: u16,
+    pub engine_id: String,
+}
+
+pub fn valid_port(port: u16) -> bool {
+    port >= 1
+}
+
+pub fn valid_forward_id(id: &str) -> bool {
+    id.len() <= 40 && id.starts_with("pf-") && id[3..].bytes().all(|byte| byte.is_ascii_alphanumeric()) && id.len() > 3
+}
+
+pub fn new_forward_id() -> BridgeResult<String> {
+    let mut bytes = [0_u8; 6];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| BridgeError::new("REMOTE_RANDOM_FAILED", "no randomness for a port forward id"))?;
+    Ok(format!("pf-{}", bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>()))
+}
+
+fn forward_spec(local_port: u16, remote_port: u16) -> String {
+    format!("127.0.0.1:{local_port}:127.0.0.1:{remote_port}")
+}
+
+fn ssh_control_forward_args(control: &Path, action: &str, local_port: u16, remote_port: u16, host: &str) -> Vec<String> {
+    vec![
+        "-S".into(),
+        control.to_string_lossy().into_owned(),
+        "-O".into(),
+        action.into(),
+        "-L".into(),
+        forward_spec(local_port, remote_port),
+        "--".into(),
+        host.into(),
+    ]
+}
+
+pub const MAX_FORWARDS_PER_ENGINE: usize = 32;
+const FORWARD_TIMEOUT: Duration = Duration::from_secs(10);
+
+fn run_status_bounded(mut command: Command, timeout: Duration, fail_message: &str) -> BridgeResult<bool> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| BridgeError::new("REMOTE_FORWARD_FAILED", fail_message))?;
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status.success()),
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(BridgeError::new("REMOTE_FORWARD_TIMEOUT", fail_message));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(BridgeError::new("REMOTE_FORWARD_FAILED", fail_message));
+            }
+        }
+    }
+}
+
+/// Forwards a local loopback port to `remote_port` on the remote machine's loopback, over the
+/// thread's existing SSH ControlMaster socket. When `local_port` is `None`, picks an ephemeral port.
+pub fn forward_port(remote: &Remote, control: &Path, remote_port: u16, local_port: Option<u16>) -> BridgeResult<u16> {
+    if !valid_port(remote_port) {
+        return Err(invalid("remote port must be between 1 and 65535"));
+    }
+    if local_port.is_some_and(|port| !valid_port(port)) {
+        return Err(invalid("local port must be between 1 and 65535"));
+    }
+    let attempts = if local_port.is_some() { 1 } else { 5 };
+    for _ in 0..attempts {
+        let port = match local_port {
+            Some(port) => port,
+            None => free_port()?,
+        };
+        let mut command = Command::new("ssh");
+        command.args(ssh_control_forward_args(control, "forward", port, remote_port, &remote.host));
+        if run_status_bounded(command, FORWARD_TIMEOUT, "ssh could not forward the remote port")? {
+            return Ok(port);
+        }
+    }
+    Err(BridgeError::new("REMOTE_FORWARD_FAILED", "ssh could not forward the remote port"))
+}
+
+/// Cancels an active SSH local port forward on the thread's ControlMaster socket.
+pub fn cancel_forward(remote: &Remote, control: &Path, remote_port: u16, local_port: u16) -> BridgeResult<()> {
+    let mut command = Command::new("ssh");
+    command.args(ssh_control_forward_args(control, "cancel", local_port, remote_port, &remote.host));
+    if run_status_bounded(command, FORWARD_TIMEOUT, "ssh could not cancel the port forward")? {
+        Ok(())
+    } else {
+        Err(BridgeError::new("REMOTE_FORWARD_FAILED", "ssh could not cancel the port forward"))
+    }
+}
+
 /// Forwards a local port to the engine's port on the remote loopback, over the thread's connection.
 /// Retries with a fresh ephemeral port if another process claims the port between bind and forward.
 pub fn forward(remote: &Remote, control: &Path, remote_address: SocketAddr) -> BridgeResult<SocketAddr> {
-    for _ in 0..5 {
-        let port = free_port()?;
-        let status = Command::new("ssh")
-            .args(["-S"])
-            .arg(control)
-            .args(["-O", "forward", "-L", &format!("127.0.0.1:{port}:127.0.0.1:{}", remote_address.port()), "--", &remote.host])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map_err(|_| BridgeError::new("REMOTE_FORWARD_FAILED", "ssh could not forward to the remote engine"))?;
-        if status.success() {
-            return Ok(SocketAddr::from(([127, 0, 0, 1], port)));
-        }
-    }
-    Err(BridgeError::new("REMOTE_FORWARD_FAILED", "ssh could not forward to the remote engine"))
+    let port = forward_port(remote, control, remote_address.port(), None)?;
+    Ok(SocketAddr::from(([127, 0, 0, 1], port)))
 }
 
 #[derive(Debug, Serialize, Clone, PartialEq, Eq)]
@@ -395,5 +490,22 @@ mod tests {
         assert!(store.save(None, "a;b", None, |_| true).is_err());
         assert!(store.remove(&id).unwrap().is_empty());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn port_forward_ids_ports_and_ssh_args_are_strict() {
+        assert!(valid_port(1));
+        assert!(valid_port(5173));
+        assert!(!valid_port(0));
+        let id = new_forward_id().unwrap();
+        assert!(valid_forward_id(&id));
+        assert!(!valid_forward_id("rm-abc123"));
+        assert!(!valid_forward_id("pf-"));
+        assert!(!valid_forward_id("pf-bad;id"));
+        assert_eq!(forward_spec(15173, 5173), "127.0.0.1:15173:127.0.0.1:5173");
+        let fwd = ssh_control_forward_args(Path::new("/tmp/c.sock"), "forward", 15173, 5173, "dev-box");
+        assert_eq!(fwd, ["-S", "/tmp/c.sock", "-O", "forward", "-L", "127.0.0.1:15173:127.0.0.1:5173", "--", "dev-box"]);
+        let cancel = ssh_control_forward_args(Path::new("/tmp/c.sock"), "cancel", 15173, 5173, "dev-box");
+        assert_eq!(cancel, ["-S", "/tmp/c.sock", "-O", "cancel", "-L", "127.0.0.1:15173:127.0.0.1:5173", "--", "dev-box"]);
     }
 }

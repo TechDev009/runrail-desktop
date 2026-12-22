@@ -1,4 +1,4 @@
-import { Check, Download, Info, Play, Plug, Settings } from "lucide-react"
+import { AlertTriangle, Check, Download, Info, Play, Plug, Settings } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { connectModel } from "../../app/actions"
 import { listConnections, onConnectionsChanged } from "../../app/connections"
@@ -36,6 +36,7 @@ export function Onboarding() {
   const [setup, setSetup] = useState<SetupFound | undefined>()
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const [access, setAccess] = useState<PermissionPreset>(() => get().prefs.defaultPermission)
+  const [fcgEnabled, setFcgEnabled] = useState<boolean>(() => get().prefs.fcg !== false)
   const [busy, setBusy] = useState(false)
 
   const readTools = useCallback((refresh: boolean): void => {
@@ -169,11 +170,38 @@ export function Onboarding() {
               </Button>
             </div>
           </div>
+          <div className="onboarding-list">
+            <div className="onboarding-item">
+              <span className="onboarding-mono" aria-hidden>
+                FG
+              </span>
+              <div className="onboarding-grow">
+                <div className="onboarding-name">Fast Code Graph (fcg)</div>
+                <div className="onboarding-meta">Powers IDE go-to-definition, references, diagnostics, call hierarchy, and semantic search</div>
+              </div>
+              <Toggle checked={fcgEnabled} onChange={setFcgEnabled} label="Use Fast Code Graph (fcg)" />
+            </div>
+          </div>
+          {!fcgEnabled && (
+            <Note icon={<AlertTriangle size={14} />}>
+              None of the intelligence features of IDE mode (go-to-definition, references, diagnostics, call hierarchy, rename, or symbol search) will work without fcg.
+            </Note>
+          )}
           <Note icon={<Info size={14} />}>A Claude plan works through Claude Code. Runrail's own agent needs an Anthropic API key for Claude. Runrail never sees a login, and turning a tool off doesn't sign you out.</Note>
         </>
       )
       actions = (
-        <Button variant="primary" loading={busy} disabled={found === undefined} onClick={() => void run(() => applyTools(choices, chosen))}>
+        <Button
+          variant="primary"
+          loading={busy}
+          disabled={found === undefined}
+          onClick={() =>
+            void run(async () => {
+              setPrefs({ fcg: fcgEnabled })
+              await applyTools(choices, chosen)
+            })
+          }
+        >
           Continue
         </Button>
       )

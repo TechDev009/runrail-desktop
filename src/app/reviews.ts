@@ -500,6 +500,127 @@ export function findingsOf(items: readonly TimelineItem[]): FindingsResult | und
 
 export type FindingMark = "included" | "dismissed"
 
+export interface DraftReviewRecord {
+  readonly key: string
+  readonly ref: ReviewRef
+  readonly headCommit: string
+  readonly source: "workflow" | "manual"
+  readonly workflowRunId?: string
+  readonly threadId?: string
+  readonly findings: readonly Finding[]
+  readonly summary?: string
+  readonly marks: Readonly<Record<number, FindingMark>>
+  readonly createdAt: number
+}
+
+const DRAFT_STORAGE_KEY = "runrail.draftReviews.v1"
+const MAX_DRAFT_REVIEWS = 50
+
+function readStoredDrafts(): Readonly<Record<string, DraftReviewRecord>> {
+  try {
+    const raw = typeof globalThis.localStorage === "undefined" ? null : globalThis.localStorage.getItem(DRAFT_STORAGE_KEY)
+    if (raw === null || raw.length === 0 || raw.length > 512_000) return {}
+    const parsed = JSON.parse(raw) as unknown
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {}
+    return parsed as Readonly<Record<string, DraftReviewRecord>>
+  } catch {
+    return {}
+  }
+}
+
+function writeStoredDrafts(drafts: Readonly<Record<string, DraftReviewRecord>>): void {
+  try {
+    if (typeof globalThis.localStorage === "undefined") return
+    const entries = Object.entries(drafts).sort((a, b) => b[1].createdAt - a[1].createdAt).slice(0, MAX_DRAFT_REVIEWS)
+    globalThis.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)))
+  } catch {
+    // Ignore storage quota / disabled storage errors; in-memory state stays usable.
+  }
+}
+
+export function draftReviewKey(ref: ReviewRef, headCommit: string): string {
+  return `${reviewKey(ref)}@${headCommit.toLowerCase()}`
+}
+
+/** True when the PR head moved after the draft review was generated. */
+export function isDraftReviewStale(draft: Pick<DraftReviewRecord, "headCommit">, currentHead: string | undefined): boolean {
+  return currentHead !== undefined && draft.headCommit.toLowerCase() !== currentHead.toLowerCase()
+}
+
+/** Policy gate: auto-post is opt-in per project (default false) and always comment-only. */
+export function canAutoPostCommentOnly(project: { readonly autoPostPrReviews?: boolean } | undefined): boolean {
+  return project?.autoPostPrReviews === true
+}
+
+export const useDraftReviews = create<{ readonly drafts: Readonly<Record<string, DraftReviewRecord>> }>()(() => ({
+  drafts: readStoredDrafts(),
+}))
+
+export function saveDraftReview(input: Omit<DraftReviewRecord, "key" | "createdAt" | "marks"> & { readonly marks?: Readonly<Record<number, FindingMark>>; readonly createdAt?: number }): DraftReviewRecord {
+  const key = draftReviewKey(input.ref, input.headCommit)
+  const record: DraftReviewRecord = {
+    key,
+    ref: input.ref,
+    headCommit: input.headCommit,
+    source: input.source,
+    ...(input.workflowRunId === undefined ? {} : { workflowRunId: input.workflowRunId }),
+    ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+    findings: input.findings,
+    ...(input.summary === undefined ? {} : { summary: input.summary }),
+    marks: input.marks ?? {},
+    createdAt: input.createdAt ?? Date.now(),
+  }
+  useDraftReviews.setState((state) => {
+    const next = { ...state.drafts, [key]: record }
+    writeStoredDrafts(next)
+    return { drafts: next }
+  })
+  return record
+}
+
+export function getDraftReview(ref: ReviewRef, headCommit: string): DraftReviewRecord | undefined {
+  return useDraftReviews.getState().drafts[draftReviewKey(ref, headCommit)]
+}
+
+export function clearDraftReview(ref: ReviewRef, headCommit: string): void {
+  const key = draftReviewKey(ref, headCommit)
+  useDraftReviews.setState((state) => {
+    const next = { ...state.drafts }
+    delete next[key]
+    writeStoredDrafts(next)
+    return { drafts: next }
+  })
+}
+
+export function markDraftFinding(ref: ReviewRef, headCommit: string, index: number, mark: FindingMark | undefined): void {
+  const key = draftReviewKey(ref, headCommit)
+  useDraftReviews.setState((state) => {
+    const existing = state.drafts[key]
+    if (existing === undefined) return state
+    const marks = { ...existing.marks }
+    if (mark === undefined) delete marks[index]
+    else marks[index] = mark
+    const next = { ...state.drafts, [key]: { ...existing, marks } }
+    writeStoredDrafts(next)
+    return { drafts: next }
+  })
+}
+
+/** Routes a completed read-only PR review workflow output into the draft Reviews inbox. */
+export function recordWorkflowPrReview(input: { readonly ref: ReviewRef; readonly headCommit: string; readonly workflowRunId: string; readonly threadId?: string; readonly answerText: string }): DraftReviewRecord | undefined {
+  const parsed = parseFindings(input.answerText)
+  if (parsed === undefined || parsed.state !== "ok") return undefined
+  return saveDraftReview({
+    ref: input.ref,
+    headCommit: input.headCommit,
+    source: "workflow",
+    workflowRunId: input.workflowRunId,
+    ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+    findings: parsed.findings,
+    ...(parsed.summary === undefined ? {} : { summary: parsed.summary }),
+  })
+}
+
 /** A finding goes to GitHub only once the person includes it. Kept for this session only. */
 export const useFindingMarks = create<{ readonly marks: Readonly<Record<string, Readonly<Record<number, FindingMark>>>> }>()(() => ({ marks: {} }))
 

@@ -98,6 +98,11 @@ export interface Project {
    */
   readonly browserSignIns?: true
   /**
+   * Opt-in per-project policy allowing completed read-only PR review workflows to post
+   * comment-only summaries automatically. Default is false (draft-only in Reviews inbox).
+   */
+  readonly autoPostPrReviews?: boolean
+  /**
    * Scoped permission rules for this project: guardrails (ask/deny) and allow shortcuts layered on
    * top of the thread's permission preset.
    */
@@ -122,7 +127,7 @@ export const MAX_DISABLED_SKILLS = 128
 export const SKILL_ID = /^[a-z][a-z0-9._:-]{0,127}$/i
 
 /** Where a worktree started, when it was not the project's own HEAD. */
-export type WorktreeBase = { readonly kind: "branch"; readonly name: string } | { readonly kind: "pr"; readonly number: number; readonly title?: string } | { readonly kind: "issue"; readonly number: number; readonly title?: string }
+export type WorktreeBase = { readonly kind: "branch"; readonly name: string } | { readonly kind: "pr"; readonly number: number; readonly title?: string } | { readonly kind: "issue"; readonly number: number; readonly title?: string } | { readonly kind: "linear"; readonly identifier: string; readonly title?: string }
 
 export interface ThreadWorktree {
   readonly id: string
@@ -310,6 +315,10 @@ export interface Prefs {
   readonly game?: boolean
   /** Nifra's tools, instructions, and check in Nifra projects (the README's Nifra in Runrail); on while unset. */
   readonly nifra?: boolean
+  /** Fast Code Graph (`fcg`) MCP server and Code-Mode FCG/LSP handlers; on while unset. */
+  readonly fcg?: boolean
+  /** Do not warn again when opening IDE mode without `fcg`. */
+  readonly fcgIdeWarningDismissed?: boolean
   /** Animations follow the system's setting, or are always reduced. */
   readonly motion: "system" | "reduce"
   readonly voice: VoicePrefs
@@ -680,6 +689,7 @@ const ProjectSchema = z.object({
     .optional()
     .catch(undefined),
   browserSignIns: z.literal(true).optional().catch(undefined),
+  autoPostPrReviews: z.boolean().optional().catch(undefined),
   permissionRules: z.array(z.unknown()).transform(sanitizePermissionRules).optional().catch(undefined),
   remote: z
     .object({ id: z.string().regex(/^rm-[A-Za-z0-9]{1,37}$/), host: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._@-]{0,252}$/) })
@@ -736,6 +746,7 @@ const ThreadSchema = z.object({
           z.object({ kind: z.literal("branch"), name: z.string().min(1).max(255) }),
           z.object({ kind: z.literal("pr"), number: z.number().int().positive().max(1_000_000_000), title: z.string().max(256).optional() }),
           z.object({ kind: z.literal("issue"), number: z.number().int().positive().max(1_000_000_000), title: z.string().max(256).optional() }),
+          z.object({ kind: z.literal("linear"), identifier: z.string().regex(/^[A-Z][A-Z0-9]{0,15}-\d{1,10}$/), title: z.string().max(256).optional() }),
         ])
         .optional()
         .catch(undefined),
@@ -855,6 +866,8 @@ const PrefsSchema = z.object({
   learn: z.enum(LEARN_LEVELS).optional().catch(undefined),
   game: z.boolean().optional().catch(undefined),
   nifra: z.boolean().optional().catch(undefined),
+  fcg: z.boolean().optional().catch(undefined),
+  fcgIdeWarningDismissed: z.boolean().optional().catch(undefined),
   motion: z.enum(["system", "reduce"]).catch("system"),
   voice: z
     .object({

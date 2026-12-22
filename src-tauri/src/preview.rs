@@ -364,8 +364,10 @@ impl Previews {
         require_tab(tab)?;
         check_bounds(&bounds)?;
         let url = address(url, dev_origin(app).as_ref())?;
+        // Check loopback reachability outside the lock so one slow port does not serialize other opens.
+        let reachable = answers(&url);
         let _opening = self.opening.lock().unwrap_or_else(PoisonError::into_inner);
-        if !answers(&url) {
+        if !reachable {
             self.hide(app, tab);
             return Ok(Opened { reachable: false });
         }

@@ -10,6 +10,7 @@ import type { FcgFindHit, FcgImpactHit, FcgImpactResult, FcgOutlineEntry, FcgSta
 
 export const MAX_FCG_QUERY_CHARS = 256
 export const FCG_INSTALL_HINT = "brew install TechDev009/tap/fcg"
+export const FCG_REPO_URL = "https://github.com/TechDev009/fast-code-graph"
 
 /** Bidi override / isolate and ASCII control characters rejected before IPC (Security Gate S6). */
 const UNSAFE_QUERY_CHARS = /[\u0000-\u001F\u007F\u200E\u200F\u202A-\u202E\u2066-\u2069]/
@@ -224,4 +225,31 @@ export async function fcgFetchConflicts(
   } catch {
     return null
   }
+}
+
+import { z } from "zod"
+import type { Prefs } from "./persist"
+
+/** Fast Code Graph (`fcg`) first-party MCP toggle helpers (mirrors `src/app/nifra.ts`). */
+export const FcgUseSchema = z.object({ mcp: z.boolean(), codeMode: z.boolean() })
+export type FcgUse = z.infer<typeof FcgUseSchema>
+
+export const FCG_SETTING_HINT =
+  "Fast Code Graph (fcg) indexes codebases locally with a memory-mapped call graph, trigrams, BM25, AST, LSP bridge, and static analysis. On by default when fcg is installed; threads on Runrail's own agent get read-only fcg MCP tools (explore, find, impact, slice, audit, clones, query). Neural/vector memory embeddings stay separate."
+
+export function fcgOn(prefs: Pick<Prefs, "fcg">): boolean {
+  return prefs.fcg !== false
+}
+
+export function fcgInUse(use: FcgUse | undefined): use is FcgUse {
+  return use !== undefined && (use.mcp || use.codeMode)
+}
+
+export function fcgSummary(use: FcgUse): string {
+  const parts = [
+    ...(use.mcp ? ["fcg MCP tools for the agent"] : []),
+    ...(use.codeMode ? ["Code-Mode FCG/LSP handlers"] : []),
+  ]
+  const added = parts.length <= 1 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1] ?? ""}`
+  return `Fast Code Graph: Runrail adds ${added}. Turn this off in Settings, MCP.`
 }

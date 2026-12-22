@@ -1,4 +1,4 @@
-import type { AgentDefinition, Behavior, ComputerAccess, ComputerApp, EngineInfo, EngineStartInput, Host, ListenInput, LoginItemStatus, McpServer, ModelProgress, NotifyStatus, OtherTools, RunningComputerApp, StreamFrame, StreamState, VoiceEvent, VoiceModel, PhoneHook, PhonePushTarget, PhoneShare, QuickMessage, QuickStatus, PhoneStatus, RemoteMachine, TailscaleStatus, WakeServiceStatus, WorkspaceInfo } from "./types"
+import type { AgentDefinition, Behavior, ComputerAccess, ComputerApp, EngineInfo, EngineStartInput, Host, ListenInput, LoginItemStatus, McpServer, ModelProgress, NotifyStatus, OtherTools, RunningComputerApp, StreamFrame, StreamState, VoiceEvent, VoiceModel, PhoneHook, PhonePushTarget, PhoneShare, QuickMessage, QuickStatus, PhoneStatus, RemoteForward, RemoteMachine, TailscaleStatus, WakeServiceStatus, WorkspaceInfo } from "./types"
 import { FakeConnections, guardRendererRpc, previewPlan, type PreviewScenario } from "./fakeConnections"
 import { QUEST_FILE } from "../app/quests"
 import { officeQuestFile, officeScripts, officeState, playOfficeRole, type OfficeScript } from "./fakeOffice"
@@ -2416,6 +2416,8 @@ export function createFakeHost(scenario: PreviewScenario = {}): Host {
   let loginItem: LoginItemStatus = "off"
   let wakeService: WakeServiceStatus = "off"
   let remotes: RemoteMachine[] = []
+  let remoteForwards: RemoteForward[] = []
+  let nextForwardId = 1
   let tailscale: TailscaleStatus = { installed: true, running: true, name: "preview-mac.tail1234.ts.net", https: true, served: false }
   // A phone paired a week ago, so the preview's Settings shows one.
   let phone: PhoneStatus = { enabled: false, running: false, port: 47615, devices: [{ id: "ph-preview", name: "iPhone", addedAt: Date.now() - 7 * 86_400_000, seenAt: Date.now() - 3_600_000, notifies: false }], shares: [], hooks: [] }
@@ -2753,6 +2755,19 @@ export function createFakeHost(scenario: PreviewScenario = {}): Host {
       await delay(300)
       if (!remotes.some((remote) => remote.id === id)) throw new HostError("REMOTE_NOT_FOUND", "that remote machine is not set up", 404)
       return { version: "0.1.0", ...(folder === undefined ? {} : { folder: folder.startsWith("/home/"), git: folder.startsWith("/home/") }) }
+    },
+    remoteForwardList: async (remoteId) => (remoteId === undefined ? remoteForwards : remoteForwards.filter((item) => item.remoteId === remoteId)),
+    remoteForwardAdd: async (input) => {
+      const machine = remotes.find((remote) => remote.id === input.remoteId)
+      if (machine === undefined) throw new HostError("REMOTE_NOT_FOUND", "that remote machine is not set up", 404)
+      if (!Number.isInteger(input.remotePort) || input.remotePort < 1 || input.remotePort > 65535) throw new HostError("REMOTE_FORWARD_INVALID", "port must be between 1 and 65535", 400)
+      const localPort = input.localPort ?? input.remotePort
+      const created: RemoteForward = { id: `fwd-${String(nextForwardId++)}`, remoteId: machine.id, host: machine.host, remotePort: input.remotePort, localPort, engineId: input.engineId ?? "fake-engine" }
+      remoteForwards = [...remoteForwards, created]
+      return created
+    },
+    remoteForwardRemove: async (id) => {
+      remoteForwards = remoteForwards.filter((item) => item.id !== id)
     },
     sshHosts: async () => ["dev-box", "build-server"],
     phoneStatus: async () => phone,

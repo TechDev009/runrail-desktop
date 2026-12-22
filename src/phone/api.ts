@@ -1,7 +1,8 @@
 /**
  * How the phone page reaches Runrail on the Mac: endpoints on the page's own
- * origin, which the person's `tailscale serve` brings from the Mac. The phone's token lives in this
- * browser's storage only, and goes in a header, never in an address.
+ * origin when served as a PWA through `tailscale serve`, or against a saved
+ * server base URL when running inside the Tauri 2 mobile shell. The phone's
+ * token lives in this browser's storage only, and goes in a header, never in an address.
  */
 
 export class PhoneApiError extends Error {
@@ -36,11 +37,59 @@ export interface PhoneTransport {
 export const COMPUTER = typeof document !== "undefined" && (document.documentElement.dataset.host === "linux" || document.documentElement.dataset.host === "windows") ? "computer" : "Mac"
 
 const UNREACHABLE = `Runrail on your ${COMPUTER} is not answering. Check that it is open and that this phone is on your tailnet.`
+const TOKEN_KEY = "runrail.phone.token"
+const SERVER_KEY = "runrail.phone.server"
+
+export function isNativeShell(): boolean {
+  if (typeof window === "undefined") return false
+  return "__TAURI_INTERNALS__" in window || /^tauri:|^asset:/i.test(window.location.protocol) || window.location.hostname === "tauri.localhost"
+}
+
+/** Normalizes a server origin for the native mobile shell (`https://host.ts.net`, or loopback `http://`). */
+export function normalizeServerUrl(raw: string): string | undefined {
+  const trimmed = raw.trim().replace(/\/+$/, "")
+  if (trimmed.length === 0) return undefined
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return undefined
+  }
+  if (parsed.username !== "" || parsed.password !== "" || parsed.search !== "" || parsed.hash !== "") return undefined
+  const isHttps = parsed.protocol === "https:"
+  const isLocalHttp = parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1" || parsed.hostname === "::1")
+  if (!isHttps && !isLocalHttp) return undefined
+  return parsed.origin + (parsed.pathname === "/" ? "" : parsed.pathname.replace(/\/+$/, ""))
+}
+
+export function savedServerUrl(): string | undefined {
+  try {
+    const raw = localStorage.getItem(SERVER_KEY)
+    return raw === null ? undefined : normalizeServerUrl(raw)
+  } catch {
+    return undefined
+  }
+}
+
+export function saveServerUrl(url: string | undefined): void {
+  try {
+    if (url === undefined) localStorage.removeItem(SERVER_KEY)
+    else localStorage.setItem(SERVER_KEY, url)
+  } catch {
+    // Private mode or restricted storage.
+  }
+}
+
+export function apiUrl(path: string): string {
+  if (!isNativeShell()) return path
+  const base = savedServerUrl()
+  return base === undefined ? path : `${base}${path}`
+}
 
 async function post(path: string, body: unknown, token?: string): Promise<unknown> {
   let response: Response
   try {
-    response = await fetch(path, {
+    response = await fetch(apiUrl(path), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }) },
       body: JSON.stringify(body),
@@ -133,7 +182,7 @@ export const httpTransport: PhoneTransport = {
     let attempt = 0
     while (!signal.aborted) {
       try {
-        const response = await fetch("/api/events", {
+        const response = await fetch(apiUrl("/api/events"), {
           method: "GET",
           headers: {
             Accept: "text/event-stream",
@@ -176,8 +225,6 @@ export const httpTransport: PhoneTransport = {
     return true
   },
 }
-
-const TOKEN_KEY = "runrail.phone.token"
 
 export function savedToken(): string | undefined {
   try {

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remote-forward-remove"
+description = "Enables the remote_forward_remove command without any pre-configured scope."
+commands.allow = ["remote_forward_remove"]
+
+[[permission]]
+identifier = "deny-remote-forward-remove"
+description = "Denies the remote_forward_remove command without any pre-configured scope."
+commands.deny = ["remote_forward_remove"]

@@ -1344,6 +1344,77 @@ button.ide-sb-btn:hover:not(:disabled) {
   color: var(--green);
 }
 
+.ide-sb-lsp.is-error {
+  color: var(--red);
+  font-weight: 600;
+}
+
+.ide-sb-lsp.is-error:hover {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.ide-fcg-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-10);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.ide-fcg-modal-code {
+  padding: var(--sp-8) var(--sp-10);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  user-select: all;
+}
+
+.ide-fcg-modal-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6);
+  align-self: flex-start;
+  color: var(--accent);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+
+.ide-fcg-modal-link:hover {
+  text-decoration: underline;
+}
+
+.ide-fcg-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-12);
+  width: 100%;
+}
+
+.ide-fcg-modal-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.ide-fcg-modal-check input {
+  accent-color: var(--accent);
+}
+
+.ide-fcg-modal-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6);
+}
+
 .ide-status-dot {
   width: 6px;
   height: 6px;

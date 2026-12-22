@@ -839,6 +839,27 @@ async fn remote_check(state: State<'_, HostState>, id: String, folder: Option<St
     .await
 }
 
+/// Lists active SSH dev-server port forwards, optionally filtered by remote machine id.
+#[tauri::command]
+async fn remote_forward_list(state: State<'_, HostState>, remote_id: Option<String>) -> BridgeResult<Vec<remote::PortForward>> {
+    let supervisor = Arc::clone(&state.supervisor);
+    blocking(move || supervisor.remote_forwards(remote_id.as_deref())).await
+}
+
+/// Forwards a remote loopback port to this computer over an active remote thread's SSH connection.
+#[tauri::command]
+async fn remote_forward_add(state: State<'_, HostState>, remote_id: String, remote_port: u16, local_port: Option<u16>, engine_id: Option<String>) -> BridgeResult<remote::PortForward> {
+    let supervisor = Arc::clone(&state.supervisor);
+    blocking(move || supervisor.remote_forward_add(&remote_id, remote_port, local_port, engine_id.as_deref())).await
+}
+
+/// Cancels and removes an active SSH dev-server port forward.
+#[tauri::command]
+async fn remote_forward_remove(state: State<'_, HostState>, id: String) -> BridgeResult<()> {
+    let supervisor = Arc::clone(&state.supervisor);
+    blocking(move || supervisor.remote_forward_remove(&id)).await
+}
+
 /// The host aliases in ~/.ssh/config, offered when adding a machine.
 #[tauri::command]
 async fn ssh_hosts() -> BridgeResult<Vec<String>> {
@@ -1643,14 +1664,7 @@ async fn fcg_outline(
     tauri::async_runtime::spawn_blocking(move || {
         let canonical = fcg::FcgPool::canonical_root(&root)?;
         fcg::validate_paths(&canonical, &paths)?;
-        let mut args = serde_json::json!({ "paths": paths, "json": true });
-        if let Some(d) = depth {
-            args["depth"] = Value::from(d.clamp(1, 2));
-        }
-        if let Some(m) = max_tokens {
-            args["maxTokens"] = Value::from(m.min(4000));
-        }
-        pool.call_tool(&root, "fcg_outline", args)
+        pool.outline(&root, &paths, depth, max_tokens)
     })
     .await
     .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg outline task failed"))?
@@ -2694,6 +2708,9 @@ let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cw
             remote_save,
             remote_remove,
             remote_check,
+            remote_forward_list,
+            remote_forward_add,
+            remote_forward_remove,
             ssh_hosts,
             phone_status,
             phone_set,

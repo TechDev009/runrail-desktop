@@ -10,6 +10,7 @@ export type WorktreeStart =
   | { readonly kind: "branch"; readonly name: string; readonly remote?: string }
   | { readonly kind: "pr"; readonly number: number; readonly title?: string; readonly remote?: string }
   | { readonly kind: "issue"; readonly number: number; readonly title?: string }
+  | { readonly kind: "linear"; readonly identifier: string; readonly title?: string; readonly url?: string }
 
 export const HEAD_START: WorktreeStart = { kind: "head" }
 const MAX_ROWS = 50
@@ -18,19 +19,22 @@ export function startLabel(start: WorktreeStart): string {
   if (start.kind === "head") return "New worktree"
   if (start.kind === "pr") return `PR #${String(start.number)}`
   if (start.kind === "issue") return `Issue #${String(start.number)}`
+  if (start.kind === "linear") return start.identifier
   return `From ${start.remote === undefined ? start.name : `${start.remote}/${start.name}`}`
 }
 
 export function startBase(start: WorktreeStart): WorktreeBase | undefined {
   if (start.kind === "head") return undefined
   if (start.kind === "issue") return { kind: "issue", number: start.number, ...(start.title === undefined ? {} : { title: start.title.slice(0, 256) }) }
+  if (start.kind === "linear") return { kind: "linear", identifier: start.identifier, ...(start.title === undefined ? {} : { title: start.title.slice(0, 256) }) }
   if (start.kind === "branch") return { kind: "branch", name: start.remote === undefined ? start.name : `${start.remote}/${start.name}` }
   return { kind: "pr", number: start.number, ...(start.title === undefined ? {} : { title: start.title.slice(0, 256) }) }
 }
 
-/** The thread header's note: "from main", "PR #12". */
+/** The thread header's note: "from main", "PR #12", "ENG-42". */
 export function baseLabel(base: WorktreeBase): string {
   if (base.kind === "issue") return `Issue #${String(base.number)}`
+  if (base.kind === "linear") return base.identifier
   return base.kind === "pr" ? `PR #${String(base.number)}` : `from ${base.name}`
 }
 
@@ -143,5 +147,23 @@ export function worktreeBranchNames(firstMessage: string | undefined, id: string
 export function issueBranchNames(number: number, title: string | undefined, id: string): readonly string[] {
   const slug = branchSlug(title ?? "")
   const base = slug.length === 0 ? `runrail/issue-${String(number)}` : `runrail/issue-${String(number)}-${slug}`
+  return [base, ...Array.from({ length: CLASH_RETRIES }, (_, index) => `${base}-${String(index + 2)}`), `runrail/${id}`]
+}
+
+/** `ENG-42` or a Linear issue URL parsed into uppercase identifier. */
+export function typedLinearIssue(query: string): string | undefined {
+  const text = query.trim()
+  const direct = /^([A-Z][A-Z0-9]{0,15})-(\d{1,10})$/i.exec(text)
+  if (direct !== null) return `${direct[1]!.toUpperCase()}-${direct[2]!}`
+  const url = /^https:\/\/linear\.app\/[^/\s]+\/issue\/([A-Z][A-Z0-9]{0,15}-\d{1,10})(?:[/?#]\S*)?$/i.exec(text)
+  return url?.[1]?.toUpperCase()
+}
+
+/** `runrail/linear-eng-42-fix-login`: safe branch names for a Linear issue worktree. */
+export function linearBranchNames(identifier: string, title: string | undefined, id: string): readonly string[] {
+  const cleanId = (typedLinearIssue(identifier) ?? "").toLowerCase()
+  if (cleanId.length === 0) return [`runrail/${id}`]
+  const slug = branchSlug(title ?? "")
+  const base = slug.length === 0 ? `runrail/linear-${cleanId}` : `runrail/linear-${cleanId}-${slug}`
   return [base, ...Array.from({ length: CLASH_RETRIES }, (_, index) => `${base}-${String(index + 2)}`), `runrail/${id}`]
 }

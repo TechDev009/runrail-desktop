@@ -21,7 +21,7 @@ import type {
   FcgStatsResult,
   FcgStatus,
   TestingConfigResponse,
-  TestingRunResponse, AgentDefinition, AndroidApp, AndroidDevice, AndroidStatus, ComputerAccess, ComputerApp, CustomScreenRequest, CustomScreenSource, EditorId, EngineInfo, EngineStartInput, GithubRelayEvent, GithubRelayStatus, Host, HostInfo, ImportedSkill, ListenInput, LoginItemStatus, McpServer, ModelProgress, NotifyStatus, OtherTools, PreviewState, ProjectInstructions, RunningComputerApp, SimulatorApp, SimulatorDevice, SimulatorScreen, SimulatorStatus, StartupTiming, StreamFrame, StreamState, Unsubscribe, VoiceDevice, VoiceEvent, VoiceModel, PhoneCall, PhonePushTarget, NewPhoneHook, PhoneShare, PhoneStatus, QuickMessage, QuickStatus, RemoteCheck, TailscaleStatus, RemoteMachine, WakeServiceStatus, WorkspaceInfo, SignInsSupport } from "./types"
+  TestingRunResponse, AgentDefinition, AndroidApp, AndroidDevice, AndroidStatus, ComputerAccess, ComputerApp, CustomScreenRequest, CustomScreenSource, EditorId, EngineInfo, EngineStartInput, GithubRelayEvent, GithubRelayStatus, Host, HostInfo, ImportedSkill, ListenInput, LoginItemStatus, McpServer, ModelProgress, NotifyStatus, OtherTools, PreviewState, ProjectInstructions, RunningComputerApp, SimulatorApp, SimulatorDevice, SimulatorScreen, SimulatorStatus, StartupTiming, StreamFrame, StreamState, Unsubscribe, VoiceDevice, VoiceEvent, VoiceModel, PhoneCall, PhonePushTarget, NewPhoneHook, PhoneShare, PhoneStatus, QuickMessage, QuickStatus, RemoteCheck, RemoteForward, TailscaleStatus, RemoteMachine, WakeServiceStatus, WorkspaceInfo, SignInsSupport } from "./types"
 import { HostError, toHostError } from "./types"
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -145,6 +145,9 @@ export function createTauriHost(): Host {
     remoteSave: (machine) => call<RemoteMachine[]>("remote_save", { id: machine.id ?? null, host: machine.host, engine: machine.engine ?? null }),
     remoteRemove: (id) => call<RemoteMachine[]>("remote_remove", { id }),
     remoteCheck: (id, folder) => call<RemoteCheck>("remote_check", { id, folder: folder ?? null }),
+    remoteForwardList: (remoteId) => call<RemoteForward[]>("remote_forward_list", { remoteId: remoteId ?? null }),
+    remoteForwardAdd: (input) => call<RemoteForward>("remote_forward_add", { remoteId: input.remoteId, remotePort: input.remotePort, localPort: input.localPort ?? null, engineId: input.engineId ?? null }),
+    remoteForwardRemove: (id) => call<void>("remote_forward_remove", { id }),
     sshHosts: () => call<string[]>("ssh_hosts"),
     phoneStatus: () => call<PhoneStatus>("phone_status"),
     setPhone: (on) => call<PhoneStatus>("phone_set", { on }),

@@ -36,7 +36,7 @@ beforeEach(() => {
   }
   setHost(host)
   connectionsChanged()
-  useRemotes.setState({ machines: [], loaded: false }, true)
+  useRemotes.setState({ machines: [], forwards: [], loaded: false }, true)
   set({ ...defaultState(), runtime: {}, git: {}, drafts: {}, toasts: [], view: { kind: "thread" } })
   addProject({ id: "local", path: "/code/app", name: "app", git: true, addedAt: 1 })
   addProject({ id: "far", path: "/home/me/app", name: "app on dev-box", git: true, addedAt: 2, remote: REMOTE })
