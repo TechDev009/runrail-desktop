@@ -19,7 +19,7 @@ import { toHostError } from "../../host"
 import { relativeTime } from "../../lib/format"
 import { rank } from "../../lib/fuzzy"
 import { GitBranchesSchema, IssueListSchema, PullRequestListSchema, parseOr, type GitBranches, type IssueEntry, type PullRequestEntry } from "../../protocol/schemas"
-import { branchRows, HEAD_START, issueRows, pullRequestRows, startLabel, typedIssue, typedPullRequest, type WorktreeStart } from "../../app/worktreeStart"
+import { branchRows, HEAD_START, issueRows, pullRequestRows, startLabel, typedIssue, typedLinearIssue, typedPullRequest, type WorktreeStart } from "../../app/worktreeStart"
 import { cx, IconButton, Kbd, Menu, Popover, Spinner } from "../common"
 import { openComputerSettings } from "../shell/revealSetting"
 import { useThread } from "../hooks"
@@ -543,7 +543,7 @@ export function WorktreeMenu({ projectId, value, onChange }: { readonly projectI
           aria-expanded={open}
           title={view?.title ?? "Runs in your checkout"}
         >
-          {value.start.kind === "pr" && value.worktree ? <GitPullRequest size={12} /> : value.start.kind === "issue" && value.worktree ? <CircleDot size={12} /> : <GitBranch size={12} />}
+          {value.start.kind === "pr" && value.worktree ? <GitPullRequest size={12} /> : (value.start.kind === "issue" || value.start.kind === "linear") && value.worktree ? <CircleDot size={12} /> : <GitBranch size={12} />}
           <span className="bar-branch-name">{label}</span>
           <ChevronDown size={12} className="tool-chip-chevron" />
         </button>
@@ -631,7 +631,7 @@ function WorktreePanel({ projectId, value, onChange, close }: { readonly project
         <div className="menu-sep" role="separator" />
         <Row icon={<GitBranch size={14} />} label="From a branch" page="branch" hint={value.worktree && value.start.kind === "branch" ? startLabel(value.start).replace(/^From /, "") : undefined} trailing={<ChevronRight size={14} className="add-chevron" />} onSelect={() => go("branch")} />
         <Row icon={<GitPullRequest size={14} />} label="From a pull request" page="pr" hint={value.worktree && value.start.kind === "pr" ? startLabel(value.start) : undefined} trailing={<ChevronRight size={14} className="add-chevron" />} onSelect={() => go("pr")} />
-        <Row icon={<CircleDot size={14} />} label="From an issue" page="issue" hint={value.worktree && value.start.kind === "issue" ? startLabel(value.start) : undefined} trailing={<ChevronRight size={14} className="add-chevron" />} onSelect={() => go("issue")} />
+        <Row icon={<CircleDot size={14} />} label="From an issue" page="issue" hint={value.worktree && (value.start.kind === "issue" || value.start.kind === "linear") ? startLabel(value.start) : undefined} trailing={<ChevronRight size={14} className="add-chevron" />} onSelect={() => go("issue")} />
       </>
     )
   } else if (page === "branch") {
@@ -660,9 +660,16 @@ function WorktreePanel({ projectId, value, onChange, close }: { readonly project
     const typedRow = number !== undefined && !listed.some((issue) => issue.number === number) && (
       <Row icon={<CircleDot size={14} />} label={`Issue #${String(number)}`} description="Read from GitHub when the thread starts" checked={chosen(number)} trailing={mark(chosen(number))} onSelect={() => choose({ worktree: true, start: { kind: "issue", number } })} />
     )
+    // Linear issues are not listed here; one is named by its identifier or link.
+    const identifier = typedLinearIssue(typed)
+    const url = typed.trim().startsWith("https://") ? typed.trim() : undefined
+    const chosenLinear = value.worktree && value.start.kind === "linear" && value.start.identifier === identifier
     body = (
       <>
         {typedRow}
+        {identifier !== undefined && (
+          <Row icon={<CircleDot size={14} />} label={`Linear ${identifier}`} description="The agent reads it with your Linear connector" checked={chosenLinear} trailing={mark(chosenLinear)} onSelect={() => choose({ worktree: true, start: { kind: "linear", identifier, ...(url === undefined ? {} : { url }) } })} />
+        )}
         {issues.state === "loading" && <div className="add-empty"><Spinner size={12} /> Reading issues…</div>}
         {issues.state === "failed" && <div className="add-note">{listProblem("issues", issues.code, issues.message)}</div>}
         {listed.map((issue) => (
@@ -680,7 +687,7 @@ function WorktreePanel({ projectId, value, onChange, close }: { readonly project
             onSelect={() => choose({ worktree: true, start: { kind: "issue", number: issue.number, title: issue.title } })}
           />
         ))}
-        {issues.state === "ready" && listed.length === 0 && typedRow === false && <div className="add-empty">{typed.length > 0 ? `No open issue matches “${typed}”.` : "No open issues."}</div>}
+        {issues.state === "ready" && listed.length === 0 && typedRow === false && identifier === undefined && <div className="add-empty">{typed.length > 0 ? `No open issue matches “${typed}”.` : "No open issues."}</div>}
       </>
     )
   } else {
@@ -714,7 +721,7 @@ function WorktreePanel({ projectId, value, onChange, close }: { readonly project
     )
   }
 
-  const placeholder = page === "branch" ? "Search branches" : page === "main" ? undefined : "Search, or enter a number"
+  const placeholder = page === "branch" ? "Search branches" : page === "main" ? undefined : page === "issue" ? "Search, a number, or ENG-42" : "Search, or enter a number"
   return (
     <div className="add-panel" role="menu" onKeyDown={onKeyDown}>
       {page === "main" ? (

@@ -29,7 +29,8 @@ import { archiveThread, onTurnEnded, projectRpc, quietWhen, send } from "./engin
 import { syncStaleSources } from "./memory"
 import { announceRun } from "./notifications"
 import type { Project } from "./persist"
-import { turnAnswer, watchSetupRuns } from "./setups"
+import { parsePullRequestLink, recordWorkflowPrReview } from "./reviews"
+import { turnAnswer, useSetups, watchSetupRuns } from "./setups"
 import { createThread, get, runtimeOf, set, startingModel, threadById, toast } from "./store"
 
 /**
@@ -423,6 +424,15 @@ export function proposeWorkflowFrom(threadId: string): void {
   send(helper.id, { text: `${PROPOSE_PROMPT}\n\n<conversation>\n${conversation}\n</conversation>` })
 }
 
+/** A step of a pull request's run that answers with findings is kept as a draft in Reviews. */
+export function keepDraftReview(setupRunId: string, threadId: string, answer: string): void {
+  const owner = useSetups.getState().runs[setupRunId]?.run.owner
+  const run = owner?.kind === "workflow" ? useWorkflows.getState().runs[owner.runId]?.run : undefined
+  const ref = run?.pr?.url === undefined ? undefined : parsePullRequestLink(run.pr.url)
+  if (run?.pr?.head === undefined || ref === undefined) return
+  recordWorkflowPrReview({ ref, headCommit: run.pr.head, workflowRunId: run.runId, threadId, answerText: answer })
+}
+
 onTurnEnded((threadId, turnId) => {
   const timeline = runtimeOf(threadId).timeline
   const source = helpers.get(threadId)
@@ -437,6 +447,7 @@ onTurnEnded((threadId, turnId) => {
   }
   // A thread of the person's own that ends with a workflow block proposes it.
   const thread = threadById(threadId)
+  if (thread?.setup !== undefined && timeline.lastTurnEnd?.status === "completed") keepDraftReview(thread.setup.runId, threadId, turnAnswer(timeline.items, turnId))
   if (thread === undefined || thread.setup !== undefined || thread.review !== undefined || timeline.lastTurnEnd?.status !== "completed") return
   const answer = turnAnswer(timeline.items, turnId)
   if (proposalIn(answer)) void propose(thread.projectId, threadId, answer)
