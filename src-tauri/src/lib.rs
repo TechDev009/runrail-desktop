@@ -1664,14 +1664,7 @@ async fn fcg_outline(
     tauri::async_runtime::spawn_blocking(move || {
         let canonical = fcg::FcgPool::canonical_root(&root)?;
         fcg::validate_paths(&canonical, &paths)?;
-        let mut args = serde_json::json!({ "paths": paths, "json": true });
-        if let Some(d) = depth {
-            args["depth"] = Value::from(d.clamp(1, 2));
-        }
-        if let Some(m) = max_tokens {
-            args["maxTokens"] = Value::from(m.min(4000));
-        }
-        pool.call_tool(&root, "fcg_outline", args)
+        pool.outline(&root, &paths, depth, max_tokens)
     })
     .await
     .map_err(|_| BridgeError::new("FCG_TASK_FAILED", "fcg outline task failed"))?

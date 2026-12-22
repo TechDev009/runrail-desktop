@@ -1019,24 +1019,40 @@ impl FcgPool {
         };
         let canonical_root = WorkerPool::<FcgWorker>::canonicalize_root(root)?;
         let worker = self.pool.get_or_spawn(&canonical_root, &bin)?;
-        let mut guard = worker
+        let guard = worker
             .lock()
             .map_err(|_| BridgeError::new("FCG_LOCK_POISONED", "fcg worker unavailable"))?;
         let version = guard.server_version.clone();
-        match guard.call_tool("fcg_status", json!({ "json": true })) {
-            Ok(payload) => Ok(FcgStatusResponse {
-                available: true,
-                version,
-                install_hint: None,
-                freshness: payload.get("freshness").cloned(),
-                status: payload.get("status").cloned(),
-            }),
-            Err(err) => {
-                drop(guard);
-                self.pool.evict(&canonical_root);
-                Err(err)
-            }
+        drop(guard);
+        // fcg 0.9 dropped the MCP status tool. A failed read must not report fcg as missing.
+        let status = run_fcg_cli_json(root, vec!["status".into(), "--json".into()]).ok();
+        Ok(FcgStatusResponse {
+            available: true,
+            version,
+            install_hint: None,
+            freshness: None,
+            status,
+        })
+    }
+
+    /// Through the CLI: fcg 0.9 dropped the MCP outline tool.
+    pub fn outline(
+        &self,
+        root: &str,
+        paths: &[String],
+        depth: Option<u8>,
+        max_tokens: Option<u32>,
+    ) -> BridgeResult<Value> {
+        let mut args = vec!["outline".to_string(), "--json".to_string()];
+        if let Some(depth) = depth {
+            args.push(format!("--depth={}", depth.clamp(1, 2)));
         }
+        if let Some(max) = max_tokens {
+            args.push(format!("--max-tokens={}", max.min(4000)));
+        }
+        args.push("--".into());
+        args.extend_from_slice(paths);
+        Ok(json!({ "entries": run_fcg_cli_json(root, args)? }))
     }
 
     pub fn call_tool(&self, root: &str, tool: &str, arguments: Value) -> BridgeResult<Value> {
@@ -1311,6 +1327,26 @@ mod tests {
         let second = read_bounded_line(&mut reader, 1024).unwrap();
         assert_eq!(first, "{\"ok\":true}");
         assert_eq!(second, "{\"next\":1}");
+    }
+
+    #[test]
+    fn status_and_outline_answer_with_installed_fcg() {
+        if resolve_fcg_binary().is_none() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("runrail-fcg-status-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.ts"), "export function greet() {}\n").unwrap();
+        let root = dir.to_string_lossy().into_owned();
+        let pool = FcgPool::default();
+
+        let status = pool.status(&root).unwrap();
+        assert!(status.available && status.status.is_some());
+        let outline = pool.outline(&root, &["a.ts".into()], Some(2), Some(1200)).unwrap();
+        assert_eq!(outline["entries"][0]["kind"], "fn");
+
+        drop(pool);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
