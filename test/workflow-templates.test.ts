@@ -37,7 +37,7 @@ describe("workflow templates", () => {
     const draft = templateDraft("model-relay", { ...ROLE, model: "m" }, true)!
     expect(draft.trigger).toEqual({ kind: "manual" })
     expect(draft.steps.map((step) => step.id)).toEqual(["plan", "build", "review"])
-    expect(draft.steps.map((step) => (step.kind === "agent" ? step.runsOn.access : undefined))).toEqual(["auto-edit", "auto-edit", "ask"])
+    expect(draft.steps.map((step) => (step.kind === "agent" ? step.runsOn.access : undefined))).toEqual(["ask", "auto-edit", "ask"])
     expect(draft.steps.every((step) => step.kind === "agent" && step.runsOn.model === "m")).toBe(true)
   })
 })

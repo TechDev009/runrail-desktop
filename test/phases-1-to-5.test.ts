@@ -55,6 +55,8 @@ describe("Phase 2: Upgraded Tag Team model-relay template", () => {
     const reviewStep = draft?.steps[2] as { readOnly?: boolean }
     expect(planStep.readOnly).toBe(true)
     expect(reviewStep.readOnly).toBe(true)
+    // A step is a new thread: without a handoff the build never sees the plan.
+    expect(draft?.steps.slice(1).every((step) => "handoff" in step)).toBe(true)
   })
 })
 
