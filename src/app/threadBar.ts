@@ -68,6 +68,7 @@ export function startView(head: ProjectHead | undefined, choice: { readonly work
     const start = choice.start
     if (start.kind === "pr") return { label: `Worktree · PR #${String(start.number)}`, worktree: true, title: `A new worktree from pull request #${String(start.number)}, on its own branch` }
     if (start.kind === "issue") return { label: `Worktree · Issue #${String(start.number)}`, worktree: true, title: `A new worktree for issue #${String(start.number)}, on its own branch` }
+    if (start.kind === "linear") return { label: `Worktree · ${start.identifier}`, worktree: true, title: `A new worktree for Linear issue ${start.identifier}, on its own branch` }
     if (start.kind === "branch") {
       const name = start.remote === undefined ? start.name : `${start.remote}/${start.name}`
       return { label: `Worktree · from ${name}`, worktree: true, title: `A new worktree from ${name}, on its own branch` }

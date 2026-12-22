@@ -636,6 +636,8 @@ function kindLabel(step: WorkflowStep, setups: readonly SetupInfo[]): string {
       return "Step · Roles"
     case "check":
       return "Check"
+    case "source-sync":
+      return "Memory · Sync source"
     case "decision":
       return "Decision"
     case "approval":
@@ -696,6 +698,7 @@ export function proposalReview(draft: Pick<WorkflowDraft, "trigger" | "where" | 
         break
       case "decision":
       case "approval":
+      case "source-sync":
         break
     }
   }
@@ -719,6 +722,8 @@ function stepLine(step: WorkflowStep, setups: readonly SetupInfo[]): string {
     }
     case "check":
       return `${step.command}${step.repeat > 1 ? `, ${String(step.repeat)} times; every run must pass` : ""}`
+    case "source-sync":
+      return `Syncs memory source ${step.source}`
     case "decision":
       return step.question
     case "approval":

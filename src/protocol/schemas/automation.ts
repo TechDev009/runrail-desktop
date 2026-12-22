@@ -168,6 +168,7 @@ const WorkflowStepSchema = z.union([
     check: z.string().max(4_000).optional(),
   }),
   z.looseObject({ ...StepBase, kind: z.literal("check"), command: z.string().max(4_000), repeat: z.number().int().min(1).max(10), timeoutMinutes: z.number().int().min(1).max(120), retry: z.looseObject({ step: z.string().max(64), times: z.number().int().min(1).max(5) }).optional() }),
+  z.looseObject({ ...StepBase, kind: z.literal("source-sync"), source: z.string().max(64) }),
   z.looseObject({ ...StepBase, kind: z.literal("decision"), question: z.string().max(300), stopWhen: z.enum(["yes", "no"]) }),
   z.looseObject({ ...StepBase, kind: z.literal("approval"), detail: z.string().max(500).optional() }),
   z.looseObject({ ...StepBase, kind: z.literal("action"), action: z.literal("open-pr"), draft: z.boolean() }),
@@ -289,7 +290,7 @@ export function parseWorkflowInfo(value: unknown): WorkflowInfo | undefined {
   return parsed.success ? parsed.data : undefined
 }
 
-const PullRequestRefSchema = z.looseObject({ number: z.number().int().positive(), title: z.string().max(200).optional(), url: z.string().max(500).optional() })
+const PullRequestRefSchema = z.looseObject({ number: z.number().int().positive(), title: z.string().max(200).optional(), url: z.string().max(500).optional(), head: z.string().max(64).optional().catch(undefined) })
 export type PullRequestRef = z.infer<typeof PullRequestRefSchema>
 
 const IssueRefSchema = z.looseObject({
@@ -317,7 +318,7 @@ export const WorkflowRunSchema = z.looseObject({
   steps: z.array(
     z.looseObject({
       id: z.string().max(64),
-      kind: z.enum(["agent", "setup", "roles", "check", "decision", "approval", "action"]),
+      kind: z.enum(["agent", "setup", "roles", "check", "decision", "approval", "action", "source-sync"]),
       title: z.string().max(80),
       status: z.enum(["pending", "running", "done", "failed", "skipped"]),
       note: z.string().max(200).optional(),

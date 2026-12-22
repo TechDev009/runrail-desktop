@@ -25,6 +25,7 @@ import { PasteAttachment } from "./PasteAttachment"
 import { attachPastes, nextPasteId, promptLabel, shouldFold, type PastedBlock } from "../../app/paste"
 import { continueInNewThread, createWorktreeThread, shareOffered, threadHasHistory } from "../../app/workflows"
 import { issueAsk, issueMessage, readIssue } from "../../app/issues"
+import { linearIssuePointer } from "../../app/linearIssues"
 import { HEAD_START, type WorktreeStart } from "../../app/worktreeStart"
 import { getHost, toHostError } from "../../host"
 import type { Thinking } from "../../host/types"
@@ -513,7 +514,8 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
     }
     // A thread started from an issue needs no words of its own: the issue is the task.
     const issueStart = threadId === undefined && config.worktree && config.start.kind === "issue" ? config.start : undefined
-    if ((value.length === 0 && attachments.length === 0 && pageComments.length === 0 && issueStart === undefined) || uploading > 0 || creating) return
+    const linearStart = threadId === undefined && config.worktree && config.start.kind === "linear" ? config.start : undefined
+    if ((value.length === 0 && attachments.length === 0 && pageComments.length === 0 && issueStart === undefined && linearStart === undefined) || uploading > 0 || creating) return
     const exact = value.startsWith("/") && !value.includes(" ") ? commands.find((command) => command.label === value) : undefined
     if (exact !== undefined) {
       setText("")
@@ -555,7 +557,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
     const withContexts = contexts.reduce((text, context) => (context.block === undefined ? text : `${text}\n\n${context.block}`), words)
     // Comments on page elements go with this message, after the person's words.
     const withComments = pageComments.length === 0 ? withContexts : [withContexts, pageCommentsBlock(pageComments)].filter((part) => part.length > 0).join("\n\n")
-    let message = withComments
+    let message = linearStart === undefined ? withComments : linearIssuePointer(linearStart.identifier, linearStart.url, withComments)
     if (issueStart !== undefined) {
       try {
         message = issueMessage(await readIssue(projectId, issueStart.number), withComments)
@@ -728,7 +730,7 @@ export function Composer({ threadId, projectId }: { readonly threadId?: string; 
   }
 
   // A new thread started from an issue has its task already; sending needs no words.
-  const issueOnly = threadId === undefined && config.worktree && config.start.kind === "issue"
+  const issueOnly = threadId === undefined && config.worktree && (config.start.kind === "issue" || config.start.kind === "linear")
   const empty = text.trim().length === 0 && pastes.length === 0 && attachments.length === 0 && pageComments.length === 0 && !issueOnly
   const sendHint = sendKey === "enter" ? "enter" : "mod+enter"
   const otherKey = sendKey === "enter" ? "mod+enter" : "mod+alt+enter"
