@@ -10,6 +10,7 @@ import type { FcgFindHit, FcgImpactHit, FcgImpactResult, FcgOutlineEntry, FcgSta
 
 export const MAX_FCG_QUERY_CHARS = 256
 export const FCG_INSTALL_HINT = "brew install TechDev009/tap/fcg"
+export const FCG_REPO_URL = "https://github.com/TechDev009/fast-code-graph"
 
 /** Bidi override / isolate and ASCII control characters rejected before IPC (Security Gate S6). */
 const UNSAFE_QUERY_CHARS = /[\u0000-\u001F\u007F\u200E\u200F\u202A-\u202E\u2066-\u2069]/

@@ -94,6 +94,15 @@ export interface RemoteCheck {
   readonly git?: boolean
 }
 
+export interface RemoteForward {
+  readonly id: string
+  readonly remoteId: string
+  readonly host: string
+  readonly remotePort: number
+  readonly localPort: number
+  readonly engineId: string
+}
+
 /** Computer use: what Runrail may do on this computer, as the system says. */
 export interface ComputerAccess {
   readonly supported: boolean

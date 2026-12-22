@@ -437,7 +437,10 @@ pub mod approvals {
                 return Ok(());
             }
             if folders.len() >= MAX_FOLDERS {
-                folders.remove(0);
+                return Err(BridgeError::new(
+                    "WORKSPACE_LIMIT",
+                    format!("at most {MAX_FOLDERS} projects can be approved; remove old projects first"),
+                ));
             }
             folders.push(canonical.to_path_buf());
             write(&self.file, &folders)

@@ -481,6 +481,7 @@ fn terminate_child(
 pub struct Supervisor {
     engines: Mutex<HashMap<String, Arc<Engine>>>,
     start_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    forwards: Mutex<Vec<crate::remote::PortForward>>,
     app_data: PathBuf,
     resource_dir: Option<PathBuf>,
     credentials: CredentialStorage,
@@ -501,6 +502,7 @@ impl Supervisor {
         Arc::new(Self {
             engines: Mutex::new(HashMap::new()),
             start_locks: Mutex::new(HashMap::new()),
+            forwards: Mutex::new(Vec::new()),
             app_data,
             resource_dir,
             credentials,
@@ -655,11 +657,126 @@ impl Supervisor {
         Ok(info)
     }
 
+    fn prune_forwards(&self, engine_id: &str) {
+        if let Ok(mut forwards) = self.forwards.lock() {
+            forwards.retain(|forward| forward.engine_id != engine_id);
+        }
+    }
+
+    pub fn remote_forwards(&self, remote_id: Option<&str>) -> BridgeResult<Vec<crate::remote::PortForward>> {
+        let forwards = self.forwards.lock().map_err(|_| state_error())?;
+        Ok(forwards
+            .iter()
+            .filter(|forward| remote_id.is_none_or(|id| forward.remote_id == id))
+            .cloned()
+            .collect())
+    }
+
+    pub fn remote_forward_add(&self, remote_id: &str, remote_port: u16, local_port: Option<u16>, engine_id: Option<&str>) -> BridgeResult<crate::remote::PortForward> {
+        if !crate::remote::valid_port(remote_port) {
+            return Err(BridgeError::invalid("REMOTE_INVALID", "remote port must be between 1 and 65535"));
+        }
+        if local_port.is_some_and(|port| !crate::remote::valid_port(port)) {
+            return Err(BridgeError::invalid("REMOTE_INVALID", "local port must be between 1 and 65535"));
+        }
+        let remote = crate::remote::RemoteStore::new(&self.app_data).get(remote_id)?;
+        let (target_engine_id, control) = {
+            let engines = self.engines.lock().map_err(|_| state_error())?;
+            engines
+                .iter()
+                .find(|(id, engine)| {
+                    !engine.exited.load(Ordering::Acquire)
+                        && engine.input.remote.as_deref() == Some(remote_id)
+                        && engine_id.is_none_or(|wanted| wanted == id.as_str())
+                        && engine.ssh_control.is_some()
+                })
+                .and_then(|(id, engine)| engine.ssh_control.clone().map(|sock| (id.clone(), sock)))
+                .ok_or_else(|| BridgeError::new("REMOTE_NOT_CONNECTED", "start a thread on that remote machine first to forward a port"))?
+        };
+        {
+            let forwards = self.forwards.lock().map_err(|_| state_error())?;
+            if let Some(existing) = forwards
+                .iter()
+                .find(|forward| forward.engine_id == target_engine_id && forward.remote_port == remote_port)
+            {
+                if local_port.is_some_and(|port| port != existing.local_port) {
+                    return Err(BridgeError::invalid(
+                        "REMOTE_INVALID",
+                        "that remote port is already forwarded on a different local port",
+                    ));
+                }
+                return Ok(existing.clone());
+            }
+            let engine_count = forwards.iter().filter(|forward| forward.engine_id == target_engine_id).count();
+            if engine_count >= crate::remote::MAX_FORWARDS_PER_ENGINE {
+                return Err(BridgeError::invalid(
+                    "REMOTE_INVALID",
+                    "at most 32 ports can be forwarded on one remote thread",
+                ));
+            }
+        }
+        let bound_local = crate::remote::forward_port(&remote, &control, remote_port, local_port)?;
+        let forward = crate::remote::PortForward {
+            id: crate::remote::new_forward_id()?,
+            remote_id: remote.id.clone(),
+            host: remote.host.clone(),
+            remote_port,
+            local_port: bound_local,
+            engine_id: target_engine_id.clone(),
+        };
+        let winner = {
+            let mut forwards = self.forwards.lock().map_err(|_| state_error())?;
+            if let Some(existing) = forwards
+                .iter()
+                .find(|item| item.engine_id == target_engine_id && item.remote_port == remote_port)
+            {
+                Some(existing.clone())
+            } else {
+                forwards.push(forward.clone());
+                None
+            }
+        };
+        if let Some(existing) = winner {
+            if bound_local != existing.local_port {
+                let _ = crate::remote::cancel_forward(&remote, &control, remote_port, bound_local);
+            }
+            return Ok(existing);
+        }
+        Ok(forward)
+    }
+
+    pub fn remote_forward_remove(&self, id: &str) -> BridgeResult<()> {
+        if !crate::remote::valid_forward_id(id) {
+            return Err(BridgeError::invalid("REMOTE_INVALID", "port forward id is invalid"));
+        }
+        let removed = {
+            let mut forwards = self.forwards.lock().map_err(|_| state_error())?;
+            let Some(index) = forwards.iter().position(|forward| forward.id == id) else {
+                return Ok(());
+            };
+            forwards.remove(index)
+        };
+        let control = {
+            let engines = self.engines.lock().map_err(|_| state_error())?;
+            engines
+                .get(&removed.engine_id)
+                .filter(|engine| !engine.exited.load(Ordering::Acquire))
+                .and_then(|engine| engine.ssh_control.clone())
+        };
+        if let Some(control) = control {
+            if let Ok(remote) = crate::remote::RemoteStore::new(&self.app_data).get(&removed.remote_id) {
+                crate::remote::cancel_forward(&remote, &control, removed.remote_port, removed.local_port)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn stop(&self, engine_id: &str) -> BridgeResult<()> {
         if engine_id == SYSTEM_ENGINE_ID {
             return Err(reserved_error());
         }
         let engine = self.engines.lock().map_err(|_| state_error())?.remove(engine_id);
+        self.prune_forwards(engine_id);
         if let Some(engine) = engine {
             engine.terminate();
         }
@@ -671,6 +788,9 @@ impl Supervisor {
             Ok(mut engines) => engines.drain().map(|(_, engine)| engine).collect(),
             Err(_) => return,
         };
+        if let Ok(mut forwards) = self.forwards.lock() {
+            forwards.clear();
+        }
         let handles: Vec<_> = engines
             .into_iter()
             .map(|engine| thread::spawn(move || engine.terminate()))
@@ -693,6 +813,9 @@ impl Supervisor {
                 .filter(|(_, engine)| engine.input.session_id == session_id)
                 .map(|(id, _)| id.clone())
                 .collect();
+            for id in &ids {
+                self.prune_forwards(id);
+            }
             ids.iter().filter_map(|id| engines.remove(id)).collect()
         };
         for engine in owners {
@@ -853,6 +976,7 @@ impl Supervisor {
                 if let Some(control) = &engine.ssh_control {
                     let _ = std::fs::remove_file(control);
                 }
+                supervisor.prune_forwards(&id);
                 if let Ok(mut engines) = supervisor.engines.lock() {
                     if engines.get(&id).is_some_and(|current| Arc::ptr_eq(current, &engine)) {
                         engines.remove(&id);

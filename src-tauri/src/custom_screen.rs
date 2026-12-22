@@ -23,7 +23,6 @@ const MAX_REQUESTS_PER_MINUTE: usize = 120;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const REQUEST_WINDOW: Duration = Duration::from_secs(60);
 const MAX_EDGE: f64 = 20_000.0;
-const CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'";
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -209,23 +208,45 @@ fn escape_script(value: &str) -> String {
     output
 }
 
-fn document(source: &Source) -> Vec<u8> {
-    let mut html = String::with_capacity(source_size(source) + 256);
+fn script_nonce() -> String {
+    use ring::rand::{SecureRandom, SystemRandom};
+    let mut bytes = [0u8; 16];
+    if SystemRandom::new().fill(&mut bytes).is_err() {
+        return String::new();
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn csp_header(nonce: &str) -> String {
+    if nonce.is_empty() {
+        "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'".to_string()
+    } else {
+        format!("default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'")
+    }
+}
+
+fn document(source: &Source, nonce: &str) -> Vec<u8> {
+    let mut html = String::with_capacity(source_size(source) + 320);
     html.push_str("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>");
     html.push_str(&escape_style(&source.css));
     html.push_str("</style></head><body>");
     html.push_str(&source.html);
-    html.push_str("<script>");
-    html.push_str(&escape_script(&source.javascript));
-    html.push_str("</script></body></html>");
+    if !nonce.is_empty() {
+        html.push_str("<script nonce=\"");
+        html.push_str(nonce);
+        html.push_str("\">");
+        html.push_str(&escape_script(&source.javascript));
+        html.push_str("</script>");
+    }
+    html.push_str("</body></html>");
     html.into_bytes()
 }
 
-fn protocol_response(status: u16, body: Vec<u8>) -> tauri::http::Response<Vec<u8>> {
+fn protocol_response(status: u16, body: Vec<u8>, nonce: &str) -> tauri::http::Response<Vec<u8>> {
     tauri::http::Response::builder()
         .status(status)
         .header("Content-Type", "text/html; charset=utf-8")
-        .header("Content-Security-Policy", CSP)
+        .header("Content-Security-Policy", csp_header(nonce))
         .header("Cache-Control", "no-store")
         .header("X-Content-Type-Options", "nosniff")
         .body(body)
@@ -238,7 +259,7 @@ pub fn respond(
     request: &tauri::http::Request<Vec<u8>>,
 ) -> tauri::http::Response<Vec<u8>> {
     if webview != LABEL || request.uri().path() != "/screen" {
-        return protocol_response(404, b"Not found".to_vec());
+        return protocol_response(404, b"Not found".to_vec(), "");
     }
     let source = app
         .state::<CustomScreen>()
@@ -247,8 +268,11 @@ pub fn respond(
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
     match source {
-        Some(source) => protocol_response(200, document(&source)),
-        None => protocol_response(404, b"No custom screen is active".to_vec()),
+        Some(source) => {
+            let nonce = script_nonce();
+            protocol_response(200, document(&source, &nonce), &nonce)
+        }
+        None => protocol_response(404, b"No custom screen is active".to_vec(), ""),
     }
 }
 

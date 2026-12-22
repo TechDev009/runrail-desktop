@@ -236,8 +236,12 @@ pub fn support() -> Result<(), String> {
 /// The project's saved cookies; none when there is no file or it cannot be opened.
 pub fn load(identifier: &str, project: &str) -> Vec<Saved> {
     let Ok(file) = file_of(project) else { return Vec::new() };
-    let _files = FILES.lock();
-    let Ok(sealed) = std::fs::read(&file) else { return Vec::new() };
+    let _files = FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    load_locked(identifier, project, &file)
+}
+
+fn load_locked(identifier: &str, project: &str, file: &Path) -> Vec<Saved> {
+    let Ok(sealed) = std::fs::read(file) else { return Vec::new() };
     if sealed.len() > MAX_FILE {
         return Vec::new();
     }
@@ -252,13 +256,13 @@ pub fn load(identifier: &str, project: &str) -> Vec<Saved> {
 /// Saves what a preview has, merged with what other previews of the project saved meanwhile.
 pub fn save(identifier: &str, project: &str, seeded: &HashSet<Key>, current: &[Saved]) -> BridgeResult<()> {
     let file = file_of(project)?;
-    let existing = load(identifier, project);
+    let _files = FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let existing = load_locked(identifier, project, &file);
     let now = OffsetDateTime::now_utc().unix_timestamp();
     let merged = merge(&existing, seeded, current, now);
     let key = key(identifier)?;
     let plain = serde_json::to_vec(&merged).map_err(|_| crypto_failed())?;
     let sealed = seal(&key, project, &plain)?;
-    let _files = FILES.lock();
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder).map_err(|_| BridgeError::new("SIGN_INS_FAILED", "the saved sign-ins could not be written"))?;
         #[cfg(unix)]

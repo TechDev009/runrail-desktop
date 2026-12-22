@@ -4,7 +4,7 @@ import "../styles/tokens.css"
 import "../styles/phone.css"
 import type { PhoneItem } from "../app/phone"
 import type { Question } from "../protocol/schemas"
-import { COMPUTER, httpTransport, PhoneApiError, savedToken, saveToken, type PhoneTransport } from "./api"
+import { COMPUTER, httpTransport, isNativeShell, normalizeServerUrl, PhoneApiError, savedServerUrl, savedToken, saveServerUrl, saveToken, type PhoneTransport } from "./api"
 import { DRAFTS_KEY, readPhoneDraft, updatePhoneDraft } from "./drafts"
 import { Markdown } from "./markdown"
 import { needsHomeScreen, pushSupported, subscribe, subscribed, unsubscribe } from "./push"
@@ -178,6 +178,8 @@ function usePoll(poll: () => Promise<void>, ms: number): void {
 }
 
 function Pair({ transport, onPaired, note }: { readonly transport: PhoneTransport; readonly onPaired: (token: string) => void; readonly note?: string }) {
+  const native = isNativeShell()
+  const [server, setServer] = useState(() => savedServerUrl() ?? "")
   const [code, setCode] = useState(() => /(?:^#|&)pair=([A-Za-z0-9-]{4,16})/.exec(window.location.hash)?.[1] ?? "")
   const [name, setName] = useState(() => (/iPhone/.test(navigator.userAgent) ? "iPhone" : /iPad/.test(navigator.userAgent) ? "iPad" : /Android/.test(navigator.userAgent) ? "Android phone" : "Phone"))
   const [busy, setBusy] = useState(false)
@@ -187,6 +189,13 @@ function Pair({ transport, onPaired, note }: { readonly transport: PhoneTranspor
     setBusy(true)
     setError(undefined)
     try {
+      if (native || server.trim().length > 0) {
+        const normalized = normalizeServerUrl(server)
+        if (normalized === undefined) throw new PhoneApiError("PHONE_INVALID_SERVER", "Enter your Tailscale HTTPS address (for example https://your-mac.tailnet.ts.net).")
+        saveServerUrl(normalized)
+      } else {
+        saveServerUrl(undefined)
+      }
       const token = await transport.pair(code, name)
       window.history.replaceState(null, "", window.location.pathname + window.location.search)
       onPaired(token)
@@ -201,6 +210,12 @@ function Pair({ transport, onPaired, note }: { readonly transport: PhoneTranspor
       <h1>Runrail</h1>
       <p className="ph-muted">On your {COMPUTER}, open Settings, General, Phone access, and show a pairing code.</p>
       <form className="ph-form" onSubmit={(event) => void submit(event)}>
+        {(native || server.length > 0) && (
+          <label className="ph-field">
+            <span>Server address</span>
+            <input className="ph-input" type="url" inputMode="url" value={server} onChange={(event) => setServer(event.target.value)} placeholder="https://your-mac.tailnet.ts.net" autoCapitalize="off" autoCorrect="off" spellCheck={false} required={native} />
+          </label>
+        )}
         <label className="ph-field">
           <span>Pairing code</span>
           <input className="ph-input ph-code" value={code} onChange={(event) => setCode(event.target.value)} autoCapitalize="characters" autoComplete="one-time-code" autoCorrect="off" spellCheck={false} maxLength={16} required />
@@ -214,7 +229,7 @@ function Pair({ transport, onPaired, note }: { readonly transport: PhoneTranspor
             {error}
           </p>
         )}
-        <button className="ph-button ph-primary" type="submit" disabled={busy || code.trim().length === 0}>
+        <button className="ph-button ph-primary" type="submit" disabled={busy || code.trim().length === 0 || (native && server.trim().length === 0)}>
           {busy ? "Pairing…" : "Pair"}
         </button>
       </form>
@@ -1365,7 +1380,7 @@ async function start(): Promise<void> {
   const root = document.getElementById("root")
   if (root === null) throw new Error("missing #root")
   followTheme()
-  if ("serviceWorker" in navigator) {
+  if (!isNativeShell() && "serviceWorker" in navigator) {
     void navigator.serviceWorker.register("/phone-sw.js", { scope: "/" }).catch(() => undefined)
   }
   const preview = import.meta.env.DEV && new URLSearchParams(window.location.search).has("preview")

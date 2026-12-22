@@ -470,9 +470,17 @@ mod systemd {
 
 fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {
     use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
     let dir = path.parent().ok_or_else(|| std::io::Error::other("no parent"))?;
     std::fs::create_dir_all(dir)?;
-    let temporary = dir.join(format!(".{}.{}.tmp", path.file_name().and_then(|name| name.to_str()).unwrap_or("file"), std::process::id()));
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let temporary = dir.join(format!(
+        ".{}.{}.{stamp:x}-{seq:x}.tmp",
+        path.file_name().and_then(|name| name.to_str()).unwrap_or("file"),
+        std::process::id()
+    ));
     let result = (|| {
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);

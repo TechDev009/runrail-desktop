@@ -2,7 +2,7 @@ import type {
   AgentDefinition, AndroidApp, AndroidDevice, AndroidInput, AndroidStatus,
   ComputerAccess, ComputerApp, EditorId, EngineInfo, EngineStartInput,
   HostInfo, ImportedSkill, ListenInput, McpServer, ModelProgress, NotifyStatus,
-  OtherTools, ProjectInstructions, RemoteCheck, RemoteMachine, RunningComputerApp,
+  OtherTools, ProjectInstructions, RemoteCheck, RemoteForward, RemoteMachine, RunningComputerApp,
   SecretTarget, SignInsSupport, SimulatorApp, SimulatorDevice, SimulatorInput,
   SimulatorScreen, SimulatorStatus, StartupTiming, StreamFrame, StreamState,
   SystemNote, Unsubscribe, VoiceDevice, VoiceEvent, VoiceModel, WorkspaceInfo,
@@ -174,6 +174,10 @@ export interface Host {
   remoteRemove(id: string): Promise<readonly RemoteMachine[]>
   /** Reaches the machine, asks its engine for its version, and looks at `folder` there. */
   remoteCheck(id: string, folder?: string): Promise<RemoteCheck>
+  /** Active SSH port forwards on a remote machine (or all machines). */
+  remoteForwardList(remoteId?: string): Promise<readonly RemoteForward[]>
+  remoteForwardAdd(input: { readonly remoteId: string; readonly remotePort: number; readonly localPort?: number; readonly engineId?: string }): Promise<RemoteForward>
+  remoteForwardRemove(id: string): Promise<void>
   /** The host aliases in ~/.ssh/config. */
   sshHosts(): Promise<readonly string[]>
   /**

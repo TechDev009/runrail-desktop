@@ -317,6 +317,8 @@ export interface Prefs {
   readonly nifra?: boolean
   /** Fast Code Graph (`fcg`) MCP server and Code-Mode FCG/LSP handlers; on while unset. */
   readonly fcg?: boolean
+  /** Do not warn again when opening IDE mode without `fcg`. */
+  readonly fcgIdeWarningDismissed?: boolean
   /** Animations follow the system's setting, or are always reduced. */
   readonly motion: "system" | "reduce"
   readonly voice: VoicePrefs
@@ -865,6 +867,7 @@ const PrefsSchema = z.object({
   game: z.boolean().optional().catch(undefined),
   nifra: z.boolean().optional().catch(undefined),
   fcg: z.boolean().optional().catch(undefined),
+  fcgIdeWarningDismissed: z.boolean().optional().catch(undefined),
   motion: z.enum(["system", "reduce"]).catch("system"),
   voice: z
     .object({

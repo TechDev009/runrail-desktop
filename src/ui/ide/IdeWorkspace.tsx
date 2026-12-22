@@ -1,18 +1,18 @@
-import { AlertCircle, AlertTriangle, Check, ChevronLeft, ChevronRight, Columns2, Eye, FileText, GitBranch, GitFork, History, Layers, MessageSquarePlus, Pin, Play, RotateCcw, ScrollText, Search, SearchCode, Send, ShieldAlert, ShieldCheck, Sparkles, SquareTerminal, X } from "lucide-react"
+import { AlertCircle, AlertTriangle, Check, ChevronLeft, ChevronRight, Columns2, ExternalLink, Eye, FileText, GitBranch, GitFork, History, Layers, MessageSquarePlus, Pin, Play, RotateCcw, ScrollText, Search, SearchCode, Send, ShieldAlert, ShieldCheck, Sparkles, SquareTerminal, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { confirmAction, focusComposer, startNewThread } from "../../app/actions"
-
+import { FCG_INSTALL_HINT, FCG_REPO_URL, getFcgStatus } from "../../app/fcg"
 import { clearIdePinnedContext, clearIdeReviewComments, closeIdeTab, formatFencedBlock, isSensitiveIdePath, openIdeBottomTab, openIdeFile, removeIdePinnedContext, removeIdeReviewComment, resolveIdeThreadId, setActiveIdeTab, setIdeDockOpen, setIdeDockWidth, setIdeFollowAgent, setIdeQuickOpen, setIdeSplitTab, setIdeTerminalOpen, toggleIdePinnedContext, useIde, type IdeBottomTab, type IdePinnedContext, type IdeTab } from "../../app/ide"
 import { logIde, useIdeLogs } from "../../app/ideLogs"
 import { installIdeAutoVerifyHook, listRewindCheckpoints, openResolverDraft, protectedPathHits, runIdeAdversarialReview, runIdeVerification, scanSemanticConflicts, toggleIdeSwarmBoard, useIdeSwarm, type SemanticConflict } from "../../app/ideSwarm"
 import { openRewind } from "../../app/rewind"
-import { get, openThread, set, toast, useApp } from "../../app/store"
+import { get, openThread, set, setPrefs, toast, useApp } from "../../app/store"
 import { resetVerificationRetries, setVerifyBeforeDone, useTestingMode } from "../../app/testingMode"
 import { getHost, toHostError } from "../../host"
 import type { FcgLspDiagnostic, FcgLspStatus } from "../../host/types"
 import { basename, shortcut } from "../../lib/format"
 import { type GitEntry } from "../../protocol/schemas"
-import { Button, cx, EmptyState, IconButton, Resizer, Spinner, StatusIcon } from "../common"
+import { Button, cx, EmptyState, IconButton, Modal, Resizer, Spinner, StatusIcon } from "../common"
 import { useGit, useProject, useThread } from "../hooks"
 
 import { readTerminalText } from "../inspector/TerminalPane"
@@ -69,8 +69,15 @@ export function IdeWorkspace() {
       .join("|")
   })
 
+  const fcgEnabled = useApp((state) => state.prefs.fcg !== false)
+  const fcgWarningDismissed = useApp((state) => state.prefs.fcgIdeWarningDismissed === true)
   const [cursor, setCursor] = useState<{ readonly line: number; readonly col: number }>({ line: 1, col: 1 })
   const [lspStatus, setLspStatus] = useState<FcgLspStatus | null>(null)
+  const [fcgAvailable, setFcgAvailable] = useState<boolean | null>(null)
+  const [fcgInstallHint, setFcgInstallHint] = useState<string>(FCG_INSTALL_HINT)
+  const [fcgDialogOpen, setFcgDialogOpen] = useState(false)
+  const [fcgDontShowAgain, setFcgDontShowAgain] = useState(false)
+  const fcgPromptedRef = useRef(false)
   const [diagnostics, setDiagnostics] = useState<readonly FcgLspDiagnostic[]>([])
   const [diagNonce, setDiagNonce] = useState(0)
   const [liveDiagText, setLiveDiagText] = useState<string | undefined>(undefined)
@@ -407,26 +414,49 @@ export function IdeWorkspace() {
   useEffect(() => {
     if (workspaceRoot === undefined) {
       setLspStatus(null)
+      setFcgAvailable(null)
       return
     }
     const host = getHost()
-    if (host.fcgLspStatus === undefined) return
     let live = true
-    void host
-      .fcgLspStatus(workspaceRoot)
-      .then((status) => {
-        if (live) {
-          setLspStatus(status)
-          logIde("lsp", "info", "status", status?.available ? `FCG LSP ready (${String(status.active_servers ?? 0)} active)` : "FCG LSP unavailable; using FCG graph")
-        }
-      })
-      .catch(() => {
-        if (live) setLspStatus(null)
-      })
+    void getFcgStatus(workspaceRoot).then((status) => {
+      if (!live) return
+      setFcgAvailable(status.available)
+      if (status.installHint !== undefined) setFcgInstallHint(status.installHint)
+    })
+    if (host.fcgLspStatus !== undefined) {
+      void host
+        .fcgLspStatus(workspaceRoot)
+        .then((status) => {
+          if (live) {
+            setLspStatus(status)
+            logIde("lsp", "info", "status", status?.available ? `FCG LSP ready (${String(status.active_servers ?? 0)} active)` : "FCG LSP unavailable; using FCG graph")
+          }
+        })
+        .catch(() => {
+          if (live) setLspStatus(null)
+        })
+    }
     return () => {
       live = false
     }
   }, [workspaceRoot])
+
+  const fcgMissing = !fcgEnabled || fcgAvailable === false
+
+  useEffect(() => {
+    if (!fcgMissing || fcgWarningDismissed || fcgPromptedRef.current) return
+    fcgPromptedRef.current = true
+    setFcgDontShowAgain(false)
+    setFcgDialogOpen(true)
+  }, [fcgMissing, fcgWarningDismissed])
+
+  const closeFcgDialog = (): void => {
+    if (fcgDontShowAgain !== fcgWarningDismissed) {
+      setPrefs({ fcgIdeWarningDismissed: fcgDontShowAgain ? true : undefined })
+    }
+    setFcgDialogOpen(false)
+  }
 
   useEffect(() => {
     if (workspaceRoot === undefined || activeTab === undefined) {
@@ -920,13 +950,28 @@ export function IdeWorkspace() {
               )}
             </button>
           )}
-          <span
-            className={cx("ide-sb-btn", "ide-sb-lsp", lspStatus?.available && "is-ready")}
-            title={lspStatus?.available ? `FCG LSP · ${String(lspStatus.active_servers ?? 0)} active` : "FCG Graph"}
-          >
-            <span className="ide-status-dot" />
-            <span>{lspStatus?.available ? "FCG LSP" : "FCG Graph"}</span>
-          </span>
+          {fcgMissing ? (
+            <button
+              type="button"
+              className="ide-sb-btn ide-sb-lsp is-error"
+              title={fcgEnabled ? "FCG N/A — IDE intelligence unavailable. Click to download fcg." : "FCG disabled — IDE intelligence unavailable. Click to enable or download fcg."}
+              onClick={() => {
+                setFcgDontShowAgain(fcgWarningDismissed)
+                setFcgDialogOpen(true)
+              }}
+            >
+              <AlertCircle size={12} />
+              <span>FCG N/A</span>
+            </button>
+          ) : (
+            <span
+              className={cx("ide-sb-btn", "ide-sb-lsp", lspStatus?.available && "is-ready")}
+              title={lspStatus?.available ? `FCG LSP · ${String(lspStatus.active_servers ?? 0)} active` : "FCG Graph"}
+            >
+              <span className="ide-status-dot" />
+              <span>{lspStatus?.available ? "FCG LSP" : "FCG Graph"}</span>
+            </span>
+          )}
           {(worktreeOverlaps.length > 0 || (changedPaths.length > 0 && siblingChanges.length > 0)) && (
             <div ref={overlapBoxRef} className="ide-overlap-wrap">
               <button
@@ -1344,6 +1389,61 @@ export function IdeWorkspace() {
       </footer>
 
       {quickOpen && threadId !== undefined && <IdeQuickOpen threadId={threadId} projectId={thread?.projectId} workspaceRoot={workspaceRoot} />}
+
+      {fcgDialogOpen && (
+        <Modal
+          title="IDE intelligence requires Fast Code Graph (fcg)"
+          width={500}
+          onClose={closeFcgDialog}
+          footer={
+            <div className="ide-fcg-modal-foot">
+              <label className="ide-fcg-modal-check">
+                <input
+                  type="checkbox"
+                  checked={fcgDontShowAgain}
+                  onChange={(event) => setFcgDontShowAgain(event.target.checked)}
+                />
+                <span>Don&apos;t show again</span>
+              </label>
+              <div className="ide-fcg-modal-actions">
+                {!fcgEnabled && (
+                  <Button
+                    onClick={() => {
+                      setPrefs({ fcg: true })
+                      closeFcgDialog()
+                    }}
+                  >
+                    Turn on fcg
+                  </Button>
+                )}
+                <Button variant="primary" onClick={closeFcgDialog}>
+                  Continue without fcg
+                </Button>
+              </div>
+            </div>
+          }
+        >
+          <div className="ide-fcg-modal-body">
+            <p>
+              {fcgEnabled
+                ? "Fast Code Graph (fcg) is not installed on this computer. Without it, IDE intelligence features—go-to-definition, references, diagnostics, call hierarchy, rename, and semantic search—will not work."
+                : "Fast Code Graph (fcg) is turned off in Runrail. While it is off, IDE intelligence features—go-to-definition, references, diagnostics, call hierarchy, rename, and semantic search—will not work."}
+            </p>
+            <p>Install fcg independently with Homebrew:</p>
+            <code className="ide-fcg-modal-code">{fcgInstallHint}</code>
+            <button
+              type="button"
+              className="ide-fcg-modal-link"
+              onClick={() => {
+                void getHost().openUrl?.(FCG_REPO_URL)
+              }}
+            >
+              <ExternalLink size={14} />
+              <span>View &amp; download Fast Code Graph on GitHub</span>
+            </button>
+          </div>
+        </Modal>
+      )}
     </div>
   )
 }

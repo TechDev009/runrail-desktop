@@ -474,9 +474,31 @@ fn read_request(stream: &mut TcpStream, deadline: Instant) -> Result<Request, Re
     Ok(Request { method: method.to_string(), path, headers, body })
 }
 
+fn allowed_cors_origin(origin: Option<&str>) -> Option<&'static str> {
+    match origin {
+        Some("tauri://localhost") => Some("tauri://localhost"),
+        Some("http://tauri.localhost") => Some("http://tauri.localhost"),
+        _ => None,
+    }
+}
+
+fn cors_headers(origin: Option<&str>) -> Vec<(&'static str, String)> {
+    let Some(allowed) = allowed_cors_origin(origin) else {
+        return Vec::new();
+    };
+    vec![
+        ("Access-Control-Allow-Origin", allowed.to_string()),
+        ("Vary", "Origin".to_string()),
+        ("Access-Control-Allow-Headers", "Authorization, Content-Type, Last-Event-ID".to_string()),
+        ("Access-Control-Allow-Methods", "GET, POST, OPTIONS".to_string()),
+        ("Access-Control-Max-Age", "600".to_string()),
+    ]
+}
+
 fn write_response(stream: &mut TcpStream, response: &Response, head_only: bool) {
     let reason = match response.status {
         200 => "OK",
+        204 => "No Content",
         301 => "Moved Permanently",
         400 => "Bad Request",
         401 => "Unauthorized",
@@ -1027,29 +1049,43 @@ impl Phone {
             let response = Response::error(421, "PHONE_HOST_REFUSED", "this address does not serve Runrail");
             return write_response(&mut stream, &response, request.method == "HEAD");
         }
+        let origin = request.headers.get("origin").map(String::as_str);
+        if request.method == "OPTIONS" && request.path.starts_with("/api/") {
+            let response = if allowed_cors_origin(origin).is_some() {
+                Response { status: 204, kind: "text/plain".into(), body: Vec::new(), cache: "no-store", headers: cors_headers(origin) }
+            } else {
+                Response::error(405, "PHONE_METHOD", "use POST")
+            };
+            return write_response(&mut stream, &response, true);
+        }
         if request.method == "GET" && request.path == "/api/events" {
-            self.stream_events(&mut stream, request.headers.get("authorization").map(String::as_str), request.headers.get("last-event-id").map(String::as_str));
+            self.stream_events(&mut stream, request.headers.get("authorization").map(String::as_str), request.headers.get("last-event-id").map(String::as_str), origin);
             return;
         }
-        let response = self.route(&request);
+        let mut response = self.route(&request);
+        if request.path.starts_with("/api/") {
+            response.headers.extend(cors_headers(origin));
+        }
         write_response(&mut stream, &response, request.method == "HEAD");
     }
 
     /// Header-authenticated SSE stream with periodic heartbeats so mobile clients detect drops quickly.
     /// Sends periodic `tick` hints telling the phone to refresh live state without leaking secrets.
-    fn stream_events(&self, stream: &mut TcpStream, authorization: Option<&str>, _last_event_id: Option<&str>) {
+    fn stream_events(&self, stream: &mut TcpStream, authorization: Option<&str>, _last_event_id: Option<&str>, origin: Option<&str>) {
         use std::io::Write;
         static ACTIVE_STREAMS: AtomicUsize = AtomicUsize::new(0);
         const MAX_SSE_STREAMS: usize = 8;
 
-        if self.device_for(authorization).is_none() {
-            let response = Response::error(401, "PHONE_NOT_PAIRED", &format!("This phone is not paired with Runrail. Pair it again from your {COMPUTER}."));
+        let Some(device_id) = self.device_for(authorization) else {
+            let mut response = Response::error(401, "PHONE_NOT_PAIRED", &format!("This phone is not paired with Runrail. Pair it again from your {COMPUTER}."));
+            response.headers.extend(cors_headers(origin));
             write_response(stream, &response, false);
             return;
-        }
+        };
         if ACTIVE_STREAMS.fetch_add(1, Ordering::SeqCst) >= MAX_SSE_STREAMS {
             ACTIVE_STREAMS.fetch_sub(1, Ordering::SeqCst);
-            let response = Response::error(429, "PHONE_TOO_MANY_STREAMS", "Too many open event streams.");
+            let mut response = Response::error(429, "PHONE_TOO_MANY_STREAMS", "Too many open event streams.");
+            response.headers.extend(cors_headers(origin));
             write_response(stream, &response, false);
             return;
         }
@@ -1062,7 +1098,11 @@ impl Phone {
         let _guard = StreamGuard;
 
         let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-store\r\nX-Accel-Buffering: no\r\nConnection: keep-alive\r\n\r\n";
+        let cors = match allowed_cors_origin(origin) {
+            Some(allowed) => format!("Access-Control-Allow-Origin: {allowed}\r\nVary: Origin\r\n"),
+            None => String::new(),
+        };
+        let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-store\r\nX-Accel-Buffering: no\r\n{cors}Connection: keep-alive\r\n\r\n");
         if stream.write_all(head.as_bytes()).is_err() || stream.flush().is_err() {
             return;
         }
@@ -1072,12 +1112,15 @@ impl Phone {
             return;
         }
         // Emit a lightweight heartbeat comment every 15s and a refresh hint every 30s
-        // (until the client disconnects or phone access stops).
+        // (until the client disconnects, phone access stops, or the device is unpaired).
         let mut ticks: u64 = 0;
         loop {
             std::thread::sleep(Duration::from_secs(15));
-            if lock(&self.state).server.is_none() {
-                break;
+            {
+                let state = lock(&self.state);
+                if state.server.is_none() || !state.saved.devices.iter().any(|device| device.id == device_id) {
+                    break;
+                }
             }
             ticks += 1;
             let frame = if ticks % 2 == 0 {

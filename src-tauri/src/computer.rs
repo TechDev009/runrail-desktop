@@ -794,7 +794,11 @@ fn capture(window: &Window) -> Result<(String, u32, u32), String> {
     #[allow(clippy::cast_possible_truncation)]
     let size = (((window.bounds.width * scale).round() as u32).max(1), ((window.bounds.height * scale).round() as u32).max(1));
     let folder = std::env::temp_dir().join(format!("runrail-computer-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).map_err(|_| failed.to_string())?;
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&folder).map_err(|_| failed.to_string())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
