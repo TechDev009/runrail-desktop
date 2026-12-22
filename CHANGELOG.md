@@ -15,6 +15,8 @@ All notable changes to Runrail Desktop will be documented here.
   answer to the steps after it instead of writing `PLAN-RELAY.md`. Needs
   Runrail engine 0.8.0.
 - Add a flow overview to the workflow editor.
+- Save a pull request review workflow's findings as a draft in Reviews.
+- Start a worktree for a Linear issue from its identifier or link.
 - Prepare phone access for a native mobile app: the phone API accepts
   cross-origin calls from that app's own origins.
 - Harden the desktop host: owner-only permissions on a created data folder,
