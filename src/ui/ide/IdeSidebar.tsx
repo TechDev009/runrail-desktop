@@ -5,7 +5,8 @@ import { pickProject, startNewThread } from "../../app/actions"
 import { useFiles } from "../../app/catalog"
 import { fcgFetchOutline, sanitizeFcgQuery } from "../../app/fcg"
 import { openIdeFile, resolveIdeThreadId, setIdeSidebarTab, useIde, type IdeSidebarTab } from "../../app/ide"
-import { buildAgentPresenceMap, ownerThreadsForPath, presenceSignature, runIdeAdversarialReview, useIdeSwarm, type AgentPresence } from "../../app/ideSwarm"
+import { ownerThreadsForPath, runIdeAdversarialReview, useIdeSwarm, type AgentPresence } from "../../app/ideSwarm"
+import { usePresence } from "./usePresence"
 import { get, openThread, useApp } from "../../app/store"
 import { getHost } from "../../host"
 import type { FcgFindHit, FcgLspSymbol, FcgOutlineEntry } from "../../host/types"
@@ -190,12 +191,7 @@ function IdeFilesTab({
   const allThreads = useApp((state) => state.threads)
   const scopesByThread = useIdeSwarm((state) => state.scopesByThread)
   const hasAnyScopes = useMemo(() => Object.values(scopesByThread).some((s) => s.length > 0), [scopesByThread])
-  const presenceSig = useApp((state) => presenceSignature(projectId, threadId, state.threads, state.runtime))
-  const presenceMap = useMemo(() => {
-    const state = get()
-    return buildAgentPresenceMap(projectId, threadId, state.threads, state.runtime, projectRoot)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, threadId, projectRoot, presenceSig])
+  const presenceMap = usePresence(projectId, undefined, projectRoot)
   const presenceDirs = useMemo(() => {
     const dirs = new Map<string, AgentPresence>()
     for (const [path, agents] of presenceMap.entries()) {
@@ -358,7 +354,7 @@ function IdeFilesTab({
                   {activeAgents !== undefined && activeAgents.length > 0 && (
                     <span className="ide-tree-presence" title={activeAgents.map((a) => `${a.title} (${a.toolName})`).join(", ")}>
                       {activeAgents.map((a) => (
-                        <span key={a.threadId} className={cx("ide-presence-dot", `is-c${String(a.colorIndex)}`)} />
+                        <span key={a.key} className={cx("ide-presence-dot", `is-c${String(a.colorIndex)}`)} />
                       ))}
                     </span>
                   )}
@@ -446,7 +442,7 @@ function IdeFilesTab({
                     {fileAgents !== undefined && fileAgents.length > 0 ? (
                       <span className="ide-tree-presence" title={fileAgents.map((a) => `${a.title} (${a.toolName})`).join(", ")}>
                         {fileAgents.map((a) => (
-                          <span key={a.threadId} className={cx("ide-presence-dot", `is-c${String(a.colorIndex)}`)} />
+                          <span key={a.key} className={cx("ide-presence-dot", `is-c${String(a.colorIndex)}`)} />
                         ))}
                       </span>
                     ) : dirAgent !== undefined ? (

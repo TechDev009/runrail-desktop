@@ -80,9 +80,9 @@ async function handle(threadId: string, engineId: string, requestId: string): Pr
 /** The thread's browser tab for the agent: the one it used last, the one on screen, or a new one. */
 function agentTab(threadId: string, create: boolean): string | undefined {
   const panel = panelOf(threadId)
-  const browsers = panel.tabs.filter((tab) => tab.kind === "browser")
+  const browsers = panel.tabs.filter((tab) => tab.kind === "browser" && usePreviews.getState()[tab.id]?.fileName === undefined)
   const last = agentTabs.get(threadId)
-  const chosen = browsers.find((tab) => tab.id === last) ?? (activeTab(panel)?.kind === "browser" ? activeTab(panel) : undefined) ?? browsers[browsers.length - 1]
+  const chosen = browsers.find((tab) => tab.id === last) ?? browsers.find((tab) => tab.id === activeTab(panel)?.id) ?? browsers[browsers.length - 1]
   if (chosen !== undefined) {
     agentTabs.set(threadId, chosen.id)
     return chosen.id

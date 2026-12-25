@@ -40,6 +40,10 @@ export function isIdeSvgPath(path: string): boolean {
   return fileExtension(path) === "svg"
 }
 
+export function isIdeMarkdownPath(path: string): boolean {
+  return ["md", "markdown", "mdx"].includes(fileExtension(path))
+}
+
 export function readFormatOnSave(): boolean {
   try {
     return window.localStorage.getItem(FORMAT_ON_SAVE_KEY) === "1"

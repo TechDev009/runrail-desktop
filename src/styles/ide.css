@@ -792,6 +792,20 @@
   overflow: hidden;
 }
 
+.ide-markdown-preview {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(var(--sp-16), 4%, var(--sp-40));
+  user-select: text;
+}
+
+.ide-markdown-preview .markdown {
+  max-width: 76ch;
+  margin-inline: auto;
+  padding-bottom: var(--sp-40);
+}
+
 .ide-terminal-drawer {
   position: relative;
   display: flex;

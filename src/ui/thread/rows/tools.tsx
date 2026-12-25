@@ -8,7 +8,7 @@ import { memo, useMemo, useState, type ReactNode } from "react"
 
 
 import { openFileMenu } from "../../../app/fileMenu"
-import { previewWorkspaceChanges, previewWorkspaceFile } from "../../../app/filePreview"
+import { isHtmlPage, openFileLink, previewWorkspaceChanges, previewWorkspaceFile } from "../../../app/filePreview"
 
 import type { ToolItem } from "../../../thread/reducer"
 
@@ -308,7 +308,7 @@ function Output({ text, label }: { readonly text: string; readonly label?: strin
   )
 }
 
-function ToolBody({ item, childItems, workspace }: { readonly item: ToolItem; readonly childItems?: readonly ToolItem[]; readonly workspace?: string }) {
+export function ToolBody({ item, childItems, workspace }: { readonly item: ToolItem; readonly childItems?: readonly ToolItem[]; readonly workspace?: string }) {
   const p = item.presentation
   const diff = editDiff(item, 2_000)
   const codeMode = isCodeModeTool(item)
@@ -410,6 +410,7 @@ function ToolBody({ item, childItems, workspace }: { readonly item: ToolItem; re
 
 export function previewToolFile(item: ToolItem, workspace: string, path: string): void {
   const p = item.presentation
+  if (isHtmlPage(path) && (p.kind === "read" || item.created === true)) return openFileLink(workspace, path)
   if (p.kind === "read") return previewWorkspaceFile(workspace, path)
   const paths = p.path === undefined ? (p.paths ?? []) : [p.path]
   const diff = editDiff(item, 2_000)

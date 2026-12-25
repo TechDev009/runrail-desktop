@@ -242,6 +242,8 @@ export interface Host {
    * nothing answers at a local address, and nothing was loaded.
    */
   readonly previewNative: boolean
+  /** Prepares a private preview for this tab only. A declined native permission prompt returns null. */
+  previewFile(tab: string, workspace: string, path: string): Promise<string | null>
   /** `hidden` loads the page without showing it, for the agent in a tab not on screen. */
   /** `project` names a project that keeps its browser sign-ins; a new preview starts with them. */
   previewOpen(tab: string, url: string, bounds: PreviewBounds, hidden?: boolean, project?: string): Promise<{ readonly reachable: boolean }>

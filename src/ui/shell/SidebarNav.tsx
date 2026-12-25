@@ -1,4 +1,4 @@
-import { Building2, CalendarDays, Gauge, Search, Server, Settings, Workflow } from "lucide-react"
+import { Building2, CalendarDays, Gauge, Search, Server, Settings, TrainTrack, Workflow } from "lucide-react"
 import type { ReactNode } from "react"
 import { useBotsStatus } from "../../app/bots"
 import { useEvals } from "../../app/evals"
@@ -6,6 +6,7 @@ import { exitIdeMode } from "../../app/ide"
 import { unreadCount, useInbox } from "../../app/inbox"
 import { ariaKeys, navItems, navSections, type PinnedPlace } from "../../app/nav"
 import { showOffice } from "../../app/office"
+import { showYard } from "../../app/yardNav"
 import { useReviews } from "../../app/reviews"
 import { useSetups } from "../../app/setups"
 import { set, useApp, type View } from "../../app/store"
@@ -37,6 +38,7 @@ export function SidebarNav() {
     <nav className="sidebar-nav" aria-label="Primary">
       {/* Always here: choosing it turns Office mode on if it was off. */}
       <NavRow icon={<Building2 size={16} />} label="Office" keys="mod+8" active={view.kind === "office"} onClick={showOffice} />
+      <NavRow icon={<TrainTrack size={16} />} label="Rail Yard" keys="mod+shift+y" active={view.kind === "yard"} onClick={showYard} />
       <NavRow icon={<Search size={16} />} label="Search" keys="mod+k" onClick={() => set({ palette: true })} />
       {navItems({ view, reviewsWaiting, agentsWaiting, evalsRunning, workflowsWaiting, botsRunning }).map((item) => (
         <NavRow key={item.place} icon={ICONS[item.place]} label={item.label} keys={item.keys} active={item.active} {...(item.badge === undefined ? {} : { badge: item.badge })} onClick={() => set({ view: item.view })} />

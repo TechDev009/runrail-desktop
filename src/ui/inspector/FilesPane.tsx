@@ -21,6 +21,7 @@ import { Button, CopyButton, cx, EmptyState, IconButton, Segmented, Spinner } fr
 import { FileChanges } from "./FileChanges"
 import type { CodeEditor } from "./codeEditor"
 import { useDebounced, useGit, useProject, useThread } from "../hooks"
+import { useBufferDiagnostics, type BufferDiagnostics } from "../ide/workspace/useBufferDiagnostics"
 import { CodeBlock } from "../thread/Markdown"
 import { flattenFileTree, useFileSearch, useLazyFileTree, type FileTreeNode } from "../useFileTree"
 import { useListOffset } from "../virtual"
@@ -604,8 +605,15 @@ function FileEditor({ threadId, folder, workspace, path, content, hash, onSaved,
   const [dirty, setDirty] = useState(draft.current !== undefined && draft.current.text !== content)
   const [saving, setSaving] = useState(false)
   const [conflict, setConflict] = useState(false)
+  const [documentText, setDocumentText] = useState<string>()
+  const [report, setReport] = useState<BufferDiagnostics>()
+  useBufferDiagnostics({ key, path }, workspace, documentText, false, editor, setReport)
+  useEffect(() => {
+    if (report?.key === key) editor.current?.setDiagnostics(report.items)
+  }, [key, report])
 
   const note = (text: string): void => {
+    setDocumentText(text)
     const changed = text !== disk.current
     setDirty(changed)
     if (changed) unsaved.set(key, { text, baseHash: base.current })
@@ -662,6 +670,7 @@ function FileEditor({ threadId, folder, workspace, path, content, hash, onSaved,
           })
         },
       })
+      setDocumentText(editor.current.text())
       editor.current.focus()
     })
     return () => {
@@ -683,6 +692,7 @@ function FileEditor({ threadId, folder, workspace, path, content, hash, onSaved,
     base.current = loaded.hash
     disk.current = loaded.content
     editor.current?.reset(loaded.content)
+    setDocumentText(loaded.content)
     unsaved.delete(key)
     setDirty(false)
     setConflict(false)
@@ -703,6 +713,7 @@ function FileEditor({ threadId, folder, workspace, path, content, hash, onSaved,
     <div className="file-editor">
       <div className="file-editor-bar">
         <span className={cx("file-editor-state", dirty && "is-dirty")}>{saving ? "Saving…" : dirty ? "Edited" : "Saved"}</span>
+        {report?.error && <span className="pill is-warn" title={report.error} role="status">FCG unavailable</span>}
         <div className="pane-toolbar-spacer" />
         <Button size="sm" onClick={() => discardThen(() => {
           unsaved.delete(key)

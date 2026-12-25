@@ -36,6 +36,7 @@ mod pages;
 mod phone;
 mod preview;
 mod preview_agent;
+mod preview_file;
 mod platform;
 #[cfg(target_os = "linux")]
 mod preview_gtk;
@@ -1405,6 +1406,27 @@ fn startup_ready(state: State<'_, HostState>) -> Option<startup::StartupTiming> 
 }
 
 #[tauri::command]
+async fn preview_file(app: tauri::AppHandle, tab: String, workspace: String, path: String) -> BridgeResult<Option<String>> {
+    blocking(move || {
+        let previews = app.state::<preview::Previews>();
+        previews.files.prepare(&tab, &workspace, &path, |target| {
+            let title = "Preview a file outside the project?";
+            let message = format!("{}\n\nAllow Runrail to preview just this file once? This won't give the agent or project access to the folder.", target.display());
+            #[cfg(debug_assertions)]
+            if let Some(answer) = automation::dialog_answer(title, &message) {
+                return answer;
+            }
+            app.dialog()
+                .message(message)
+                .title(title)
+                .kind(MessageDialogKind::Warning)
+                .buttons(MessageDialogButtons::OkCancelCustom("Allow once".into(), "Cancel".into()))
+                .blocking_show()
+        })
+    }).await
+}
+
+#[tauri::command]
 async fn preview_open(app: tauri::AppHandle, tab: String, url: String, bounds: preview::Bounds, hidden: Option<bool>, project: Option<String>) -> BridgeResult<preview::Opened> {
     blocking(move || app.state::<preview::Previews>().open(&app, &tab, &url, bounds, hidden == Some(true), project.as_deref())).await
 }
@@ -2478,7 +2500,9 @@ pub fn run() {
     }
     #[cfg(target_os = "linux")]
     preview_gtk::renderer_fallback();
-    let builder = tauri::Builder::default().register_uri_scheme_protocol(custom_screen::SCHEME, |context, request| {
+    let builder = tauri::Builder::default().register_uri_scheme_protocol(preview_file::SCHEME, |context, request| {
+        context.app_handle().state::<preview::Previews>().files.respond(context.webview_label(), &request)
+    }).register_uri_scheme_protocol(custom_screen::SCHEME, |context, request| {
         custom_screen::respond(context.app_handle(), context.webview_label(), &request)
     });
     // A second launch reopens the window over the session bus on Linux, or via Tauri's named
@@ -2759,6 +2783,7 @@ let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cw
             startup_ready,
             update_check,
             update_install,
+            preview_file,
             preview_open,
             custom_screen_open,
             custom_screen_bounds,

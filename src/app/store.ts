@@ -8,6 +8,7 @@ import type { ConnectedTo } from "./gitHosts"
 import type { PrView } from "./prStatus"
 import type { ChangeStats } from "./threadBar"
 import type { RewindPlan } from "./rewind"
+import type { InboxShelf } from "./sidebar"
 import { emptyTimeline, type Timeline } from "../thread/reducer"
 import { supportsFastMode } from "./fastMode"
 import {
@@ -135,6 +136,8 @@ export type View =
   | { readonly kind: "integrations"; readonly section?: "connectors" | "mcp" | "grants" | "extensions" }
   | { readonly kind: "compare"; readonly groupId: string }
   | { readonly kind: "office" }
+  /** Every working agent as a track, with its steps and the files it is in. */
+  | { readonly kind: "yard" }
   | { readonly kind: "custom-screen" }
   /** Archived threads by project. */
   | { readonly kind: "archived" }
@@ -194,6 +197,8 @@ export type SettingsSection =
 
 export interface AppState extends DesktopState {
   readonly loaded: boolean
+  readonly sidebarQuery?: string
+  readonly expandedInbox?: readonly InboxShelf[]
   readonly runtime: Readonly<Record<string, ThreadRuntime>>
   readonly git: Readonly<Record<string, GitView>>
   readonly drafts: Readonly<Record<string, string>>
@@ -204,6 +209,8 @@ export interface AppState extends DesktopState {
   readonly view: View
   /** In the office view, the open thread shows in a drawer beside the floor. */
   readonly officeDrawer: boolean
+  /** The side panel covers the thread. Not saved; leaving the thread restores it. */
+  readonly panelMaximized: boolean
   readonly palette: boolean
   readonly settings: false | SettingsSection
   readonly dialog?: Dialog
@@ -243,6 +250,7 @@ export const useApp = create<AppState>()(() => ({
   pastes: {},
   view: { kind: "thread" },
   officeDrawer: false,
+  panelMaximized: false,
   palette: false,
   settings: false,
   toasts: [],
@@ -357,7 +365,7 @@ export function dismissToast(id: string): void {
 
 /** The thread in view: the office floor with its drawer closed shows people, not the last thread opened. */
 export function threadOnScreen(state: AppState = get()): string | undefined {
-  return state.view.kind === "office" && !state.officeDrawer ? undefined : state.layout.activeThreadId
+  return state.view.kind === "yard" || (state.view.kind === "office" && !state.officeDrawer) ? undefined : state.layout.activeThreadId
 }
 
 /**

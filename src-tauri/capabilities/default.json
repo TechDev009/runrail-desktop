@@ -141,6 +141,7 @@
     "allow-startup-ready",
     "allow-update-check",
     "allow-update-install",
+    "allow-preview-file",
     "allow-preview-open",
     "allow-custom-screen-open",
     "allow-custom-screen-bounds",

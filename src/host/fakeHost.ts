@@ -2898,6 +2898,7 @@ export function createFakeHost(scenario: PreviewScenario = {}): Host {
     customScreenReply: async () => undefined,
     // A plain browser has no native webview; the panel shows the page in a frame instead.
     previewNative: false,
+    previewFile: async () => null,
     // A project that keeps its sign-ins has some saved once one of its pages opens.
     previewOpen: async (_tab, _url, _bounds, _hidden, project) => {
       if (project !== undefined) signIns.add(project)

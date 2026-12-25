@@ -1,4 +1,5 @@
 import { type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete"
+import { ensureSyntaxTree } from "@codemirror/language"
 import { EditorState, StateEffect, StateField, type Extension, type Range } from "@codemirror/state"
 import { Decoration, type DecorationSet, EditorView, hoverTooltip, keymap, showTooltip, type Tooltip, ViewPlugin, type ViewUpdate } from "@codemirror/view"
 import { symbolAtPosition } from "../../../app/fcg"
@@ -24,6 +25,30 @@ interface DiagnosticEntry {
 
 export const setDiagnosticsEffect = StateEffect.define<readonly FcgLspDiagnostic[]>()
 
+export function syntaxDiagnostics(state: EditorState, path: string): readonly FcgLspDiagnostic[] {
+  if (!/\.(?:html?|css|json|[cm]?[jt]sx?|py|rs|go)$/i.test(path)) return []
+  const tree = ensureSyntaxTree(state, state.doc.length, 15)
+  if (!tree) return []
+  const items: FcgLspDiagnostic[] = []
+  tree.iterate({
+    enter(node) {
+      if (items.length >= 150) return false
+      const mismatched = node.name === "MismatchedCloseTag"
+      if (!mismatched && !node.type.isError) return
+      const start = state.doc.lineAt(node.from)
+      const end = state.doc.lineAt(node.to)
+      const message = mismatched ? "Mismatched closing tag." : node.from === node.to ? "Incomplete syntax here." : "Unexpected syntax."
+      items.push({
+        path, severity: "error", source: "CodeMirror", message,
+        line: start.number, col: node.from - start.from + 1,
+        end_line: end.number, end_col: node.to - end.from + 1,
+      })
+      return false
+    },
+  })
+  return items
+}
+
 function normalizeSeverity(raw: string): "error" | "warning" | "info" {
   const lower = raw.toLowerCase()
   if (lower === "error") return "error"
@@ -45,7 +70,7 @@ function buildDiagnosticEntries(state: EditorState, rawItems: readonly FcgLspDia
     const startLineNo = Math.min(Math.trunc(item.line), doc.lines)
     const startLine = doc.line(startLineNo)
     const startColOffset = Number.isFinite(item.col) && item.col >= 1 ? Math.min(Math.trunc(item.col) - 1, startLine.length) : 0
-    const from = Math.min(startLine.from + startColOffset, doc.length)
+    let from = Math.min(startLine.from + startColOffset, doc.length)
 
     let to = from
     if (Number.isFinite(item.end_line) && item.end_line >= startLineNo) {
@@ -56,6 +81,7 @@ function buildDiagnosticEntries(state: EditorState, rawItems: readonly FcgLspDia
     }
     // Ensure at least 1 character is underlined if the LSP reported a zero-width span.
     if (to <= from) to = Math.min(startLine.to, from + 1)
+    if (to <= from && from > startLine.from) from -= 1
     if (to <= from) continue
 
     const message = sanitizeLspText(item.message, 400)

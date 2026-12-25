@@ -222,7 +222,7 @@ export const ApprovalCard = memo(function ApprovalCard({ item, threadId, gate, p
       const answer = approvalShortcut({ key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, shiftKey: event.shiftKey, repeat: event.repeat, isComposing: event.isComposing, defaultPrevented: event.defaultPrevented, target }, Date.now() - armedAt)
       if (answer === undefined || (question && answer === "approve")) return
       const state = get()
-      if (state.dialog !== undefined || state.settings !== false || state.palette || useOverlays.getState().length > 0) return
+      if (state.dialog !== undefined || state.settings !== false || state.palette || state.panelMaximized || useOverlays.getState().length > 0) return
       event.preventDefault()
       const approved = answer === "approve"
       setBusy(approved ? "approve" : "deny")

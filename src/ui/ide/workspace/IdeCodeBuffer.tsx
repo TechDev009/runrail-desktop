@@ -13,7 +13,8 @@ import { getHost, toHostError } from "../../../host"
 import type { FcgLspCodeAction, FcgLspDiagnostic, FcgLspSymbol } from "../../../host/types"
 import { basename, shortcut } from "../../../lib/format"
 import { hasCapability, parseOr, WorkspaceWriteSchema } from "../../../protocol/schemas"
-import { Button, cx, IconButton, Spinner } from "../../common"
+import { Button, cx, IconButton, Segmented, Spinner } from "../../common"
+import { Markdown } from "../../thread/Markdown"
 
 import { diffBufferLines, parsePatchChangedLines, parsePatchHunks, sanitizeLspText, type CodeEditor, type CursorSelectionInfo, type GitDiffHunk, type GitLineChangeKind } from "../../inspector/codeEditor"
 
@@ -21,7 +22,8 @@ import { IdeBreadcrumb } from "../IdeBreadcrumb"
 
 import { IdeImageViewer } from "./IdeImageViewer"
 import { IdeUnopenable } from "./IdeUnopenable"
-import { AUTO_SAVE_DELAY_MS, isIdeImagePath, isIdeSvgPath, LIVE_POLL_MS, readBuffer, unsavedIdeDrafts, type LoadedBuffer } from "./shared"
+import { AUTO_SAVE_DELAY_MS, isIdeImagePath, isIdeMarkdownPath, isIdeSvgPath, LIVE_POLL_MS, readBuffer, unsavedIdeDrafts, type LoadedBuffer } from "./shared"
+import { useBufferDiagnostics, type BufferDiagnostics } from "./useBufferDiagnostics"
 
 export function IdeCodeBuffer({
   tab,
@@ -31,7 +33,7 @@ export function IdeCodeBuffer({
   formatOnSave = false,
   outlineOpenNonce = 0,
   followPulseNonce = 0,
-  onSaved,
+  onDiagnostics,
   onBufferChange,
   onCursorChange,
   onFindReferences,
@@ -45,7 +47,7 @@ export function IdeCodeBuffer({
   readonly formatOnSave?: boolean
   readonly outlineOpenNonce?: number
   readonly followPulseNonce?: number
-  readonly onSaved: () => void
+  readonly onDiagnostics: (result: BufferDiagnostics) => void
   readonly onBufferChange?: (text: string) => void
   readonly onCursorChange: (line: number, col: number) => void
   readonly onFindReferences: (line: number, col: number, symbol: string) => void
@@ -54,6 +56,9 @@ export function IdeCodeBuffer({
 }) {
   const isImage = isIdeImagePath(tab.path)
   const isSvg = isIdeSvgPath(tab.path)
+  const markdown = isIdeMarkdownPath(tab.path)
+  const [mode, setMode] = useState<"code" | "preview">("code")
+  const [documentText, setDocumentText] = useState<string>()
   const [viewSvgSource, setViewSvgSource] = useState(false)
   const showImageViewer = isImage && !(isSvg && viewSvgSource)
   const [buffer, setBuffer] = useState<LoadedBuffer>({ loading: !showImageViewer })
@@ -88,6 +93,7 @@ export function IdeCodeBuffer({
   const writable = useApp((state) => hasCapability(state.runtime[tab.threadId]?.contract, "workspace.write"))
   const hostRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<CodeEditor | undefined>(undefined)
+  useBufferDiagnostics(tab, workspaceRoot, documentText, buffer.truncated === true, editorRef, onDiagnostics)
   const diskRef = useRef("")
   const baseHashRef = useRef("")
   const diagnosticsRef = useRef(diagnostics)
@@ -368,14 +374,15 @@ export function IdeCodeBuffer({
       if (saved === undefined) throw new Error("Could not verify saved file.")
       baseHashRef.current = saved.hash
       diskRef.current = text
-      unsavedIdeDrafts.delete(tab.key)
-      setIdeTabDirty(tab.key, false)
+      const latest = current.text()
+      if (latest === text) unsavedIdeDrafts.delete(tab.key)
+      else unsavedIdeDrafts.set(tab.key, { text: latest, baseHash: saved.hash })
+      setIdeTabDirty(tab.key, latest !== text)
       setConflict(false)
       conflictRef.current = false
       setBuffer((prev) => ({ ...prev, content: text, hash: saved.hash }))
       logIde("editor", "info", "save", `Saved ${tab.path}`)
       setGitNonce((n) => n + 1)
-      onSaved()
     } catch (error) {
       const failure = toHostError(error)
       if (failure.code === "CONTROL_WORKSPACE_CONFLICT") {
@@ -475,6 +482,7 @@ export function IdeCodeBuffer({
         path: tab.path,
         ...(workspaceRoot === undefined ? {} : { workspaceRoot }),
         onChange: (text) => {
+          setDocumentText(text)
           const changed = text !== diskRef.current
           setIdeTabDirty(tab.key, changed)
           if (changed) unsavedIdeDrafts.set(tab.key, { text, baseHash: baseHashRef.current })
@@ -532,6 +540,7 @@ export function IdeCodeBuffer({
         },
       })
       editorRef.current = editor
+      setDocumentText(initialText)
       if (diagnosticsRef.current.length > 0) editor.setDiagnostics(diagnosticsRef.current)
       if (gitChangesRef.current.size > 0) editor.setGitChanges(gitChangesRef.current)
       if (gitHunksRef.current.length > 0) editor.setGitHunks(gitHunksRef.current)
@@ -553,6 +562,7 @@ export function IdeCodeBuffer({
 
   useEffect(() => {
     if (tab.line !== undefined && tab.jumpNonce > 0) {
+      setMode("code")
       editorRef.current?.scrollToLine(tab.line)
     }
   }, [tab.line, tab.jumpNonce])
@@ -566,6 +576,11 @@ export function IdeCodeBuffer({
       editorRef.current?.pulseLines(changedLines)
     }
   }, [followPulseNonce, gitChanges])
+
+  const checkDiskRef = useRef<() => void>(() => undefined)
+  useEffect(() => {
+    if (followPulseNonce > 0) checkDiskRef.current()
+  }, [followPulseNonce])
 
   // Live disk sync: silently reload clean buffers when changed by an agent on disk;
   // flag conflict immediately if dirty so auto-save never clobbers external edits.
@@ -590,6 +605,7 @@ export function IdeCodeBuffer({
             setConflict(false)
             conflictRef.current = false
             editorRef.current?.reset(loaded.content)
+            setDocumentText(loaded.content)
             if (changedLines.length > 0 && useIde.getState().followAgent) {
               const first = changedLines[0]
               if (first !== undefined) editorRef.current?.scrollToLine(first)
@@ -598,7 +614,6 @@ export function IdeCodeBuffer({
             setBuffer((prev) => ({ ...prev, content: loaded.content, hash: loaded.hash }))
             logIde("editor", "info", "watch", `Reloaded ${tab.path} from disk`)
             setGitNonce((n) => n + 1)
-            onSaved()
           } else if (!conflictRef.current) {
             if (autoSaveTimerRef.current !== null) {
               window.clearTimeout(autoSaveTimerRef.current)
@@ -613,6 +628,7 @@ export function IdeCodeBuffer({
           pollInFlightRef.current = false
         })
     }
+    checkDiskRef.current = checkDisk
     const timer = window.setInterval(checkDisk, LIVE_POLL_MS)
     window.addEventListener("focus", checkDisk)
     return () => {
@@ -644,7 +660,7 @@ export function IdeCodeBuffer({
     setIdeTabDirty(tab.key, false)
     setConflict(false)
     editorRef.current?.reset(loaded.content)
-    onSaved()
+    setDocumentText(loaded.content)
   }
 
   const overwriteDisk = async (): Promise<void> => {
@@ -702,10 +718,23 @@ export function IdeCodeBuffer({
           onFocusEditor={() => editorRef.current?.focus()}
         />
         <div className="pane-toolbar-spacer" />
+        {markdown && (
+          <Segmented<"code" | "preview">
+            label="Markdown view"
+            size="sm"
+            value={mode}
+            options={[{ value: "code", label: "Code" }, { value: "preview", label: "Preview" }]}
+            onChange={(next) => {
+              setMode(next)
+              setSteerOpen(false)
+              if (next === "code") requestAnimationFrame(() => editorRef.current?.focus())
+            }}
+          />
+        )}
         {buffer.truncated === true && <span className="pill is-warn">Read-only (truncated)</span>}
         {conflict && <span className="ide-save-state is-conflict">Conflict</span>}
         {!conflict && saving && <span className="ide-save-state">Saving…</span>}
-        <div className="ide-lsp-actions">
+        {mode === "code" && <div className="ide-lsp-actions">
           {isSvg && viewSvgSource && (
             <Button size="sm" onClick={() => setViewSvgSource(false)}>
               <Eye size={12} /> Preview
@@ -719,7 +748,7 @@ export function IdeCodeBuffer({
           >
             <MessageSquarePlus size={13} />
           </IconButton>
-          {workspaceRoot !== undefined && (
+          {workspaceRoot !== undefined && !markdown && (
             <>
               <div ref={quickFixBoxRef} className="ide-quickfix-wrap">
                 <IconButton
@@ -779,7 +808,7 @@ export function IdeCodeBuffer({
               )}
             </>
           )}
-        </div>
+        </div>}
         {onCloseSplit !== undefined && (
           <IconButton label="Close split pane" size="sm" onClick={onCloseSplit}>
             <X size={13} />
@@ -849,7 +878,12 @@ export function IdeCodeBuffer({
         </div>
       )}
 
-      <div className="ide-cm-host" ref={hostRef} />
+      <div className="ide-cm-host" ref={hostRef} hidden={mode === "preview"} />
+      {mode === "preview" && (
+        <article className="ide-markdown-preview" aria-label="Markdown preview" tabIndex={0}>
+          <Markdown text={documentText ?? buffer.content ?? ""} />
+        </article>
+      )}
     </div>
   )
 }

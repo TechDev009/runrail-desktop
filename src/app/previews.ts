@@ -19,6 +19,7 @@ export function isLocalUrl(url: URL): boolean {
  */
 
 export interface PreviewView {
+  readonly fileName?: string
   readonly url?: string
   readonly title?: string
   readonly loading: boolean
@@ -28,6 +29,16 @@ export interface PreviewView {
   readonly opened?: number
   /** When the agent last acted on this page; the tab shows that it is in use. */
   readonly agentAt?: number
+  /** The person's page zoom; 1 is unscaled. */
+  readonly zoom?: number
+}
+
+const ZOOMS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]
+
+/** The next zoom level up or down, staying on the last one at either end. */
+export function stepZoom(current: number, direction: 1 | -1): number {
+  const next = direction === 1 ? ZOOMS.find((level) => level > current) : [...ZOOMS].reverse().find((level) => level < current)
+  return next ?? current
 }
 
 export const usePreviews = create<Readonly<Record<string, PreviewView>>>()(() => ({}))

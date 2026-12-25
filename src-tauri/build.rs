@@ -136,6 +136,7 @@ const COMMANDS: &[&str] = &[
     "startup_ready",
     "update_check",
     "update_install",
+    "preview_file",
     "preview_open",
     "custom_screen_open",
     "custom_screen_bounds",

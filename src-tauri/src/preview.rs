@@ -16,6 +16,7 @@ use tauri::{AppHandle, Emitter, Manager, Url, Webview, WebviewBuilder, WebviewUr
 use tauri::{LogicalPosition, LogicalSize, Rect};
 
 use crate::error::{BridgeError, BridgeResult};
+use crate::preview_file;
 use crate::sign_ins::{self, Saved};
 use crate::workspace::valid_id;
 
@@ -26,12 +27,13 @@ pub const MAX_LIVE: usize = 6;
 const MIN_ARTBOARD_WIDTH: f64 = 200.0;
 const MAX_ARTBOARD_WIDTH: f64 = 2_000.0;
 const MIN_ZOOM: f64 = 0.1;
+const MAX_ZOOM: f64 = 2.0;
 const MAX_EDGE: f64 = 20_000.0;
 const MAX_TITLE: usize = 200;
 const STATE_EVENT: &str = "preview:state";
 
 /// Hosts the app itself is served from, under any scheme.
-const APP_HOSTS: &[&str] = &["tauri.localhost", "ipc.localhost", "asset.localhost"];
+const APP_HOSTS: &[&str] = &["tauri.localhost", "ipc.localhost", "asset.localhost", "runrail-file.localhost"];
 /// What a page may navigate to or frame. Other schemes (`file:`, `tauri:`, `ipc:`, `asset:`, app
 /// links such as `vscode:`) are cancelled.
 const FRAME_SCHEMES: &[&str] = &["http", "https", "about", "data", "blob"];
@@ -83,6 +85,7 @@ impl State {
 
 #[derive(Default)]
 pub struct Previews {
+    pub files: preview_file::Files,
     /// Tab id to webview label, least recently used first.
     live: Mutex<Vec<(String, String)>>,
     next: std::sync::atomic::AtomicU64,
@@ -271,15 +274,22 @@ impl Previews {
         let (load_tab, title_tab, popup_dev) = (tab.to_string(), tab.to_string(), dev.clone());
         // A project's saved sign-ins go in before the first page asks for them.
         let first = if project.is_some() { Url::parse("about:blank").map_err(|_| failed())? } else { url.clone() };
-        let builder = WebviewBuilder::new(&label, WebviewUrl::External(first))
+        let file = first.scheme() == preview_file::SCHEME;
+        let source = if file {
+            self.files.bind(tab, &label)?;
+            WebviewUrl::CustomProtocol(first)
+        } else {
+            WebviewUrl::External(first)
+        };
+        let builder = WebviewBuilder::new(&label, source)
             .incognito(true)
             .devtools(cfg!(debug_assertions))
             .initialization_script(crate::preview_agent::CONSOLE_RECORDER)
             .initialization_script(crate::preview_agent::NETWORK_RECORDER)
-            .on_navigation(move |url| may_navigate(url, dev.as_ref()))
+            .on_navigation(move |url| if file { preview_file::is_page(url) } else { may_navigate(url, dev.as_ref()) })
             .on_new_window(move |url, _features| {
                 // A link meant for a new window opens in the same preview.
-                if address(url.as_str(), popup_dev.as_ref()).is_ok() {
+                if !file && address(url.as_str(), popup_dev.as_ref()).is_ok() {
                     if let Some(webview) = popup_app.get_webview(&popup_label) {
                         tauri::async_runtime::spawn(async move {
                             let _ = webview.navigate(url);
@@ -295,7 +305,7 @@ impl Previews {
                     return;
                 }
                 let loading = payload.event() == PageLoadEvent::Started;
-                emit(&on_load, State { url: Some(payload.url().to_string()), loading: Some(loading), ..State::new(&load_tab) });
+                emit(&on_load, State { url: (!file).then(|| payload.url().to_string()), loading: Some(loading), ..State::new(&load_tab) });
                 if !loading {
                     // Reading cookies waits on the main thread, which this runs on.
                     let (app, tab) = (on_load.clone(), load_tab.clone());
@@ -363,7 +373,14 @@ impl Previews {
     pub fn open(&self, app: &AppHandle, tab: &str, url: &str, bounds: Bounds, hidden: bool, project: Option<&str>) -> BridgeResult<Opened> {
         require_tab(tab)?;
         check_bounds(&bounds)?;
-        let url = address(url, dev_origin(app).as_ref())?;
+        let (url, project) = if self.files.contains(tab) {
+            if url != preview_file::URL {
+                return Err(refused("Open a new browser tab to visit a website."));
+            }
+            (Url::parse(preview_file::URL).map_err(|_| failed())?, None)
+        } else {
+            (address(url, dev_origin(app).as_ref())?, project)
+        };
         // Check loopback reachability outside the lock so one slow port does not serialize other opens.
         let reachable = answers(&url);
         let _opening = self.opening.lock().unwrap_or_else(PoisonError::into_inner);
@@ -394,6 +411,9 @@ impl Previews {
     /// may be stale after a redirect.
     pub fn loaded(&self, app: &AppHandle, tab: &str, any_site: bool) -> BridgeResult<Webview> {
         require_tab(tab)?;
+        if self.files.contains(tab) {
+            return Err(refused("File previews are private."));
+        }
         let webview = self.webview(app, tab).ok_or_else(not_found)?;
         if !any_site {
             let url = webview.url().map_err(|_| failed())?;
@@ -473,6 +493,7 @@ impl Previews {
 
     pub fn close(&self, app: &AppHandle, tab: &str) -> BridgeResult<()> {
         require_tab(tab)?;
+        self.files.close(tab);
         self.closing(app, tab);
         let label = {
             let mut live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
@@ -508,6 +529,7 @@ impl Previews {
 
     /// Closes every preview whose tab the renderer no longer has.
     pub fn retain(&self, app: &AppHandle, tabs: &[String]) {
+        self.files.retain(tabs);
         let gone: Vec<String> = self.live.lock().unwrap_or_else(PoisonError::into_inner).iter().filter(|(id, _)| !tabs.contains(id)).map(|(id, _)| id.clone()).collect();
         for tab in gone {
             let _ = self.close(app, &tab);
@@ -524,7 +546,7 @@ pub fn valid_artboard_width(width: f64) -> bool {
 }
 
 fn valid_zoom(scale: f64) -> bool {
-    (MIN_ZOOM..=1.0).contains(&scale)
+    (MIN_ZOOM..=MAX_ZOOM).contains(&scale)
 }
 
 #[cfg(test)]
@@ -532,17 +554,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_artboard_is_a_page_width_and_scales_down_only() {
+    fn artboard_widths_and_page_zoom_are_bounded() {
         for width in [390.0, 820.0, 1280.0] {
             assert!(valid_artboard_width(width));
         }
         for width in [0.0, 199.0, 2_001.0, f64::NAN, f64::INFINITY] {
             assert!(!valid_artboard_width(width));
         }
-        for scale in [0.1, 0.35, 1.0] {
+        for scale in [0.1, 0.35, 1.0, 2.0] {
             assert!(valid_zoom(scale));
         }
-        for scale in [0.0, 0.09, 1.01, f64::NAN, f64::INFINITY, -0.5] {
+        for scale in [0.0, 0.09, 2.01, f64::NAN, f64::INFINITY, -0.5] {
             assert!(!valid_zoom(scale));
         }
     }

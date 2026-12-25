@@ -9,7 +9,7 @@ import type { FcgLspDiagnostic, FcgLspTextEdit } from "../../host/types"
 import type { GitDiffHunk, GitLineChangeKind } from "../../lib/diff"
 import { activeHunkTooltipField, gitChangesField, gitGutterExtension, gitHunksField, pulseLinesField, setActiveHunkEffect, setGitChangesEffect, setGitHunksEffect, setPulseLinesEffect } from "./editor/gitGutter"
 import { languageFor } from "./editor/languages"
-import { diagnosticsField, diagnosticsHoverExtension, fcgLspCompletionSource, fcgLspHoverExtension, fcgLspSignatureHelpExtension, setDiagnosticsEffect } from "./editor/lspExtensions"
+import { diagnosticsField, diagnosticsHoverExtension, fcgLspCompletionSource, fcgLspHoverExtension, fcgLspSignatureHelpExtension, setDiagnosticsEffect, syntaxDiagnostics } from "./editor/lspExtensions"
 import { highlight, theme } from "./editor/theme"
 
 export { parsePatchChangedLines, parsePatchHunks, type GitDiffHunk, type GitLineChangeKind } from "../../lib/diff"
@@ -39,6 +39,7 @@ export interface CodeEditor {
   scrollToLine(line: number): void
   /** Updates inline FCG LSP diagnostic underlines and hover tooltips for this buffer. */
   setDiagnostics(items: readonly FcgLspDiagnostic[]): void
+  syntaxDiagnostics(): Promise<readonly FcgLspDiagnostic[]>
   /** Updates git diff change bars in the editor gutter. */
   setGitChanges(changes: ReadonlyMap<number, GitLineChangeKind>): void
   /** Updates parsed git diff hunks for interactive gutter peek and inline revert. */
@@ -268,18 +269,23 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
     else if (cmd === "redo") redo(view)
   }
   window.addEventListener("runrail:edit", onEditEvent)
-  const loadLanguage = (): void => {
-    void languageFor(options.path).then((extension) => {
-      if (!destroyed) view.dispatch({ effects: language.reconfigure(extension) })
-    })
+  const loadLanguage = async (): Promise<boolean> => {
+    const extension = await languageFor(options.path).catch(() => undefined)
+    if (extension === undefined) return false
+    if (!destroyed) view.dispatch({ effects: language.reconfigure(extension) })
+    return true
   }
-  loadLanguage()
+  let languageReady = loadLanguage()
   return {
     text: () => view.state.sliceDoc(),
     reset: (text) => {
       if (destroyed) return
       view.setState(state(text))
-      loadLanguage()
+      languageReady = loadLanguage()
+    },
+    syntaxDiagnostics: async () => {
+      if (!(await languageReady)) throw new Error("Editor syntax parser unavailable.")
+      return destroyed ? [] : syntaxDiagnostics(view.state, options.path)
     },
     scrollToLine: (line) => {
       if (destroyed) return

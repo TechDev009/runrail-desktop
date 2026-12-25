@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
+import { EditorState } from "@codemirror/state"
 import {
   appendIdeDraftReference,
   closeIdeTab,
@@ -22,6 +23,10 @@ import {
 import { defaultState, parseState, type Project, type ThreadMeta } from "../src/app/persist"
 import { get, set, useApp } from "../src/app/store"
 import { sanitizeLspText } from "../src/ui/inspector/codeEditor"
+import { languageFor } from "../src/ui/inspector/editor/languages"
+import { diagnosticsField, setDiagnosticsEffect, syntaxDiagnostics } from "../src/ui/inspector/editor/lspExtensions"
+import { isIdeMarkdownPath } from "../src/ui/ide/workspace/shared"
+import { parseDiagnostics } from "../src/ui/ide/workspace/useBufferDiagnostics"
 
 const PROJECT: Project = { id: "p1", path: "/code/app", name: "app", git: true, addedAt: 1 }
 const THREAD_OLD: ThreadMeta = { id: "t1", projectId: "p1", title: "Old", titled: true, createdAt: 1, updatedAt: 10, mode: "agent", permission: "ask", backend: "native" }
@@ -36,6 +41,38 @@ beforeEach(() => {
     threads: [THREAD_OLD, THREAD_NEW, THREAD_ARCHIVED],
     drafts: {},
     layout: { ...base.layout, activeProjectId: PROJECT.id, activeThreadId: undefined },
+  })
+})
+
+describe("IDE buffers", () => {
+  test("recognizes Markdown files for preview", () => {
+    expect(["docs/README.MD", "intro.markdown", "guide.mdx"].every(isIdeMarkdownPath)).toBe(true)
+    expect(isIdeMarkdownPath("intro.md.ts")).toBe(false)
+  })
+
+  test("underlines zero-width FCG errors at the end of the line", () => {
+    const doc = "const value ="
+    const state = EditorState.create({ doc, extensions: [diagnosticsField] })
+    const items = parseDiagnostics([{
+      path: "/scratch/a.ts", severity: "error", code: 1109, message: "Expression expected.",
+      line: 1, col: doc.length + 1, end_line: 1, end_col: doc.length + 1,
+    }], "a.ts")
+    expect(items[0]?.path).toBe("a.ts")
+    const updated = state.update({ effects: setDiagnosticsEffect.of(items) }).state
+    expect(updated.field(diagnosticsField).entries[0]).toMatchObject({ from: doc.length - 1, to: doc.length, code: "1109" })
+  })
+
+  test("only a valid empty response means no FCG problems", () => {
+    expect(parseDiagnostics([], "a.ts")).toEqual([])
+    expect(() => parseDiagnostics({ error: "missing server" }, "a.ts")).toThrow("invalid diagnostics")
+  })
+
+  test("reports and clears HTML parser errors without a language server", async () => {
+    const path = "index.html"
+    const extensions = [await languageFor(path)]
+    const check = (doc: string) => syntaxDiagnostics(EditorState.create({ doc, extensions }), path)
+    expect(check("<main>\n</div>")).toContainEqual(expect.objectContaining({ line: 2, severity: "error", message: "Mismatched closing tag." }))
+    expect(check("<main>\n</main>")).toEqual([])
   })
 })
 

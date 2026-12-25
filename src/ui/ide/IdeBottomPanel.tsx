@@ -51,6 +51,8 @@ interface IdeBottomPanelProps {
   readonly workspaceRoot?: string
   readonly changedPaths?: readonly string[]
   readonly diagnostics: readonly FcgLspDiagnostic[]
+  readonly diagnosticError: string | undefined
+  readonly checking: boolean | undefined
   readonly references: IdeReferencesState | null
   readonly calls: IdeCallsState | null
   readonly onCallsDirection: (direction: "incoming" | "outgoing") => void
@@ -135,6 +137,8 @@ export function IdeBottomPanel({
   workspaceRoot,
   changedPaths = EMPTY_PATHS,
   diagnostics,
+  diagnosticError,
+  checking,
   references,
 }: IdeBottomPanelProps) {
   const [severityFilter, setSeverityFilter] = useState<"all" | "error" | "warning">("all")
@@ -523,10 +527,13 @@ export function IdeBottomPanel({
           <TerminalView key={activeTerminalId} threadId={threadId} terminalId={activeTerminalId} />
         ) : activeTab === "problems" ? (
           <div className="ide-bottom-list">
+            {diagnosticError && <div className="sidebar-note" role="status">FCG diagnostics unavailable. {diagnosticError}</div>}
             {activeFilePath === undefined ? (
               <div className="sidebar-note">Open a file to inspect FCG LSP diagnostics.</div>
             ) : filteredDiagnostics.length === 0 ? (
-              <div className="sidebar-note">No diagnostics for {basename(activeFilePath)}.</div>
+              diagnostics.length > 0 ? <div className="sidebar-note">No matching problems.</div>
+                : checking ? <div className="sidebar-note" role="status">Checking for problems...</div>
+                : diagnosticError ? null : <div className="sidebar-note">No diagnostics for {basename(activeFilePath)}.</div>
             ) : (
               filteredDiagnostics.map((diag, index) => {
                 const sev = diag.severity.toLowerCase()

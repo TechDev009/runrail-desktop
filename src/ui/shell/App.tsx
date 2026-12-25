@@ -7,6 +7,7 @@ import { answerCustomScreenRequest } from "../../app/harnessApi"
 import { listenPreviewShortcuts } from "../../app/previewKeys"
 import { pageTabs, placeOf } from "../../app/nav"
 import { showList, showOffice } from "../../app/office"
+import { showYard } from "../../app/yardNav"
 import { pendingQuestionQueue } from "../../app/pendingQuestions"
 import { readWaiting, REVIEWS_BADGE_MS } from "../../app/reviews"
 import { sidebarModel, steppedThread } from "../../app/sidebar"
@@ -17,6 +18,7 @@ import { menuKey, toggleFullscreen, type MenuKey } from "../../app/windowKeys"
 import { getHost } from "../../host"
 import { matches } from "../../lib/format"
 import { Spinner } from "../common"
+import { threadStatuses } from "../hooks"
 import { DialogHost } from "../dialogs/Dialogs"
 import { Inspector } from "../inspector/Inspector"
 import { closeThreadTerminals } from "../inspector/terminalRegistry"
@@ -43,6 +45,7 @@ const EvalsView = lazy(() => import("../views/Evals").then((module) => ({ defaul
 const MemoryView = lazy(() => import("../views/Memory").then((module) => ({ default: module.MemoryView })))
 const TodayView = lazy(() => import("../views/Today").then((module) => ({ default: module.TodayView })))
 const MachinesView = lazy(() => import("../views/Machines").then((module) => ({ default: module.MachinesView })))
+const YardView = lazy(() => import("../views/Yard").then((module) => ({ default: module.YardView })))
 const UsageView = lazy(() => import("../views/Usage").then((module) => ({ default: module.UsageView })))
 const WorkflowsView = lazy(() => import("../views/Workflows").then((module) => ({ default: module.WorkflowsView })))
 const BotsView = lazy(() => import("../views/Bots").then((module) => ({ default: module.BotsView })))
@@ -86,6 +89,7 @@ export function App() {
   const medium = useMedia(MEDIUM)
   const inspectorWidth = useApp((state) => state.layout.inspectorWidth)
   const officeDrawer = useApp((state) => state.officeDrawer)
+  const panelMaximized = useApp((state) => state.panelMaximized)
   const threadShown = view.kind === "thread" || view.kind === "custom-screen" || (view.kind === "office" && officeDrawer)
   const panes = useApp(useShallow((state) => shownPanes(state.layout.panes, state.layout.activeThreadId, (id) => state.threads.some((thread) => thread.id === id))))
   const previewShown = useApp((state) => (state.view.kind === "thread" || state.view.kind === "custom-screen" || (state.view.kind === "office" && state.officeDrawer)) && shownKind(state.layout, activeThreadId) === "browser")
@@ -103,6 +107,11 @@ export function App() {
     if (narrow && get().layout.sidebarOpen) setLayout({ sidebarOpen: false })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [narrow, activeThreadId, view.kind])
+
+  // Going somewhere else shows it: a maximized panel would hide what was just opened.
+  useEffect(() => {
+    set({ panelMaximized: false })
+  }, [activeThreadId, view.kind, inspectorOpen, workspaceMode, swarmBoardOpen])
 
   // The splash index.html draws covers the window until the saved state is in (main.tsx).
   if (!loaded) return null
@@ -155,6 +164,8 @@ export function App() {
       <CompareView groupId={view.groupId} />
     ) : view.kind === "office" ? (
       <OfficeView />
+    ) : view.kind === "yard" ? (
+      <YardView />
     ) : view.kind === "custom-screen" ? (
       <CustomScreenView />
     ) : view.kind === "archived" ? (
@@ -181,7 +192,7 @@ export function App() {
 
   return (
     <div
-      className={`app${narrow ? " is-narrow" : ""}${medium ? " is-medium" : ""}${!list || narrow ? " no-sidebar" : ""}${showInspector && previewShown ? " has-preview" : ""}`}
+      className={`app${narrow ? " is-narrow" : ""}${medium ? " is-medium" : ""}${!list || narrow ? " no-sidebar" : ""}${showInspector && previewShown ? " has-preview" : ""}${showInspector && panelMaximized ? " has-max-panel" : ""}`}
       style={{ "--panel-w": `${String(inspectorWidth)}px` } as CSSProperties}
     >
       {list && (
@@ -234,6 +245,7 @@ function useWindowTitle(): void {
     if (state.view.kind === "evals") return "Evals"
     if (state.view.kind === "memory") return "Memory"
     if (state.view.kind === "today") return "Today"
+    if (state.view.kind === "yard") return "Rail Yard"
     if (state.view.kind === "machines") return "Machines"
     if (state.view.kind === "usage") return "Usage"
     if (state.view.kind === "custom-screen") return state.customScreen.name
@@ -286,7 +298,11 @@ function useTerminalCleanup(): void {
 /** Previous and next walk the threads in the order the sidebar shows them. */
 function orderedThreads(): readonly string[] {
   const state = get()
-  return sidebarModel({ projects: state.projects, threads: state.threads, view: state.layout.sidebarView, collapsed: state.layout.collapsedProjects, now: Date.now() }).order
+  const view = state.layout.sidebarView
+  return sidebarModel({
+    projects: state.projects, threads: state.threads, view, collapsed: state.layout.collapsedProjects, now: Date.now(),
+    ...(view.organize === "inbox" ? { statuses: threadStatuses(state, true), expandedInbox: state.expandedInbox ?? [], query: state.sidebarQuery ?? "" } : {}),
+  }).order
 }
 
 function run(id: ShortcutId): void {
@@ -466,6 +482,9 @@ function run(id: ShortcutId): void {
       return
     case "go-office":
       showOffice()
+      return
+    case "go-yard":
+      showYard()
       return
   }
 }

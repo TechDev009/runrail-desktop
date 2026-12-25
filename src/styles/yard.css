@@ -1,0 +1,490 @@
+/* The rail yard: a card per thread, a track per agent. Stops run left to right to the train at "now". */
+
+.yard-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.yard-page {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: var(--sp-16) var(--sp-24) var(--sp-32);
+}
+
+.yard-hero {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--sp-16);
+}
+
+.yard-toolbar {
+  display: flex;
+  padding: var(--sp-20) 0 var(--sp-12);
+}
+
+.yard-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  align-items: start;
+  gap: var(--sp-16);
+}
+
+.yard-threads {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-12);
+  min-width: 0;
+}
+
+.yard-thread,
+.yard-card {
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-1), var(--edge-light);
+}
+
+.yard-thread {
+  padding: var(--sp-4) var(--sp-16) var(--sp-8);
+}
+
+.yard-thread.is-waiting {
+  border-color: color-mix(in srgb, var(--amber) 55%, transparent);
+}
+
+.yard-thread-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-12);
+  padding: var(--sp-8) 0;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: var(--sp-4);
+}
+
+.yard-thread-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.yard-thread-title {
+  max-width: 100%;
+  font-size: var(--fs-msg);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yard-thread-title:hover {
+  text-decoration: underline;
+}
+
+.yard-thread-meta {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.yard-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6);
+  padding: var(--sp-3) var(--sp-10);
+  border-radius: var(--radius-full);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.yard-state.is-running { background: var(--blue-soft); color: var(--blue); }
+.yard-state.is-waiting { background: var(--amber-soft); color: var(--amber); }
+.yard-state.is-done { background: var(--green-soft); color: var(--green); }
+.yard-state.is-failed { background: var(--red-soft); color: var(--red); }
+
+/* One color per agent, shared by its mark, its line and the files it is in. */
+.yard .is-c0 { --lane: var(--swatch-blue); }
+.yard .is-c1 { --lane: var(--swatch-green); }
+.yard .is-c2 { --lane: var(--swatch-amber); }
+.yard .is-c3 { --lane: var(--swatch-rose); }
+.yard .is-c4 { --lane: var(--swatch-violet); }
+.yard .is-c5 { --lane: var(--swatch-cyan); }
+
+.yard-track {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: var(--sp-12);
+  padding: var(--sp-8) 0;
+}
+
+.yard-agent {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-8);
+  min-width: 0;
+  padding-top: var(--sp-4);
+}
+
+.yard-agent-mark {
+  flex: none;
+  width: 4px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  background: var(--lane);
+}
+
+/* A subagent sits on a branch off the track above. */
+.yard-track[data-depth="1"] .yard-agent { padding-left: var(--sp-20); }
+.yard-track[data-depth="2"] .yard-agent { padding-left: var(--sp-40); }
+
+.yard-track:not([data-depth="0"]) .yard-agent::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 14px;
+  border-left: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-strong);
+  border-bottom-left-radius: var(--radius-sm);
+}
+
+.yard-agent-text,
+.yard-run {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.yard-agent-name,
+.yard-agent-detail,
+.yard-now {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yard-agent-name {
+  font-weight: 500;
+}
+
+.yard-agent-detail {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+/* Sleepers, then the two rails over them; stops and the train stand on the track. */
+.yard-rail {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  height: 44px;
+  min-width: 0;
+  overflow: hidden;
+  padding-bottom: var(--sp-6);
+}
+
+.yard-rail::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: -18px;
+  bottom: var(--sp-2);
+  height: 10px;
+  background: repeating-linear-gradient(90deg, var(--border) 0 4px, transparent 4px 18px);
+}
+
+.yard-rail::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--sp-4);
+  height: 4px;
+  border-block: 1px solid var(--border-strong);
+}
+
+.yard-track.is-running .yard-rail::before {
+  animation: yard-roll 0.6s linear infinite;
+}
+
+@keyframes yard-roll {
+  to { transform: translateX(-18px); }
+}
+
+.yard-stops,
+.yard-earlier,
+.yard-head {
+  position: relative;
+  z-index: 1;
+}
+
+/* The newest stop stays by the train; the oldest leave the view on the left. */
+.yard-stops {
+  display: flex;
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  margin: 0;
+  padding: var(--sp-4) 0;
+  list-style: none;
+}
+
+/* A long track fades out at its old end instead of cutting a stop in half. */
+.yard-stops.is-long {
+  mask-image: linear-gradient(90deg, transparent, black 40px);
+}
+
+.yard-stops li {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.yard-stops li + li {
+  margin-left: var(--sp-4);
+}
+
+.yard-earlier {
+  flex: none;
+  margin-right: var(--sp-6);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.yard-stop {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  animation: yard-arrive var(--t) var(--ease);
+  transition: transform var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.yard-stop:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+}
+
+@keyframes yard-arrive {
+  from { transform: translateX(10px); }
+}
+
+.yard-stop.is-edit { background: var(--green-soft); color: var(--green); border-color: transparent; }
+.yard-stop.is-command { background: var(--purple-soft); color: var(--purple); border-color: transparent; }
+.yard-stop.is-agent { background: var(--blue-soft); color: var(--blue); border-color: transparent; }
+.yard-stop.is-failed { background: var(--red-soft); color: var(--red); border-color: var(--red); }
+.yard-stop.is-waiting { background: var(--amber-soft); color: var(--amber); border-color: var(--amber); }
+.yard-stop.is-running { border-color: var(--lane); }
+.yard-stop.is-selected { border-color: var(--text); box-shadow: 0 0 0 2px var(--accent-soft); }
+
+.yard-head {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: var(--sp-6);
+  margin-left: var(--sp-8);
+  animation: yard-arrive 0.4s var(--ease);
+}
+
+.yard-train {
+  width: 84px;
+  height: 26px;
+  color: var(--lane);
+}
+
+.yard-track.is-done .yard-train,
+.yard-track.is-stopped .yard-train {
+  opacity: 0.6;
+}
+
+.yard-track.is-running .yard-train {
+  animation: yard-bob 0.45s ease-in-out infinite alternate;
+}
+
+@keyframes yard-bob {
+  to { transform: translateY(-1px); }
+}
+
+.yard-window { fill: var(--surface-2); }
+.yard-coupler { stroke: var(--text-3); stroke-width: 3; }
+.yard-lamp { fill: var(--knob); }
+.yard-wheels { fill: var(--surface-3); stroke: var(--text-2); stroke-width: 2; }
+
+/* The signal ahead of the train: a lamp on a post. */
+.yard-signal {
+  position: relative;
+  width: 2px;
+  height: 28px;
+  margin-inline: var(--sp-4);
+  background: var(--border-strong);
+}
+
+.yard-signal::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-full);
+  background: var(--green);
+  box-shadow: 0 0 8px 1px color-mix(in srgb, var(--green) 55%, transparent);
+}
+
+.yard-track.is-waiting .yard-signal::after { background: var(--amber); box-shadow: 0 0 12px 3px color-mix(in srgb, var(--amber) 60%, transparent); }
+.yard-track.is-failed .yard-signal::after { background: var(--red); box-shadow: 0 0 12px 3px color-mix(in srgb, var(--red) 60%, transparent); }
+.yard-track.is-stopped .yard-signal::after { background: var(--text-4); box-shadow: none; }
+
+.yard-now {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-family: var(--font-mono);
+}
+
+.yard-track.is-waiting .yard-now {
+  color: var(--amber);
+}
+
+/* Beside the tracks, and in view however far they scroll. */
+.yard-side {
+  position: sticky;
+  top: var(--sp-16);
+  max-height: calc(100vh - 2 * var(--header-h));
+  overflow: auto;
+  min-width: 0;
+}
+
+.yard-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-8);
+  padding: var(--sp-14);
+}
+
+.yard-card h2 {
+  font-size: var(--fs-ui);
+  font-weight: 600;
+}
+
+.yard-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+}
+
+.yard-count {
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+.yard-note {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+}
+
+.yard-tool-head {
+  cursor: default;
+  flex-wrap: wrap;
+}
+
+.yard-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.yard-file {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  width: 100%;
+  padding: var(--sp-6) var(--sp-8);
+  border-radius: var(--radius-btn);
+  text-align: left;
+}
+
+.yard-file:hover {
+  background: var(--surface-hover);
+}
+
+.yard-file.is-conflict {
+  background: var(--amber-soft);
+}
+
+.yard-file-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.yard-file-name,
+.yard-file-folder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yard-file-name {
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+
+.yard-file-folder {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.yard-file-warn {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  color: var(--amber);
+  font-size: var(--fs-xs);
+}
+
+.yard-file-agents {
+  display: flex;
+  gap: var(--sp-3);
+}
+
+.yard-file-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--lane);
+}
+
+.yard-file-dot.is-editing {
+  box-shadow: 0 0 0 2px var(--border-strong);
+}
+
+@media (max-width: 1100px) {
+  .yard-grid { grid-template-columns: minmax(0, 1fr); }
+  .yard-side { position: static; max-height: none; }
+  .yard-grid.has-selection .yard-side { order: -1; }
+  .yard-track { grid-template-columns: 140px minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yard-track.is-running .yard-rail::before,
+  .yard-track.is-running .yard-train,
+  .yard-head,
+  .yard-stop {
+    animation: none;
+  }
+  .yard-stop {
+    transition: none;
+  }
+}

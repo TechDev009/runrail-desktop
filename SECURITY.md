@@ -549,6 +549,13 @@ over the panel inside the main window. The page is untrusted:
   thread, or quitting destroys the webview.
 - **Saved state.** A tab's address is saved as origin and path only (no query
   or fragment, which can carry tokens).
+- **Local file previews.** A click on an HTML page or an outside file uses
+  `preview_file`. The host resolves the path against the approved workspace
+  and asks in a native dialog before reading a file outside it. Approval covers
+  one read of one regular file up to 10 MiB. The browser renders an in-memory
+  copy through a private protocol bound to that webview. It cannot fetch
+  neighboring files or network resources. These tabs have no agent access or
+  saved sign-ins. Closing the tab drops the copy. No folder approval is added.
 - Native views draw above the page, so a preview hides while a menu, popover,
   dialog, or the palette overlaps it.
 

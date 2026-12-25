@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { threadStatus } from "../app/engines"
 import type { Project, ThreadMeta, ThreadStatus } from "../app/persist"
-import { emptyRuntime, useApp, type GitView, type ThreadRuntime } from "../app/store"
+import { emptyRuntime, useApp, type AppState, type GitView, type ThreadRuntime } from "../app/store"
 import type { Host } from "../host/types"
 
 const EMPTY_RUNTIME = emptyRuntime()
@@ -24,15 +24,29 @@ export function useGit(threadId: string | undefined): GitView {
   return useApp((state) => (threadId === undefined ? EMPTY_GIT : (state.git[threadId] ?? EMPTY_GIT)))
 }
 
-/** Live status per thread; re-renders only when some status changes. */
-export function useStatuses(): Readonly<Record<string, ThreadStatus>> {
-  return useApp(
-    useShallow((state) => {
-      const out: Record<string, ThreadStatus> = {}
-      for (const thread of state.threads) out[thread.id] = threadStatus(thread, state.runtime[thread.id])
-      return out
-    }),
-  )
+function inboxStatus(status: ThreadStatus, runtime: ThreadRuntime | undefined): ThreadStatus {
+  if (!runtime || status === "waiting" || status === "running") return status
+  // A send can fail before the engine starts a turn, leaving lastStatus on the previous reply.
+  const items = runtime.timeline.items
+  const last = items[items.length - 1]
+  if (last?.kind === "user" && last.state === "sending") return "running"
+  if (last?.kind === "user" && last.state === "failed") return "failed"
+  if (runtime.engine === "failed" || (runtime.queuePaused && runtime.lastError)) return "failed"
+  return status
+}
+
+export function threadStatuses(state: AppState, inbox = false): Readonly<Record<string, ThreadStatus>> {
+  const out: Record<string, ThreadStatus> = {}
+  for (const thread of state.threads) {
+    const runtime = state.runtime[thread.id]
+    const status = threadStatus(thread, runtime)
+    out[thread.id] = inbox ? inboxStatus(status, runtime) : status
+  }
+  return out
+}
+
+export function useStatuses(inbox = false): Readonly<Record<string, ThreadStatus>> {
+  return useApp(useShallow((state) => threadStatuses(state, inbox)))
 }
 
 export function useActiveIds(): { readonly threadId?: string; readonly projectId?: string } {

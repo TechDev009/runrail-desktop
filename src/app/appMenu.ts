@@ -53,6 +53,7 @@ const VIEW: readonly Entry[] = [
   { id: "go-memory", text: "Memory" },
   { id: "go-usage", text: "Usage History" },
   { id: "go-office", text: "Office" },
+  { id: "go-yard", text: "Rail Yard" },
   "separator",
   { id: "sidebar", text: "Show or Hide Sidebar" },
   { id: "toggle-ide", text: "Switch Between Agent and IDE" },

@@ -1,10 +1,14 @@
-import type { Project, SidebarView, ThreadMeta } from "./persist"
+import type { Project, SidebarView, ThreadMeta, ThreadStatus } from "./persist"
 
 /** What the sidebar draws, worked out apart from React so every view and sort can be tested. */
 
 export type Row = { readonly kind: "thread"; readonly thread: ThreadMeta } | { readonly kind: "group"; readonly id: string; readonly label: string; readonly threads: readonly ThreadMeta[] }
 
 export type TimeGroup = "Pinned" | "Today" | "Yesterday" | "Previous 7 days" | "Previous 30 days" | "Older" | "Archived"
+
+const INBOX_GROUPS = ["Pinned", "Needs you", "Ready for review", "Other threads", "Working", "Settled", "Archived"] as const
+type InboxGroup = (typeof INBOX_GROUPS)[number]
+export type InboxShelf = "Working" | "Settled"
 
 export type Section =
   | {
@@ -18,6 +22,7 @@ export type Section =
       readonly open: boolean
     }
   | { readonly kind: "time"; readonly label: TimeGroup; readonly rows: readonly Row[] }
+  | { readonly kind: "inbox"; readonly label: InboxGroup; readonly rows: readonly Row[]; readonly open: boolean }
 
 export interface SidebarModel {
   readonly sections: readonly Section[]
@@ -32,6 +37,8 @@ export interface SidebarInput {
   readonly threads: readonly ThreadMeta[]
   readonly view: SidebarView
   readonly collapsed: readonly string[]
+  readonly statuses?: Readonly<Record<string, ThreadStatus>>
+  readonly expandedInbox?: readonly InboxShelf[]
   readonly query?: string
   readonly now: number
 }
@@ -55,8 +62,25 @@ export function sidebarModel(input: SidebarInput): SidebarModel {
   const pinnedGroups = new Set(shown.flatMap((thread) => (thread.pinned === true && thread.group !== undefined ? [thread.group.id] : [])))
   const isPinned = (thread: ThreadMeta): boolean => thread.archived !== true && (thread.pinned === true || (thread.group !== undefined && pinnedGroups.has(thread.group.id)))
 
-  if (view.organize === "chronological") {
+  if (view.organize !== "project") {
     const listed = shown.filter((thread) => found(thread, projects.get(thread.projectId) as Project)).sort(newest)
+    if (view.organize === "inbox") {
+      const buckets = new Map<InboxGroup, ThreadMeta[]>()
+      for (const thread of listed) {
+        const status = input.statuses?.[thread.id] ?? thread.lastStatus ?? "idle"
+        const label = inboxGroup(thread, status, isPinned(thread))
+        const bucket = buckets.get(label)
+        if (bucket === undefined) buckets.set(label, [thread])
+        else bucket.push(thread)
+      }
+      const sections = INBOX_GROUPS.flatMap((label): Section[] => {
+        const members = buckets.get(label)
+        if (members === undefined) return []
+        const open = terms.length > 0 || (label !== "Working" && label !== "Settled") || input.expandedInbox?.includes(label) === true
+        return [{ kind: "inbox", label, open, rows: rowsOf(members) }]
+      })
+      return { sections, order: orderOf(sections.filter((section) => section.kind === "inbox" && section.open)), noMatches: terms.length > 0 && sections.length === 0 }
+    }
     // A comparison's runs stay one row, filed where its newest run falls.
     const buckets = new Map<TimeGroup, Row[]>()
     for (const row of rowsOf(listed)) {
@@ -95,6 +119,16 @@ export function sidebarModel(input: SidebarInput): SidebarModel {
   }
   if (pinned.length > 0) sections.unshift({ kind: "time", label: "Pinned", rows: rowsOf(pinned.sort(newest)) })
   return { sections, order: orderOf(sections), noMatches: terms.length > 0 && sections.length === 0 }
+}
+
+function inboxGroup(thread: ThreadMeta, status: ThreadStatus, pinned: boolean): InboxGroup {
+  if (thread.archived) return "Archived"
+  if (status === "waiting") return "Needs you"
+  if (status === "running") return pinned ? "Pinned" : "Working"
+  if (thread.settled) return "Settled"
+  if (status === "failed") return "Needs you"
+  if (pinned) return "Pinned"
+  return status === "completed" ? "Ready for review" : "Other threads"
 }
 
 export interface ArchivedGroup {
@@ -186,5 +220,6 @@ function matches(terms: readonly string[], text: string): boolean {
 export function steppedThread(order: readonly string[], current: string | undefined, step: 1 | -1): string | undefined {
   if (order.length === 0) return undefined
   const index = current === undefined ? -1 : order.indexOf(current)
+  if (current !== undefined && index === -1) return step === 1 ? order[0] : order[order.length - 1]
   return order[(index + step + order.length) % order.length]
 }

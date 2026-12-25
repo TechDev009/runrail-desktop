@@ -61,6 +61,7 @@ import { forgetThread, notify } from "./inbox"
 import { carried, problemHint, selectionProblem, type Selection } from "./picker"
 import { rememberRefusal } from "./refusals"
 import { notePlanReading, planFrames, type PlanFrame } from "./limits"
+import { soon, treeMayHaveChanged } from "./treeChanges"
 import { planLimitsOn, readAccountUsage } from "./planUsage"
 import { HELD_FOR_LIMIT, mayHoldForLimit, planLimitRefusal, threadAccount } from "./limitCheck"
 import { CLAUDE_SDK_CODE, CLAUDE_SDK_NOTICE, claudeSdkRefusal, installClaudeSdk, mayAskForSdk } from "./claudeSdk"
@@ -716,12 +717,13 @@ export async function stopProjectService(projectId: string): Promise<void> {
 
 function afterTimeline(threadId: string, before: Timeline, after: Timeline): void {
   noteTimeline(threadId, before, after)
+  if (threadOnScreen() === threadId && treeMayHaveChanged(before, after)) soon(threadId, refreshGit)
   if (after.lastTurnEnd !== undefined && after.lastTurnEnd !== before.lastTurnEnd) {
     const ended = after.items.find((item) => item.kind === "turn-end" && item.turnId === after.lastTurnEnd?.turnId)
     if (ended?.kind === "turn-end") recordTurn(threadId, ended.turnId, ended.startedAt, { backend: ended.backend, model: ended.model })
     void onTurnEnd(threadId, after.lastTurnEnd)
   }
-  if (after.activeTurnId !== undefined && before.activeTurnId !== after.activeTurnId) patchThread(threadId, { lastStatus: "running" })
+  if (after.activeTurnId !== undefined && before.activeTurnId !== after.activeTurnId) patchThread(threadId, { lastStatus: "running", settled: undefined })
   const beforePending = pendingApprovals(before).length
   const afterPending = pendingApprovals(after).length
   if (afterPending > beforePending) {
@@ -735,10 +737,6 @@ function afterTimeline(threadId: string, before: Timeline, after: Timeline): voi
   } else if (afterPending < beforePending && after.activeTurnId !== undefined) {
     patchThread(threadId, { lastStatus: "running" })
   }
-}
-
-function statusOf(end: NonNullable<Timeline["lastTurnEnd"]>): ThreadStatus {
-  return end.status
 }
 
 async function onTurnEnd(threadId: string, end: NonNullable<Timeline["lastTurnEnd"]>): Promise<void> {
@@ -769,7 +767,7 @@ async function onTurnEnd(threadId: string, end: NonNullable<Timeline["lastTurnEn
   }
   noteTurnEnd(threadId, end)
   const active = threadOnScreen() === threadId
-  patchThread(threadId, { updatedAt: end.at, lastStatus: statusOf(end), ...(active ? {} : { unread: true }) })
+  patchThread(threadId, { updatedAt: end.at, lastStatus: end.status, ...(active ? {} : { unread: true }) })
   if (end.status === "completed") {
     const answers = turnItems(runtimeOf(threadId).timeline, end.turnId).filter((item) => item.kind === "assistant")
     const answer = answers[answers.length - 1]
@@ -947,7 +945,7 @@ export function send(threadId: string, input: SendInput): void {
   // A message sent before a usage limit resets takes the place of the wait for it.
   if (thread.resume !== undefined) patchThread(threadId, { resume: undefined })
   if (!thread.titled && text.length > 0) patchThread(threadId, { title: titleFromPrompt(promptLabel(text)), titled: true })
-  patchThread(threadId, { updatedAt: Date.now() })
+  patchThread(threadId, { updatedAt: Date.now(), settled: undefined })
   // The thread moves on: what its imported session gains from now on stays in that tool.
   if (runtimeOf(threadId).newTurns !== undefined) patchRuntime(threadId, { newTurns: undefined })
 

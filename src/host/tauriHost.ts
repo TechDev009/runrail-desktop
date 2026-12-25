@@ -203,6 +203,7 @@ export function createTauriHost(): Host {
     stateSave: (value) => call<void>("state_save", { value }),
     onQuit: (save) => subscribe<null>("app:quitting", () => void save().finally(() => void call<void>("state_flushed").catch(() => undefined))),
     previewNative: true,
+    previewFile: (tab, workspace, path) => call<string | null>("preview_file", { tab, workspace, path }),
     previewOpen: (tab, url, bounds, hidden, project) => call<{ reachable: boolean }>("preview_open", { tab, url, bounds, ...(hidden === true ? { hidden: true } : {}), ...(project === undefined ? {} : { project }) }),
     signInsSaved: (project) => call<boolean>("sign_ins_saved", { project }),
     signInsSupport: () => call<SignInsSupport>("sign_ins_support"),

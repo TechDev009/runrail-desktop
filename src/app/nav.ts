@@ -54,6 +54,7 @@ export function placeOf(view: View): NavPlace {
     case "evals":
       return "automations"
     case "office":
+    case "yard":
       return "office"
     case "usage":
     case "machines":

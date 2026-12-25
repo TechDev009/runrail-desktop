@@ -2,6 +2,9 @@ import { AlertCircle, AlertTriangle, Check, ChevronLeft, ChevronRight, Columns2,
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { confirmAction, focusComposer, startNewThread } from "../../app/actions"
 import { FCG_INSTALL_HINT, FCG_REPO_URL, getFcgStatus } from "../../app/fcg"
+import { isBusy } from "../../thread/reducer"
+import { followTarget } from "../../app/liveFollow"
+import { usePresence } from "./usePresence"
 import { clearIdePinnedContext, clearIdeReviewComments, closeIdeTab, formatFencedBlock, isSensitiveIdePath, openIdeBottomTab, openIdeFile, removeIdePinnedContext, removeIdeReviewComment, resolveIdeThreadId, setActiveIdeTab, setIdeDockOpen, setIdeDockWidth, setIdeFollowAgent, setIdeQuickOpen, setIdeSplitTab, setIdeTerminalOpen, toggleIdePinnedContext, useIde, type IdeBottomTab, type IdePinnedContext, type IdeTab } from "../../app/ide"
 import { logIde, useIdeLogs } from "../../app/ideLogs"
 import { installIdeAutoVerifyHook, listRewindCheckpoints, openResolverDraft, protectedPathHits, runIdeAdversarialReview, runIdeVerification, scanSemanticConflicts, toggleIdeSwarmBoard, useIdeSwarm, type SemanticConflict } from "../../app/ideSwarm"
@@ -35,6 +38,15 @@ import { IdeSwarmBoard } from "./IdeSwarmBoard"
 
 import { EMPTY_PINNED_CONTEXT, EMPTY_REVIEW_COMMENTS, FORMAT_ON_SAVE_KEY, readFormatOnSave, unsavedIdeDrafts } from "./workspace/shared"
 import { IdeCodeBuffer } from "./workspace/IdeCodeBuffer"
+import type { BufferDiagnostics } from "./workspace/useBufferDiagnostics"
+
+const EMPTY_DIAGNOSTICS: readonly FcgLspDiagnostic[] = []
+
+function useTabRoot(tab: IdeTab | undefined): string | undefined {
+  const owner = useThread(tab?.threadId)
+  const project = useProject(owner?.projectId)
+  return project && !project.remote ? owner?.worktree?.cwd ?? project.path : undefined
+}
 
 export function IdeWorkspace() {
   const threadId = useApp((state) => resolveIdeThreadId(state))
@@ -78,9 +90,8 @@ export function IdeWorkspace() {
   const [fcgDialogOpen, setFcgDialogOpen] = useState(false)
   const [fcgDontShowAgain, setFcgDontShowAgain] = useState(false)
   const fcgPromptedRef = useRef(false)
-  const [diagnostics, setDiagnostics] = useState<readonly FcgLspDiagnostic[]>([])
-  const [diagNonce, setDiagNonce] = useState(0)
-  const [liveDiagText, setLiveDiagText] = useState<string | undefined>(undefined)
+  const [primaryReport, setPrimaryReport] = useState<BufferDiagnostics>()
+  const [splitReport, setSplitReport] = useState<BufferDiagnostics>()
   const [references, setReferences] = useState<IdeReferencesState | null>(null)
   const [calls, setCalls] = useState<IdeCallsState | null>(null)
   const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null)
@@ -162,6 +173,14 @@ export function IdeWorkspace() {
 
   const activeTab = openTabs.find((tab) => tab.key === activeTabKey)
   const splitTab = splitTabKey !== undefined && splitTabKey !== activeTabKey ? openTabs.find((tab) => tab.key === splitTabKey) : undefined
+  const primaryRoot = useTabRoot(activeTab)
+  const splitRoot = useTabRoot(splitTab)
+  const primary = primaryReport?.key === activeTab?.key ? primaryReport : undefined
+  const secondary = splitReport?.key === splitTab?.key ? splitReport : undefined
+  const visibleSplit = splitTab?.threadId === activeTab?.threadId ? secondary : undefined
+  const diagnostics = [...(primary?.items ?? []), ...(visibleSplit?.items ?? [])]
+  const diagnosticError = primary?.error ?? visibleSplit?.error
+  const checking = primary?.pending || visibleSplit?.pending
   const workspaceRoot = project && project.remote === undefined ? thread?.worktree?.cwd ?? project.path : undefined
 
   const changedPaths = useMemo(
@@ -268,6 +287,20 @@ export function IdeWorkspace() {
       window.removeEventListener("keydown", onKey)
     }
   }, [overlapOpen])
+
+  const tabAgents = usePresence(project?.id, undefined, workspaceRoot)
+  const followSignature = useApp((state) => {
+    const timeline = threadId === undefined ? undefined : state.runtime[threadId]?.timeline
+    const target = !followAgent || timeline === undefined || !isBusy(timeline) ? undefined : followTarget(timeline, workspaceRoot)
+    return target === undefined ? "" : `${target.callId}\n${target.landed ? "1" : "0"}\n${target.paths.join("\n")}`
+  })
+  useEffect(() => {
+    if (threadId === undefined || followSignature === "") return
+    const [, landed, ...paths] = followSignature.split("\n")
+    // Opened last to first, so the call's first file is the one in front.
+    if (paths.reverse().filter((path) => openIdeFile(threadId, path)).length === 0) return
+    if (landed === "1") setFollowPulseNonce((n) => n + 1)
+  }, [threadId, followSignature])
 
   // Section 1: Follow-the-Agent — open newly modified non-sensitive files and pulse their changed lines.
   useEffect(() => {
@@ -408,7 +441,6 @@ export function IdeWorkspace() {
 
   useEffect(() => {
     setRenameTarget(null)
-    setLiveDiagText(undefined)
   }, [activeTab?.key])
 
   useEffect(() => {
@@ -458,35 +490,12 @@ export function IdeWorkspace() {
     setFcgDialogOpen(false)
   }
 
-  useEffect(() => {
-    if (workspaceRoot === undefined || activeTab === undefined) {
-      setDiagnostics([])
-      return
+  const pauseFollow = (): void => {
+    if (followAgent) {
+      setIdeFollowAgent(false)
+      toast("info", "Paused Follow-the-Agent while you edit.")
     }
-    const host = getHost()
-    const fetchDiagnostics = host.fcgLspDiagnostics
-    if (fetchDiagnostics === undefined) return
-    let live = true
-    const delay = liveDiagText === undefined ? 0 : 450
-    const timer = window.setTimeout(() => {
-      void fetchDiagnostics({
-        root: workspaceRoot,
-        path: activeTab.path,
-        limit: 150,
-        ...(liveDiagText === undefined ? {} : { text: liveDiagText }),
-      })
-        .then((items) => {
-          if (live) setDiagnostics(Array.isArray(items) ? items : [])
-        })
-        .catch(() => {
-          if (live) setDiagnostics([])
-        })
-    }, delay)
-    return () => {
-      live = false
-      window.clearTimeout(timer)
-    }
-  }, [workspaceRoot, activeTab?.path, diagNonce, liveDiagText])
+  }
 
   const handleFindReferences = useCallback(
     (path: string, line: number, col: number, symbol: string): void => {
@@ -625,6 +634,9 @@ export function IdeWorkspace() {
                   >
                     <FileText size={13} className="ide-tab-icon" />
                     <span className={cx("ide-tab-label", tabGitClass(gitStatusMap.get(tab.path)))}>{basename(tab.path)}</span>
+                    {tabAgents.get(tab.path)?.map((agent) => (
+                      <span key={agent.key} role="img" aria-label={`${agent.title} is in this file`} title={`${agent.title} (${agent.toolName})`} className={cx("ide-presence-dot", `is-c${String(agent.colorIndex)}`)} />
+                    ))}
                     {tab.dirty && <span className="ide-tab-dirty" aria-label="Unsaved changes" />}
                   </button>
                   {!sensitive && (
@@ -781,22 +793,13 @@ export function IdeWorkspace() {
                     key={activeTab.key}
                     tab={activeTab}
                     projectId={thread?.projectId}
-                    workspaceRoot={workspaceRoot}
-                    diagnostics={diagnostics}
+                    workspaceRoot={primaryRoot}
+                    diagnostics={primary?.items ?? EMPTY_DIAGNOSTICS}
                     formatOnSave={formatOnSave}
                     outlineOpenNonce={outlineOpenNonce}
                     followPulseNonce={followPulseNonce}
-                    onSaved={() => {
-                      setLiveDiagText(undefined)
-                      setDiagNonce((n) => n + 1)
-                    }}
-                    onBufferChange={(text) => {
-                      if (followAgent) {
-                        setIdeFollowAgent(false)
-                        toast("info", "Paused Follow-the-Agent while you edit.")
-                      }
-                      setLiveDiagText(text)
-                    }}
+                    onDiagnostics={setPrimaryReport}
+                    onBufferChange={pauseFollow}
                     onCursorChange={(line, col) => setCursor({ line, col })}
                     onFindReferences={(line, col, symbol) => handleFindReferences(activeTab.path, line, col, symbol)}
                     onRenameSymbol={(line, col, symbol) => setRenameTarget({ path: activeTab.path, line, col, symbol })}
@@ -807,10 +810,11 @@ export function IdeWorkspace() {
                     key={splitTab.key}
                     tab={splitTab}
                     projectId={thread?.projectId}
-                    workspaceRoot={workspaceRoot}
-                    diagnostics={[]}
+                    workspaceRoot={splitRoot}
+                    diagnostics={secondary?.items ?? EMPTY_DIAGNOSTICS}
                     formatOnSave={formatOnSave}
-                    onSaved={() => setDiagNonce((n) => n + 1)}
+                    onDiagnostics={setSplitReport}
+                    onBufferChange={pauseFollow}
                     onCursorChange={() => undefined}
                     onFindReferences={(line, col, symbol) => handleFindReferences(splitTab.path, line, col, symbol)}
                     onRenameSymbol={(line, col, symbol) => setRenameTarget({ path: splitTab.path, line, col, symbol })}
@@ -823,22 +827,13 @@ export function IdeWorkspace() {
                 key={activeTab.key}
                 tab={activeTab}
                 projectId={thread?.projectId}
-                workspaceRoot={workspaceRoot}
-                diagnostics={diagnostics}
+                workspaceRoot={primaryRoot}
+                diagnostics={primary?.items ?? EMPTY_DIAGNOSTICS}
                 formatOnSave={formatOnSave}
                 outlineOpenNonce={outlineOpenNonce}
                 followPulseNonce={followPulseNonce}
-                onSaved={() => {
-                  setLiveDiagText(undefined)
-                  setDiagNonce((n) => n + 1)
-                }}
-                onBufferChange={(text) => {
-                  if (followAgent) {
-                    setIdeFollowAgent(false)
-                    toast("info", "Paused Follow-the-Agent while you edit.")
-                  }
-                  setLiveDiagText(text)
-                }}
+                onDiagnostics={setPrimaryReport}
+                onBufferChange={pauseFollow}
                 onCursorChange={(line, col) => setCursor({ line, col })}
                 onFindReferences={(line, col, symbol) => handleFindReferences(activeTab.path, line, col, symbol)}
                 onRenameSymbol={(line, col, symbol) => setRenameTarget({ path: activeTab.path, line, col, symbol })}
@@ -855,6 +850,8 @@ export function IdeWorkspace() {
               workspaceRoot={workspaceRoot}
               changedPaths={changedPaths}
               diagnostics={diagnostics}
+              diagnosticError={diagnosticError}
+              checking={checking}
               references={references}
               calls={calls}
               onCallsDirection={(direction) => {
@@ -930,7 +927,11 @@ export function IdeWorkspace() {
               title="Open Problems"
               onClick={() => openIdeBottomTab("problems")}
             >
-              {errorCount === 0 && warnCount === 0 ? (
+              {errorCount === 0 && warnCount === 0 && diagnosticError ? (
+                <span className="ide-sb-warn" title={diagnosticError}><AlertTriangle size={12} /> Diagnostics</span>
+              ) : errorCount === 0 && warnCount === 0 && checking ? (
+                <Spinner size={12} />
+              ) : errorCount === 0 && warnCount === 0 ? (
                 <span className="ide-sb-clean">
                   <Check size={12} /> 0
                 </span>
