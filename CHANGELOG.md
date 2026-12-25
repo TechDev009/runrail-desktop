@@ -15,9 +15,8 @@ All notable changes to Runrail Desktop will be documented here.
   worktree thread's files open without starting its agent.
 - Give IDE tabs file-type icons, a context menu with **Close Others** and
   **Close All**, and one confirmation before unsaved edits are discarded.
-- Prepare the IDE to list problems in unopened files. This needs an `fcg` release
-  with workspace diagnostics, which is not published yet; until then open files
-  are checked as before.
+- List problems across the project in IDE mode, unopened files included. This
+  needs `fcg` 0.14.0 or later; older builds check open files as before.
 - Stop TypeScript errors from the previous text lingering after a fix.
 - Show syntax errors in the editor when FCG reports none, and say when FCG
   diagnostics are unavailable.
