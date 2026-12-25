@@ -87,7 +87,7 @@ export function useLazyFileTree({
   entries,
   reload,
 }: {
-  readonly threadId: string
+  readonly threadId: string | undefined
   readonly projectId?: string
   readonly folder?: string
   readonly entries: readonly WorkspaceEntry[]
@@ -174,7 +174,7 @@ export function useFileSearch({
   localEntries,
   limit,
 }: {
-  readonly threadId: string
+  readonly threadId: string | undefined
   readonly projectId?: string
   readonly folder?: string
   readonly query: string

@@ -273,6 +273,8 @@ export function createTauriHost(): Host {
         ...(maxTokens === undefined ? {} : { maxTokens }),
       }),
     fcgStats: (root) => call<FcgStatsResult>("fcg_stats", { root }),
+    fcgLspWorkspace: (root, input, onEvent) =>
+      call<unknown>("fcg_lsp_workspace", { root, input, onEvent: new Channel<null>(onEvent) }),
     fcgLspStatus: (root) => call<FcgLspStatus>("fcg_lsp_status", { root }),
     fcgLspDefinition: ({ root, path, line, col, limit }) =>
       call<readonly FcgLspLocation[]>("fcg_lsp_definition", { root, path, line, col, ...(limit === undefined ? {} : { limit }) }),

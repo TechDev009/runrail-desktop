@@ -44,7 +44,9 @@ export interface IdeCallsState {
 }
 
 interface IdeBottomPanelProps {
-  readonly threadId: string
+  readonly threadId?: string
+  readonly projectId: string
+  readonly projectStatus?: string
   readonly height: number
   readonly activeTab: IdeBottomTab
   readonly activeFilePath?: string
@@ -130,7 +132,9 @@ interface WorktreeBlastSummary {
  * All LSP strings are sanitized (bidi/control stripped) and rendered as plain text.
  */
 export function IdeBottomPanel({
-  threadId,
+  threadId = "",
+  projectId,
+  projectStatus,
   height,
   activeTab,
   activeFilePath,
@@ -459,7 +463,8 @@ export function IdeBottomPanel({
               <button
                 type="button"
                 className="ide-agent-action"
-                disabled={filteredDiagnostics.length === 0}
+                hidden={!threadId}
+                disabled={!threadId || filteredDiagnostics.length === 0}
                 title="Send visible problems to Agent dock"
                 onClick={() => sendDiagnosticsToAgent(threadId, filteredDiagnostics, activeFilePath)}
               >
@@ -528,12 +533,13 @@ export function IdeBottomPanel({
         ) : activeTab === "problems" ? (
           <div className="ide-bottom-list">
             {diagnosticError && <div className="sidebar-note" role="status">FCG diagnostics unavailable. {diagnosticError}</div>}
-            {activeFilePath === undefined ? (
+            {projectStatus && <div className="sidebar-note" role="status">{projectStatus}</div>}
+            {!projectStatus && activeFilePath === undefined ? (
               <div className="sidebar-note">Open a file to inspect FCG LSP diagnostics.</div>
             ) : filteredDiagnostics.length === 0 ? (
               diagnostics.length > 0 ? <div className="sidebar-note">No matching problems.</div>
                 : checking ? <div className="sidebar-note" role="status">Checking for problems...</div>
-                : diagnosticError ? null : <div className="sidebar-note">No diagnostics for {basename(activeFilePath)}.</div>
+                : diagnosticError ? null : <div className="sidebar-note">{projectStatus ? "No problems reported for checked files." : `No diagnostics for ${basename(activeFilePath ?? "")}.`}</div>
             ) : (
               filteredDiagnostics.map((diag, index) => {
                 const sev = diag.severity.toLowerCase()
@@ -544,7 +550,7 @@ export function IdeBottomPanel({
                     <button
                       type="button"
                       className="ide-bottom-row"
-                      onClick={() => openIdeFile(threadId, diag.path || activeFilePath, diag.line)}
+                      onClick={() => openIdeFile({ projectId, threadId: threadId || undefined }, diag.path, diag.line)}
                     >
                       <span className={cx("ide-diag-icon", sev === "error" ? "is-error" : sev === "warning" ? "is-warning" : "is-info")}>
                         {sev === "error" ? <AlertCircle size={13} /> : sev === "warning" ? <AlertTriangle size={13} /> : <Info size={13} />}
@@ -552,12 +558,14 @@ export function IdeBottomPanel({
                       <span className="ide-bottom-msg">{msg}</span>
                       {meta.length > 0 && <span className="ide-bottom-meta">{meta}</span>}
                       <span className="ide-bottom-loc">
-                        {basename(diag.path || activeFilePath)}:{diag.line}:{diag.col}
+                        {diag.path}:{diag.line}:{diag.col}
                       </span>
                     </button>
                     <button
                       type="button"
                       className="ide-log-send"
+                      hidden={!threadId}
+                      disabled={!threadId}
                       title="Fix this problem with Agent"
                       aria-label="Fix this problem with Agent"
                       onClick={() => sendDiagnosticsToAgent(threadId, [diag], activeFilePath)}

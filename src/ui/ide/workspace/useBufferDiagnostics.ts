@@ -1,9 +1,9 @@
-import { useEffect, useRef, type RefObject } from "react"
-import { z } from "zod"
+import { useEffect, useMemo, type RefObject } from "react"
+import { documentEvent, observeDocument, parseDiagnostics, useProjectDiagnostics } from "../../../app/workspaceDiagnostics"
 import { logIde } from "../../../app/ideLogs"
 import { useApp } from "../../../app/store"
 import { getHost, toHostError } from "../../../host"
-import type { FcgLspDiagnostic } from "../../../host/types"
+import type { FcgLspDiagnostic, Host } from "../../../host/types"
 import { basename } from "../../../lib/format"
 import { sanitizeLspText, type CodeEditor } from "../../inspector/codeEditor"
 import { isIdeMarkdownPath } from "./shared"
@@ -15,27 +15,7 @@ export interface BufferDiagnostics {
   readonly error?: string
 }
 
-const diagnosticsSchema = z.array(z.object({
-  path: z.string(),
-  line: z.number().int().positive(),
-  col: z.number().int().positive(),
-  end_line: z.number().int().positive(),
-  end_col: z.number().int().positive(),
-  severity: z.string(),
-  source: z.string().nullish(),
-  code: z.union([z.string(), z.number()]).nullish(),
-  message: z.string(),
-})).max(150)
-
-export function parseDiagnostics(value: unknown, path: string): readonly FcgLspDiagnostic[] {
-  const parsed = diagnosticsSchema.safeParse(value)
-  if (!parsed.success) throw new Error("FCG returned invalid diagnostics.")
-  return parsed.data.map(({ code, source, ...item }) => ({
-    ...item, path,
-    ...(source == null ? {} : { source }),
-    ...(code == null ? {} : { code: code.toString() }),
-  }))
-}
+export { parseDiagnostics }
 
 export function useBufferDiagnostics(
   { key, path }: { readonly key: string; readonly path: string },
@@ -44,57 +24,126 @@ export function useBufferDiagnostics(
   truncated: boolean,
   editor: RefObject<CodeEditor | undefined>,
   report: (result: BufferDiagnostics) => void,
+  diskText?: string,
 ): void {
   const enabled = useApp((state) => state.prefs.fcg !== false)
-  const checked = useRef(false)
-  const lastFailure = useRef<string | undefined>(undefined)
+  const session = useProjectDiagnostics((state) => diskText !== undefined && !truncated && state.connection?.root === root ? state.connection : undefined)
+  useEffect(() => {
+    if (session) return () => documentEvent(root, path, "didClose")
+  }, [session, root, path])
+  const schedule = useMemo(createBufferDiagnostics, [])
   useEffect(() => {
     if (text === undefined || isIdeMarkdownPath(path)) return
+    return schedule({ key, path, root, text, truncated, editor: editor.current, fromDisk: diskText === text, enabled, fetch: getHost().fcgLspDiagnostics, session, report })
+  }, [key, path, root, text, truncated, editor, enabled, report, schedule, session, diskText])
+}
+
+interface DiagnosticSnapshot {
+  readonly fromDisk?: boolean
+  readonly session?: Parameters<typeof observeDocument>[0]
+  readonly key: string
+  readonly path: string
+  readonly root: string | undefined
+  readonly text: string
+  readonly truncated: boolean
+  readonly editor: Pick<CodeEditor, "syntaxDiagnostics"> | undefined
+  readonly enabled: boolean
+  readonly fetch: Host["fcgLspDiagnostics"]
+  readonly report: (result: BufferDiagnostics) => void
+}
+
+const SYNTAX_DELAY_MS = 30
+const LSP_DELAY_MS = 60
+const TYPESCRIPT_SETTLE_MS = 120
+const FCG_PUSH_TIMEOUT_MS = 1800
+const RETRY_DELAY_MS = 750
+
+export function createBufferDiagnostics() {
+  let checkedKey: string | undefined
+  let syntaxErrorKey: string | undefined
+  let lastFailure: string | undefined
+  let inFlight: Promise<void> | undefined
+  return ({ key, path, root, text, truncated, editor, enabled, fetch, session, fromDisk, report }: DiagnosticSnapshot) => {
     let live = true
-    const check = async (retry = false): Promise<void> => {
-      let local: readonly FcgLspDiagnostic[] = []
-      if (!truncated && editor.current) {
-        try {
-          local = await editor.current.syntaxDiagnostics()
-        } catch {
-          if (live) logIde("editor", "warn", "syntax", "Could not load the editor's syntax parser.")
-        }
-      }
-      if (!live) return
-      const fetch = getHost().fcgLspDiagnostics
-      if (!enabled || !root || !fetch) {
-        const error = !enabled ? "FCG is disabled." : !root ? "FCG requires a local workspace." : "FCG diagnostics are unavailable in this host."
-        report({ key, items: local, error })
-        return
-      }
-      report({ key, items: local, pending: true })
+    let unsubscribe: (() => void) | undefined
+    let local: readonly FcgLspDiagnostic[] = []
+    let retriedStartup = false
+    const check = async (attempt: number): Promise<void> => {
+      if (!root || !fetch) return
       try {
         const started = performance.now()
         const value = await fetch({ root, path, limit: 150, ...(truncated ? {} : { text }) })
         if (!live) return
         const items = parseDiagnostics(value, path)
-        // FCG's push diagnostics can return the cache after a 1.8s wait, with no freshness flag.
-        const slow = performance.now() - started >= 1800
-        if (!retry && (slow || (!checked.current && items.length === 0))) {
-          timer = window.setTimeout(() => void check(true), 750)
+        // TypeScript publishes syntax before semantics. Even a fast first reply can
+        // still contain errors from the previous text. Re-read the same snapshot.
+        const typescriptServer = /\.[cm]?[jt]sx?$/i.test(path)
+        const slow = performance.now() - started >= FCG_PUSH_TIMEOUT_MS
+        if (attempt === 0 && (typescriptServer || slow || (checkedKey !== key && items.length === 0))) {
+          timer = setTimeout(() => void enqueue(1), typescriptServer ? TYPESCRIPT_SETTLE_MS : RETRY_DELAY_MS)
           return
         }
-        checked.current = true
-        lastFailure.current = undefined
+        // A busy server can keep the old type errors even after the syntax error clears.
+        const recovering = syntaxErrorKey === key && local.length === 0 && items.length > 0
+        if (typescriptServer && attempt === 1 && (recovering || slow)) {
+          timer = setTimeout(() => void enqueue(2), RETRY_DELAY_MS)
+          return
+        }
+        checkedKey = key
+        if (local.length === 0) syntaxErrorKey = undefined
+        lastFailure = undefined
         report({ key, items: items.length > 0 ? items : local })
       } catch (cause) {
         if (!live) return
         const failure = toHostError(cause)
+        if (!retriedStartup && failure.code === "LSP_SERVER_STILL_LOADING") {
+          retriedStartup = true
+          timer = setTimeout(() => void enqueue(0), RETRY_DELAY_MS)
+          return
+        }
         const message = sanitizeLspText(failure.message, 240)
-        if (lastFailure.current !== message) logIde("lsp", "warn", "diagnostics", `${basename(path)} - ${failure.code}`)
-        lastFailure.current = message
+        if (lastFailure !== message) logIde("lsp", "warn", "diagnostics", `${basename(path)} - ${failure.code}`)
+        lastFailure = message
         report({ key, items: local, error: message || "FCG diagnostics failed." })
       }
     }
-    let timer = window.setTimeout(() => void check(), 220)
+    // The host serializes requests per workspace. Only the latest edit should
+    // reach that queue while the server is still handling a previous edit.
+    const enqueue = async (attempt: number): Promise<void> => {
+      if (inFlight) await inFlight
+      if (!live) return
+      inFlight = check(attempt)
+      await inFlight
+      inFlight = undefined
+    }
+    const syntax = async (): Promise<void> => {
+      if (!truncated && editor) {
+        try {
+          local = await editor.syntaxDiagnostics()
+        } catch {
+          if (live) logIde("editor", "warn", "syntax", "Could not load the editor's syntax parser.")
+        }
+      }
+      if (!live) return
+      if (!enabled || !root || (!fetch && !session)) {
+        const error = !enabled ? "FCG is disabled." : !root ? "FCG requires a local workspace." : "FCG diagnostics are unavailable in this host."
+        report({ key, items: local, error })
+        return
+      }
+      if (local.length > 0) syntaxErrorKey = key
+      report({ key, items: local, pending: true })
+      timer = setTimeout(() => {
+        if (!session) return void enqueue(0)
+        unsubscribe = observeDocument(session, path, text, fromDisk === true, (items, error) => {
+          if (live) report({ key, items: items.length ? items : local, error })
+        })
+      }, LSP_DELAY_MS)
+    }
+    let timer = setTimeout(() => void syntax(), SYNTAX_DELAY_MS)
     return () => {
       live = false
-      window.clearTimeout(timer)
+      unsubscribe?.()
+      clearTimeout(timer)
     }
-  }, [key, path, root, text, truncated, editor, enabled, report])
+  }
 }

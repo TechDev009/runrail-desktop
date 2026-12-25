@@ -1,5 +1,5 @@
-import type { IdePinnedContext, IdeReviewComment } from "../../../app/ide"
-import { folderRpc } from "../../../app/folderGit"
+import type { IdePinnedContext, IdeReviewComment, IdeTab } from "../../../app/ide"
+import { workspaceFileRpc } from "../../../app/workspaceFiles"
 import { toHostError } from "../../../host"
 import { parseOr, WorkspaceReadSchema } from "../../../protocol/schemas"
 
@@ -26,7 +26,7 @@ const IDE_IMAGE_EXTENSIONS = new Set([
   "heif",
 ])
 
-function fileExtension(path: string): string {
+export function fileExtension(path: string): string {
   const dot = path.lastIndexOf(".")
   if (dot <= 0 || dot === path.length - 1) return ""
   return path.slice(dot + 1).toLowerCase()
@@ -44,6 +44,10 @@ export function isIdeMarkdownPath(path: string): boolean {
   return ["md", "markdown", "mdx"].includes(fileExtension(path))
 }
 
+export function isIdeHtmlPath(path: string): boolean {
+  return ["html", "htm"].includes(fileExtension(path))
+}
+
 export function readFormatOnSave(): boolean {
   try {
     return window.localStorage.getItem(FORMAT_ON_SAVE_KEY) === "1"
@@ -53,6 +57,7 @@ export function readFormatOnSave(): boolean {
 }
 
 export interface LoadedBuffer {
+  readonly writable?: boolean
   readonly content?: string
   readonly hash?: string
   readonly truncated?: boolean
@@ -60,12 +65,14 @@ export interface LoadedBuffer {
   readonly loading: boolean
 }
 
-export async function readBuffer(threadId: string, path: string): Promise<LoadedBuffer> {
+export async function readBuffer(tab: IdeTab): Promise<LoadedBuffer> {
   try {
-    const parsed = parseOr(WorkspaceReadSchema, await folderRpc(threadId, undefined, "workspace.read", { path, maxBytes: 256 * 1_024 }))
+    const { value, writable } = await workspaceFileRpc(tab, "workspace.read", { path: tab.path, maxBytes: 256 * 1_024 })
+    const parsed = parseOr(WorkspaceReadSchema, value)
     if (parsed === undefined) return { loading: false, error: "Could not read this file." }
     return {
       loading: false,
+      writable,
       content: parsed.content,
       ...(parsed.hash === undefined ? {} : { hash: parsed.hash }),
       ...(parsed.truncated === undefined ? {} : { truncated: parsed.truncated }),

@@ -1,0 +1,204 @@
+.ide-topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  height: var(--header-h);
+  padding: 0 var(--sp-8);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg);
+  flex: none;
+}
+
+.app.no-sidebar .ide-topbar {
+  padding-left: max(var(--sp-12), var(--lead));
+}
+
+.ide-tabs {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: auto hidden;
+  scrollbar-width: none;
+  overscroll-behavior-inline: contain;
+}
+
+.ide-tabs::-webkit-scrollbar { display: none; }
+
+.ide-tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  position: relative;
+  height: min(34px, calc(100% - 6px));
+  max-width: 230px;
+  margin-inline: var(--sp-2);
+  padding-right: var(--sp-6);
+  color: var(--text-3);
+  background: var(--surface);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-ide-lg);
+  font-weight: 500;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.ide-tab:hover, .ide-tab:focus-within {
+  background: var(--surface-hover);
+  color: var(--text-2);
+}
+
+.ide-tab.is-active {
+  background: var(--raised);
+  color: var(--text);
+}
+
+/* Light's raised surface is white like the bar, so the active tab needs a tint. */
+:root[data-theme="light"] .ide-tab.is-active {
+  background: var(--surface-active);
+}
+
+.ide-tab-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  padding-inline: var(--sp-10) var(--sp-6);
+  height: 100%;
+  min-width: 0;
+  border-radius: inherit;
+}
+
+.ide-tab-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 16px;
+}
+
+.ide-tab-lang {
+  font-size: var(--fs-ide-xs);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.ide-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ide-tab-dirty {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.ide-tab-pin, .ide-tab-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 19px;
+  height: 20px;
+  border-radius: var(--radius-xs);
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease), background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.ide-tab:is(:hover, :focus-within) :is(.ide-tab-pin, .ide-tab-close),
+.ide-tab.is-active .ide-tab-close,
+.ide-tab-pin.is-pinned {
+  opacity: 1;
+}
+
+.ide-tab-pin.is-pinned { color: var(--accent); }
+
+.ide-tab-close { opacity: 0.6; }
+
+.ide-tab-pin:hover, .ide-tab-close:hover {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.ide-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: none;
+}
+
+.ide-topbar-actions::before {
+  content: "";
+  width: 1px;
+  height: 18px;
+  margin-right: var(--sp-6);
+  background: var(--border);
+}
+
+@media (hover: none) {
+  .ide-tab-pin, .ide-tab-close { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ide-tabs { scroll-behavior: smooth; }
+}
+
+.ide-buffer {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.ide-buffer-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  height: 32px;
+  padding: 0 var(--sp-10);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface);
+  flex: none;
+}
+
+.ide-save-state {
+  font-size: var(--fs-ide-sm);
+  font-weight: 500;
+  color: var(--text-3);
+  padding: 0 var(--sp-6);
+  white-space: nowrap;
+}
+
+.ide-save-state.is-conflict {
+  color: var(--amber);
+}
+
+.ide-cm-host {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ide-html-preview {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  color-scheme: light;
+  background: Canvas;
+}
+
+.ide-markdown-preview {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(var(--sp-16), 4%, var(--sp-40));
+  user-select: text;
+}
+
+.ide-markdown-preview .markdown {
+  max-width: 76ch;
+  margin-inline: auto;
+  padding-bottom: var(--sp-40);
+}

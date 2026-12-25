@@ -181,16 +181,6 @@
   border-left-color: var(--window-line);
 }
 
-:root[data-glass="on"] .ide-tab.is-active {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
-  box-shadow: inset 0 0 0 1px var(--window-line);
-}
-
-:root[data-glass="on"] .ide-tabs-scroll-btn {
-  background: color-mix(in srgb, var(--text) 6%, transparent);
-  border-color: var(--window-line);
-}
-
 .ide-strip-badge {
   font-size: var(--fs-ide-2xs);
   font-weight: 600;
@@ -353,147 +343,6 @@
   background: var(--surface);
 }
 
-.ide-topbar {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-8);
-  height: var(--header-h);
-  padding: 0 var(--sp-8);
-  border-bottom: 1px solid var(--border-subtle);
-  background: var(--bg);
-  flex: none;
-}
-
-.app.no-sidebar .ide-topbar {
-  padding-left: max(var(--sp-12), var(--lead));
-}
-
-.ide-tabs-wrap {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-}
-
-.ide-tabs {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-behavior: smooth;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
-}
-
-.ide-tabs::-webkit-scrollbar {
-  height: 3px;
-}
-
-.ide-tabs::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: var(--radius-full);
-}
-
-.ide-tabs-scroll-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 24px;
-  border-radius: var(--radius-xs);
-  color: var(--text-3);
-  background: var(--surface);
-  border: 1px solid var(--border-subtle);
-  flex: none;
-  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
-}
-
-.ide-tabs-scroll-btn:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-
-.ide-tab {
-  display: inline-flex;
-  align-items: center;
-  height: var(--control-h);
-  max-width: 200px;
-  border-radius: var(--radius-sm);
-  color: var(--text-3);
-  font-size: var(--fs-sm);
-  flex: none;
-  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
-}
-
-.ide-tab:hover {
-  background: var(--surface-hover);
-  color: var(--text-2);
-}
-
-.ide-tab.is-active {
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--border);
-}
-
-.ide-tab-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-6);
-  height: 100%;
-  padding: 0 var(--sp-4) 0 var(--sp-8);
-  min-width: 0;
-}
-
-.ide-tab-icon {
-  flex: none;
-  color: var(--text-3);
-}
-
-.ide-tab-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ide-tab-dirty {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  flex: none;
-}
-
-.ide-tab-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  margin-right: var(--sp-4);
-  border-radius: var(--radius-xs);
-  color: var(--text-3);
-  flex: none;
-}
-
-.ide-tab-close:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-
-.ide-topbar-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  flex: none;
-}
-
 .ide-stage {
   display: flex;
   flex: 1;
@@ -522,24 +371,6 @@
 .ide-editor-main > .empty,
 .ide-buffer > .empty {
   margin: auto;
-}
-
-.ide-buffer {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-}
-
-.ide-buffer-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-8);
-  height: 32px;
-  padding: 0 var(--sp-10);
-  border-bottom: 1px solid var(--border-subtle);
-  background: var(--surface);
-  flex: none;
 }
 
 .ide-bc {
@@ -774,38 +605,6 @@
   color: var(--text-3);
 }
 
-.ide-save-state {
-  font-size: var(--fs-ide-sm);
-  font-weight: 500;
-  color: var(--text-3);
-  padding: 0 var(--sp-6);
-  white-space: nowrap;
-}
-
-.ide-save-state.is-conflict {
-  color: var(--amber);
-}
-
-.ide-cm-host {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.ide-markdown-preview {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: clamp(var(--sp-16), 4%, var(--sp-40));
-  user-select: text;
-}
-
-.ide-markdown-preview .markdown {
-  max-width: 76ch;
-  margin-inline: auto;
-  padding-bottom: var(--sp-40);
-}
-
 .ide-terminal-drawer {
   position: relative;
   display: flex;
@@ -989,6 +788,16 @@
 
 .ide-bottom-row:disabled {
   opacity: 0.55;
+}
+
+.ide-bottom-list [hidden],
+.ide-terminal-head [hidden] {
+  display: none;
+}
+
+.ide-tree-row .ide-diag-icon {
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .ide-diag-icon {
@@ -1669,34 +1478,6 @@ button.ide-sb-btn:hover:not(:disabled) {
   display: inline-flex;
   align-items: center;
   margin-left: var(--sp-2);
-}
-
-.ide-tab-pin {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: var(--radius-xs);
-  color: var(--text-3);
-  opacity: 0;
-  flex: none;
-  transition: opacity var(--t-fast) var(--ease), background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
-}
-
-.ide-tab:hover .ide-tab-pin,
-.ide-tab-pin.is-pinned,
-.ide-tab-pin:focus-visible {
-  opacity: 1;
-}
-
-.ide-tab-pin:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-
-.ide-tab-pin.is-pinned {
-  color: var(--accent);
 }
 
 .ide-pin-btn {

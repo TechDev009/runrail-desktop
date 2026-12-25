@@ -172,7 +172,7 @@ function appEnvironment(): Record<string, string> {
   if (ownAccounts) return { ...(process.env as Record<string, string>), ...base }
   // The display and session bus variables let the window open on Linux; the rest come from
   // scripts/linux.ts (WebKitGTK without its sandbox in Docker, the shared Cargo build cache).
-  const keep = ["PATH", "USER", "LOGNAME", "LANG", "LC_ALL", "TERM", "TMPDIR", "DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "GDK_BACKEND", "GTK_THEME", "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", "CARGO_TARGET_DIR", "RUSTFLAGS"]
+  const keep = ["RUNRAIL_FCG_BIN", "PATH", "USER", "LOGNAME", "LANG", "LC_ALL", "TERM", "TMPDIR", "DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "GDK_BACKEND", "GTK_THEME", "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", "CARGO_TARGET_DIR", "RUSTFLAGS"]
   const shell = existsSync("/bin/zsh") ? "/bin/zsh" : "/bin/bash"
   const env: Record<string, string> = { ...base, HOME: home, SHELL: shell, CARGO_HOME: process.env.CARGO_HOME ?? join(realHome, ".cargo") }
   if (process.env.RUSTUP_HOME !== undefined || existsSync(join(realHome, ".rustup"))) env.RUSTUP_HOME = process.env.RUSTUP_HOME ?? join(realHome, ".rustup")
@@ -426,8 +426,8 @@ async function ideChecks(page: Page): Promise<void> {
     const { enterIdeMode, openIdeBottomTab, openIdeFile, setIdeSplitTab, useIde } = await import("/src/app/ide.ts")
     const project = useApp.getState().projects.find((item) => item.path === ${JSON.stringify(project)})
     set({ view: { kind: "thread" }, settings: false })
-    const thread = createThread({ projectId: project.id, backend: "native", title: "IDE test" })
-    await until(() => runtimeOf(thread.id).engine === "ready", 60000, "the thread's engine")
+    const thread = useApp.getState().threads.find(item => item.projectId === project.id && item.title === "IDE test")
+      ?? createThread({ projectId: project.id, backend: "native", title: "IDE test" })
     const editor = (index = 0) => document.querySelectorAll(".ide-cm-host .cm-content")[index]?.cmTile?.root?.view
     const replace = (view, insert) => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert } })
     const typeError = async (view) => {
@@ -451,6 +451,7 @@ async function ideChecks(page: Page): Promise<void> {
   `
   await check("Files beside chat shows a TypeScript underline before saving", async () => {
     await page(setup + `
+      await until(() => runtimeOf(thread.id).engine === "ready", 60000, "the thread's engine")
       const { previewWorkspaceFile } = await import("/src/app/filePreview.ts")
       previewWorkspaceFile(project.path, "src/file2.ts", { threadId: thread.id })
       const edit = await until(() => document.querySelector('[aria-label="Edit file"]'), 10000, "the Edit file button")
@@ -464,11 +465,32 @@ async function ideChecks(page: Page): Promise<void> {
     `)
     return "an unsaved type mismatch is underlined and clears after correction"
   })
+  if (process.argv.includes("--workspace-diagnostics")) {
+    await check("project diagnostics include unopened files and follow external edits", async () => {
+      const path = join(project, "src", "unopened.ts")
+      writeFileSync(path, "export const value: number = 'broken'")
+      await page(setup + `
+        enterIdeMode({ threadId: thread.id })
+        openIdeBottomTab("problems")
+        const row = await until(() => [...document.querySelectorAll(".ide-bottom-loc")].find(el => el.textContent.includes("unopened.ts")), 60000, "unopened TypeScript error")
+        if (useIde.getState().openTabs.some(tab => tab.path === "src/unopened.ts")) throw new Error("File already open")
+        row.closest("button").click()
+        await until(() => editor()?.state.doc.toString().includes("broken"), 10000, "open project problem")
+        return true
+      `, 120_000)
+      writeFileSync(path, "export const value: number = 1")
+      await page(`
+        await until(() => ![...document.querySelectorAll(".ide-bottom-loc")].some(el => el.textContent.includes("unopened.ts")), 20000, "external correction")
+        return true
+      `)
+      return "unopened error, navigation, and external correction"
+    })
+  }
   await check("FCG reports and clears live TypeScript errors in both IDE panes", async () => {
     await page(setup + `
       enterIdeMode({ threadId: thread.id, path: "src/file1.ts" })
       openIdeBottomTab("problems")
-      const view = await until(() => editor(), 10000, "the TypeScript editor")
+      const view = await until(() => editor()?.state.doc.toString().includes("export const v1 =") && editor(), 10000, "the TypeScript editor")
       await typeError(view)
       try {
         await underline(view)
@@ -488,7 +510,13 @@ async function ideChecks(page: Page): Promise<void> {
       }
       try {
         replace(view, "export const test: number = 1")
-        await until(() => delayed && !document.querySelector(".cm-diag-error") && document.querySelector(".ide-sb-clean"), 10000, "cleared diagnostics after a slow cached response")
+        const { useProjectDiagnostics } = await import("/src/app/workspaceDiagnostics.ts")
+        await until(() => {
+          const state = useProjectDiagnostics.getState()
+          if (!state.connection) return delayed && !document.querySelector(".cm-diag-error") && document.querySelector(".ide-sb-clean")
+          const row = state.rows.get("src/file1.ts")
+          return row?.status === "ready" && row.diagnostics.length === 0 && !document.querySelector(".cm-diag-error")
+        }, 20000, "cleared diagnostics after a correction")
       } finally {
         host.fcgLspDiagnostics = diagnostics
       }
@@ -499,6 +527,7 @@ async function ideChecks(page: Page): Promise<void> {
       replace(split, "export const test: number = ;")
       await underline(split)
       await until(() => [...document.querySelectorAll(".ide-bottom-loc")].some((loc) => loc.textContent.includes("file1.ts")), 10000, "the split file in Problems")
+      replace(split, "export const test: number = 1")
       setIdeSplitTab(undefined)
       return true
     `)
@@ -514,16 +543,35 @@ async function ideChecks(page: Page): Promise<void> {
         enterIdeMode({ threadId: thread.id, path: "index.html" })
         openIdeBottomTab("problems")
         const html = await until(() => editor()?.state.doc.toString() === "<main></main>" && editor(), 10000, "the HTML editor")
+      const htmlProblem = () => [...document.querySelectorAll(".ide-bottom-loc")].some((loc) => loc.textContent.includes("index.html:"))
         replace(html, "<main></div>")
-        await until(() => html.dom.querySelector(".cm-diag-error") && document.querySelector(".ide-bottom-msg"), 5000, "a mismatched closing tag")
+      await until(() => html.dom.querySelector(".cm-diag-error") && htmlProblem(), 5000, "a mismatched closing tag")
         replace(html, "<main></main>")
-        await until(() => !html.dom.querySelector(".cm-diag-error") && !document.querySelector(".ide-bottom-msg") && document.querySelector(".ide-bottom-list .sidebar-note")?.textContent.includes("Missing HTML language server") && !document.querySelector(".ide-sb-clean"), 5000, "fixed HTML with a language server warning")
+      await until(() => !html.dom.querySelector(".cm-diag-error") && !htmlProblem() && /Missing HTML language server|Missing language server for this file/.test(document.querySelector(".ide-bottom-list")?.textContent ?? "") && !document.querySelector(".ide-sb-clean"), 20000, "fixed HTML with a language server warning")
       } finally {
         host.fcgLspDiagnostics = diagnostics
       }
       return true
     `)
     return "HTML corrections clear local errors and keep the warning"
+  })
+  await check("HTML preview isolates unsaved markup and preserves the editor", async () => {
+    await page(setup + `
+      setIdeSplitTab(undefined)
+      enterIdeMode({ threadId: thread.id, path: "index.html" })
+      const view = await until(() => editor()?.state.doc.toString().includes("<main>") && editor(), 10000, "the HTML editor")
+      const markup = "<style>main{color:red}</style><main>Unsaved HTML</main>"
+      replace(view, markup)
+      const mode = (name) => [...document.querySelectorAll(".ide-buffer-bar .segment")].find((node) => node.textContent.trim() === name)
+      mode("Preview").click()
+      const preview = await until(() => document.querySelector('iframe[title="HTML preview"]'), 3000, "the HTML preview")
+      if (preview.getAttribute("sandbox") !== "" || !preview.srcdoc.includes("default-src 'none'") || !preview.srcdoc.endsWith(markup)) throw new Error("Incomplete or unisolated preview")
+      if (!view.dom.closest("[hidden]") || !preview.clientHeight) throw new Error("Expected only the preview to be visible")
+      mode("Code").click()
+      await until(() => editor() === view && view.dom.clientHeight > 0 && view.state.doc.toString() === markup, 3000, "the HTML editor with its edits")
+      return true
+    `)
+    return "Code and sandboxed Preview use the same document"
   })
   await check("Markdown preview shows unsaved edits and preserves the editor", async () => {
     await page(setup + `

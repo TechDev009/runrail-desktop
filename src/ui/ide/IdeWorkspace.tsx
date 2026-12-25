@@ -1,11 +1,15 @@
-import { AlertCircle, AlertTriangle, Check, ChevronLeft, ChevronRight, Columns2, ExternalLink, Eye, FileText, GitBranch, GitFork, History, Layers, MessageSquarePlus, Pin, Play, RotateCcw, ScrollText, Search, SearchCode, Send, ShieldAlert, ShieldCheck, Sparkles, SquareTerminal, X } from "lucide-react"
+import { AlertCircle, AlertTriangle, Check, Columns2, ExternalLink, Eye, FileText, GitBranch, GitFork, History, Layers, MessageSquarePlus, Pin, Play, RotateCcw, ScrollText, Search, SearchCode, Send, ShieldAlert, ShieldCheck, Sparkles, SquareTerminal, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { confirmAction, focusComposer, startNewThread } from "../../app/actions"
+import { focusComposer, startNewThread } from "../../app/actions"
+import { knownConnections } from "../../app/connections"
+import { knownTools } from "../../app/connectionSettings"
+import { selectionProblem } from "../../app/picker"
 import { FCG_INSTALL_HINT, FCG_REPO_URL, getFcgStatus } from "../../app/fcg"
 import { isBusy } from "../../thread/reducer"
 import { followTarget } from "../../app/liveFollow"
-import { usePresence } from "./usePresence"
-import { clearIdePinnedContext, clearIdeReviewComments, closeIdeTab, formatFencedBlock, isSensitiveIdePath, openIdeBottomTab, openIdeFile, removeIdePinnedContext, removeIdeReviewComment, resolveIdeThreadId, setActiveIdeTab, setIdeDockOpen, setIdeDockWidth, setIdeFollowAgent, setIdeQuickOpen, setIdeSplitTab, setIdeTerminalOpen, toggleIdePinnedContext, useIde, type IdeBottomTab, type IdePinnedContext, type IdeTab } from "../../app/ide"
+import { describeCoverage, projectProblems, refreshProjectDiagnostics, startProjectDiagnostics, useProjectDiagnostics } from "../../app/workspaceDiagnostics"
+import { IdeFileTabs } from "./IdeFileTabs"
+import { clearIdePinnedContext, clearIdeReviewComments, formatFencedBlock, isSensitiveIdePath, openIdeBottomTab, openIdeFile, removeIdePinnedContext, removeIdeReviewComment, resolveIdeThreadId, setIdeDockOpen, setIdeDockWidth, setIdeFollowAgent, setIdeQuickOpen, setIdeSplitTab, setIdeTerminalOpen, useIde, type IdeBottomTab, type IdePinnedContext, type IdeTab } from "../../app/ide"
 import { logIde, useIdeLogs } from "../../app/ideLogs"
 import { installIdeAutoVerifyHook, listRewindCheckpoints, openResolverDraft, protectedPathHits, runIdeAdversarialReview, runIdeVerification, scanSemanticConflicts, toggleIdeSwarmBoard, useIdeSwarm, type SemanticConflict } from "../../app/ideSwarm"
 import { openRewind } from "../../app/rewind"
@@ -14,7 +18,6 @@ import { resetVerificationRetries, setVerifyBeforeDone, useTestingMode } from ".
 import { getHost, toHostError } from "../../host"
 import type { FcgLspDiagnostic, FcgLspStatus } from "../../host/types"
 import { basename, shortcut } from "../../lib/format"
-import { type GitEntry } from "../../protocol/schemas"
 import { Button, cx, EmptyState, IconButton, Modal, Resizer, Spinner, StatusIcon } from "../common"
 import { useGit, useProject, useThread } from "../hooks"
 
@@ -44,19 +47,22 @@ const EMPTY_DIAGNOSTICS: readonly FcgLspDiagnostic[] = []
 
 function useTabRoot(tab: IdeTab | undefined): string | undefined {
   const owner = useThread(tab?.threadId)
-  const project = useProject(owner?.projectId)
+  const project = useProject(tab?.projectId)
+  if (tab?.threadId !== undefined && (owner === undefined || owner.worktree?.id !== tab.worktreeId)) return undefined
   return project && !project.remote ? owner?.worktree?.cwd ?? project.path : undefined
 }
 
 export function IdeWorkspace() {
   const threadId = useApp((state) => resolveIdeThreadId(state))
   const thread = useThread(threadId)
-  const project = useProject(thread?.projectId ?? useApp.getState().projects[0]?.id)
+  const projectId = useApp((state) => state.layout.activeProjectId ?? state.projects[0]?.id)
+  const project = useProject(thread?.projectId ?? projectId)
   const git = useGit(threadId)
   const openTabs = useIde((state) => state.openTabs)
   const activeTabKey = useIde((state) => state.activeTabKey)
   const splitTabKey = useIde((state) => state.splitTabKey)
-  const dockOpen = useIde((state) => state.dockOpen)
+  const developer = useApp((state) => state.prefs.developer)
+  const dockOpen = useIde((state) => state.dockOpen) ?? (thread !== undefined && selectionProblem(thread, knownConnections(), developer, knownTools()) === undefined)
   const dockWidth = useIde((state) => state.dockWidth)
   const terminalOpen = useIde((state) => state.terminalOpen)
   const bottomTab = useIde((state) => state.bottomTab)
@@ -98,8 +104,6 @@ export function IdeWorkspace() {
   const logErrorCount = useIdeLogs((state) => state.entries.filter((e) => e.level === "error").length)
   const [formatOnSave, setFormatOnSave] = useState<boolean>(readFormatOnSave)
   const [outlineOpenNonce, setOutlineOpenNonce] = useState(0)
-  const [tabsCanScrollLeft, setTabsCanScrollLeft] = useState(false)
-  const [tabsCanScrollRight, setTabsCanScrollRight] = useState(false)
   const testingState = useTestingMode((state) => (threadId === undefined ? undefined : state.byThread[threadId]))
   const guardrails = useIdeSwarm((state) => state.guardrails)
   const [overlapOpen, setOverlapOpen] = useState(false)
@@ -111,7 +115,6 @@ export function IdeWorkspace() {
   const [semanticScanned, setSemanticScanned] = useState(false)
   const [followPulseNonce, setFollowPulseNonce] = useState(0)
 
-  const tabsScrollRef = useRef<HTMLDivElement>(null)
   const overlapBoxRef = useRef<HTMLDivElement>(null)
   const verifyBoxRef = useRef<HTMLDivElement>(null)
   const rewindBoxRef = useRef<HTMLDivElement>(null)
@@ -160,16 +163,6 @@ export function IdeWorkspace() {
   const callsSeqRef = useRef(0)
   const lastCallsQueryRef = useRef<{ readonly path: string; readonly line: number; readonly col: number; readonly symbol: string } | null>(null)
 
-  const updateTabsScroll = useCallback((): void => {
-    const el = tabsScrollRef.current
-    if (el === null) {
-      setTabsCanScrollLeft(false)
-      setTabsCanScrollRight(false)
-      return
-    }
-    setTabsCanScrollLeft(el.scrollLeft > 2)
-    setTabsCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 2)
-  }, [])
 
   const activeTab = openTabs.find((tab) => tab.key === activeTabKey)
   const splitTab = splitTabKey !== undefined && splitTabKey !== activeTabKey ? openTabs.find((tab) => tab.key === splitTabKey) : undefined
@@ -177,11 +170,27 @@ export function IdeWorkspace() {
   const splitRoot = useTabRoot(splitTab)
   const primary = primaryReport?.key === activeTab?.key ? primaryReport : undefined
   const secondary = splitReport?.key === splitTab?.key ? splitReport : undefined
-  const visibleSplit = splitTab?.threadId === activeTab?.threadId ? secondary : undefined
-  const diagnostics = [...(primary?.items ?? []), ...(visibleSplit?.items ?? [])]
-  const diagnosticError = primary?.error ?? visibleSplit?.error
-  const checking = primary?.pending || visibleSplit?.pending
+  const visibleSplit = splitTab?.projectId === activeTab?.projectId && splitTab?.threadId === activeTab?.threadId ? secondary : undefined
   const workspaceRoot = project && project.remote === undefined ? thread?.worktree?.cwd ?? project.path : undefined
+  useEffect(() => {
+    if (workspaceRoot && fcgEnabled) return startProjectDiagnostics(workspaceRoot)
+  }, [workspaceRoot, fcgEnabled])
+  const workspace = useProjectDiagnostics((state) => state.connection?.root === workspaceRoot ? state : undefined)
+  const progress = workspace?.page
+  const diagnostics = useMemo(() => {
+    const buffers = new Map<string, readonly FcgLspDiagnostic[]>()
+    if (activeTab && primary && primaryRoot === workspaceRoot) buffers.set(activeTab.path, primary.items)
+    if (splitTab && visibleSplit && splitRoot === workspaceRoot) buffers.set(splitTab.path, visibleSplit.items)
+    return projectProblems(workspace?.rows ?? new Map(), buffers)
+  }, [workspace?.rows, primary, primaryRoot, activeTab, visibleSplit, splitRoot, splitTab, workspaceRoot])
+  const diagnosticError = primary?.error ?? visibleSplit?.error
+  const checking = primary?.pending || visibleSplit?.pending || progress?.scanning
+  const coverage = progress ? describeCoverage(progress) || undefined : undefined
+  useEffect(() => {
+    if (!workspace?.connection || !activeChangesCount) return
+    const timer = window.setTimeout(() => refreshProjectDiagnostics(workspaceRoot), 300)
+    return () => window.clearTimeout(timer)
+  }, [workspace?.connection, workspaceRoot, activeChangesCount])
 
   const changedPaths = useMemo(
     () => (git.status?.entries ?? []).filter((e) => e.index !== "D" && e.worktree !== "D" && !isSensitiveIdePath(e.path)).map((e) => e.path),
@@ -288,7 +297,6 @@ export function IdeWorkspace() {
     }
   }, [overlapOpen])
 
-  const tabAgents = usePresence(project?.id, undefined, workspaceRoot)
   const followSignature = useApp((state) => {
     const timeline = threadId === undefined ? undefined : state.runtime[threadId]?.timeline
     const target = !followAgent || timeline === undefined || !isBusy(timeline) ? undefined : followTarget(timeline, workspaceRoot)
@@ -401,7 +409,7 @@ export function IdeWorkspace() {
       if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.altKey) return
       const key = event.key.toLowerCase()
       if (key === "f") {
-        if (threadId === undefined) return
+        if (project === undefined) return
         event.preventDefault()
         setIdeQuickOpen(true)
       } else if (key === "o") {
@@ -412,7 +420,7 @@ export function IdeWorkspace() {
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [threadId, activeTab])
+  }, [project, activeTab])
 
   // Garbage-collect orphaned unsaved drafts whenever tabs are evicted or closed.
   useEffect(() => {
@@ -423,28 +431,11 @@ export function IdeWorkspace() {
   }, [openTabs])
 
   useEffect(() => {
-    const el = tabsScrollRef.current
-    if (el === null) return
-    updateTabsScroll()
-    const observer = new ResizeObserver(updateTabsScroll)
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [openTabs.length, updateTabsScroll])
-
-  useEffect(() => {
-    const el = tabsScrollRef.current
-    if (el === null || activeTabKey === undefined) return
-    const activeEl = el.querySelector<HTMLElement>(".ide-tab.is-active")
-    activeEl?.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" })
-    window.requestAnimationFrame(updateTabsScroll)
-  }, [activeTabKey, openTabs.length, updateTabsScroll])
-
-  useEffect(() => {
     setRenameTarget(null)
   }, [activeTab?.key])
 
   useEffect(() => {
-    if (workspaceRoot === undefined) {
+    if (workspaceRoot === undefined || !fcgEnabled) {
       setLspStatus(null)
       setFcgAvailable(null)
       return
@@ -472,7 +463,7 @@ export function IdeWorkspace() {
     return () => {
       live = false
     }
-  }, [workspaceRoot])
+  }, [workspaceRoot, fcgEnabled])
 
   const fcgMissing = !fcgEnabled || fcgAvailable === false
 
@@ -544,184 +535,59 @@ export function IdeWorkspace() {
     [workspaceRoot],
   )
 
-  const requestCloseTab = (tab: IdeTab): void => {
-    if (!tab.dirty) {
-      unsavedIdeDrafts.delete(tab.key)
-      closeIdeTab(tab.key)
-      return
-    }
-    confirmAction({
-      title: `Close ${basename(tab.path)}?`,
-      body: "Your unsaved edits to this file will be discarded.",
-      confirm: "Discard and close",
-      danger: true,
-      onConfirm: () => {
-        unsavedIdeDrafts.delete(tab.key)
-        closeIdeTab(tab.key)
-      },
-    })
-  }
-
   const branchLabel = thread?.worktree?.branch ?? git.status?.branch ?? (project?.git ? "HEAD" : "Local")
   const errorCount = diagnostics.filter((d) => d.severity.toLowerCase() === "error").length
   const warnCount = diagnostics.filter((d) => d.severity.toLowerCase() === "warning").length
-  const gitStatusMap = useMemo(() => {
-    const map = new Map<string, GitEntry>()
-    for (const entry of git.status?.entries ?? []) map.set(entry.path, entry)
-    return map
-  }, [git.status?.entries])
-  const tabGitClass = (entry: GitEntry | undefined): string | undefined => {
-    if (entry === undefined) return undefined
-    if (entry.conflicted) return "change-U"
-    if (entry.untracked) return "change-U"
-    const code = entry.index !== "." && entry.index !== " " ? entry.index : entry.worktree
-    if (code === "A") return "change-A"
-    if (code === "D") return "change-D"
-    if (code === "R") return "change-R"
-    return "change-M"
-  }
 
   return (
     <div className="ide-workspace">
-      <div className="ide-topbar" data-tauri-drag-region>
-        <div className="ide-tabs-wrap">
-          {tabsCanScrollLeft && (
-            <button
-              type="button"
-              className="ide-tabs-scroll-btn"
-              aria-label="Scroll tabs left"
-              onClick={() => tabsScrollRef.current?.scrollBy({ left: -220, behavior: "smooth" })}
-            >
-              <ChevronLeft size={14} />
-            </button>
-          )}
-          <div
-            ref={tabsScrollRef}
-            className="ide-tabs"
-            role="tablist"
-            aria-label="Open files"
-            onScroll={updateTabsScroll}
-            onWheel={(event) => {
-              const el = tabsScrollRef.current
-              if (el === null || el.scrollWidth <= el.clientWidth) return
-              if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
-                el.scrollLeft += event.deltaY
-                event.preventDefault()
-              }
-            }}
-          >
-            {openTabs.map((tab) => {
-              const sensitive = isSensitiveIdePath(tab.path)
-              const isPinned = !sensitive && pinnedContext.some((p) => p.kind === "file" && p.path === tab.path)
-              return (
-                <div
-                  key={tab.key}
-                  role="tab"
-                  aria-selected={tab.key === activeTabKey}
-                  className={cx("ide-tab", tab.key === activeTabKey && "is-active")}
-                  title={tab.path}
-                >
-                  <button
-                    type="button"
-                    className="ide-tab-btn"
-                    onClick={() => {
-                      if (followAgent && tab.key !== activeTabKey) {
-                        setIdeFollowAgent(false)
-                        toast("info", "Paused Follow-the-Agent.")
-                      }
-                      setActiveIdeTab(tab.key)
-                    }}
-                  >
-                    <FileText size={13} className="ide-tab-icon" />
-                    <span className={cx("ide-tab-label", tabGitClass(gitStatusMap.get(tab.path)))}>{basename(tab.path)}</span>
-                    {tabAgents.get(tab.path)?.map((agent) => (
-                      <span key={agent.key} role="img" aria-label={`${agent.title} is in this file`} title={`${agent.title} (${agent.toolName})`} className={cx("ide-presence-dot", `is-c${String(agent.colorIndex)}`)} />
-                    ))}
-                    {tab.dirty && <span className="ide-tab-dirty" aria-label="Unsaved changes" />}
-                  </button>
-                  {!sensitive && (
-                    <button
-                      type="button"
-                      className={cx("ide-tab-pin", isPinned && "is-pinned")}
-                      title={isPinned ? `Unpin ${basename(tab.path)} from Agent context` : `Pin ${basename(tab.path)} to Agent context`}
-                      aria-label={isPinned ? `Unpin ${basename(tab.path)}` : `Pin ${basename(tab.path)}`}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        const res = toggleIdePinnedContext(tab.threadId, { kind: "file", label: basename(tab.path), path: tab.path })
-                        if (res === "limit") toast("info", "Pinned context limit reached (12 items).")
-                      }}
-                    >
-                      <Pin size={11} />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="ide-tab-close"
-                    aria-label={`Close ${basename(tab.path)}`}
-                    onClick={() => requestCloseTab(tab)}
-                  >
-                    <X size={12} />
-                  </button>
-                </div>
-              )
-            })}
-          </div>
-          {tabsCanScrollRight && (
-            <button
-              type="button"
-              className="ide-tabs-scroll-btn"
-              aria-label="Scroll tabs right"
-              onClick={() => tabsScrollRef.current?.scrollBy({ left: 220, behavior: "smooth" })}
-            >
-              <ChevronRight size={14} />
-            </button>
-          )}
-        </div>
-
-        <div className="ide-topbar-actions">
-          <IconButton
-            label={swarmBoardOpen ? "Back to Editor" : "Swarm Mission Control"}
-            size="sm"
-            active={swarmBoardOpen}
-            disabled={project === undefined}
-            onClick={toggleIdeSwarmBoard}
-          >
-            <Layers size={14} />
-          </IconButton>
-          <IconButton
-            label="Quick Open files & symbols"
-            kbd="mod+p"
-            size="sm"
-            active={quickOpen}
-            disabled={threadId === undefined}
-            onClick={() => setIdeQuickOpen(!quickOpen)}
-          >
-            <Search size={14} />
-          </IconButton>
-          <IconButton
-            label={
-              splitTab !== undefined
-                ? "Close split editor"
-                : openTabs.length < 2
-                  ? "Open a second file to split editor"
-                  : "Split editor side-by-side"
+      <IdeFileTabs
+        projectId={project?.id}
+        workspaceRoot={workspaceRoot}
+        entries={git.status?.entries}
+      >
+        <IconButton
+          label={swarmBoardOpen ? "Back to Editor" : "Swarm Mission Control"}
+          size="sm"
+          active={swarmBoardOpen}
+          disabled={project === undefined}
+          onClick={toggleIdeSwarmBoard}
+        >
+          <Layers size={14} />
+        </IconButton>
+        <IconButton
+          label="Quick Open files & symbols"
+          kbd="mod+p"
+          size="sm"
+          active={quickOpen}
+          disabled={project === undefined}
+          onClick={() => setIdeQuickOpen(!quickOpen)}
+        >
+          <Search size={14} />
+        </IconButton>
+        <IconButton
+          label={
+            splitTab !== undefined
+              ? "Close split editor"
+              : openTabs.length < 2
+                ? "Open a second file to split editor"
+                : "Split editor side-by-side"
+          }
+          size="sm"
+          active={splitTab !== undefined}
+          disabled={splitTab === undefined && openTabs.length < 2}
+          onClick={() => {
+            if (splitTab !== undefined) {
+              setIdeSplitTab(undefined)
+              return
             }
-            size="sm"
-            active={splitTab !== undefined}
-            disabled={splitTab === undefined && openTabs.length < 2}
-            onClick={() => {
-              if (splitTab !== undefined) {
-                setIdeSplitTab(undefined)
-                return
-              }
-              const other = openTabs.find((tab) => tab.key !== activeTabKey)
-              if (other !== undefined) setIdeSplitTab(other.key)
-            }}
-          >
-            <Columns2 size={14} />
-          </IconButton>
-        </div>
-      </div>
+            const other = openTabs.find((tab) => tab.key !== activeTabKey)
+            if (other !== undefined) setIdeSplitTab(other.key)
+          }}
+        >
+          <Columns2 size={14} />
+        </IconButton>
+      </IdeFileTabs>
 
       <div className="ide-stage">
         <div className="ide-editor-column">
@@ -780,7 +646,10 @@ export function IdeWorkspace() {
                 Pick a file from the left tree, press {shortcut("mod+p")} to quick-open files or @symbols, or keep editing alongside your active Agent thread on the right.
                 {threadId === undefined && project !== undefined && (
                   <div className="empty-actions">
-                    <Button variant="primary" size="sm" onClick={() => startNewThread(project.id)}>
+                    <Button variant="primary" size="sm" onClick={() => {
+                      setIdeDockOpen(true)
+                      startNewThread(project.id)
+                    }}>
                       New thread in {project.name}
                     </Button>
                   </div>
@@ -792,7 +661,6 @@ export function IdeWorkspace() {
                   <IdeCodeBuffer
                     key={activeTab.key}
                     tab={activeTab}
-                    projectId={thread?.projectId}
                     workspaceRoot={primaryRoot}
                     diagnostics={primary?.items ?? EMPTY_DIAGNOSTICS}
                     formatOnSave={formatOnSave}
@@ -809,7 +677,6 @@ export function IdeWorkspace() {
                   <IdeCodeBuffer
                     key={splitTab.key}
                     tab={splitTab}
-                    projectId={thread?.projectId}
                     workspaceRoot={splitRoot}
                     diagnostics={secondary?.items ?? EMPTY_DIAGNOSTICS}
                     formatOnSave={formatOnSave}
@@ -826,7 +693,6 @@ export function IdeWorkspace() {
               <IdeCodeBuffer
                 key={activeTab.key}
                 tab={activeTab}
-                projectId={thread?.projectId}
                 workspaceRoot={primaryRoot}
                 diagnostics={primary?.items ?? EMPTY_DIAGNOSTICS}
                 formatOnSave={formatOnSave}
@@ -841,8 +707,10 @@ export function IdeWorkspace() {
             )}
           </div>
 
-          {terminalOpen && threadId !== undefined && (
+          {terminalOpen && project && (threadId !== undefined || bottomTab === "problems") && (
             <IdeBottomPanel
+              projectId={project.id}
+              projectStatus={progress ? `${progress.checked}/${progress.total} files checked${coverage ? " · " + coverage : ""}` : undefined}
               threadId={threadId}
               height={terminalHeight}
               activeTab={bottomTab}
@@ -920,15 +788,15 @@ export function IdeWorkspace() {
             <span>{branchLabel}</span>
           </span>
           <span className="ide-sb-divider" aria-hidden />
-          {activeTab !== undefined && (
+          {(activeTab || progress) && (
             <button
               type="button"
               className="ide-sb-btn"
-              title="Open Problems"
+              title={coverage ?? "Open Problems"}
               onClick={() => openIdeBottomTab("problems")}
             >
-              {errorCount === 0 && warnCount === 0 && diagnosticError ? (
-                <span className="ide-sb-warn" title={diagnosticError}><AlertTriangle size={12} /> Diagnostics</span>
+              {errorCount === 0 && warnCount === 0 && (diagnosticError || coverage) ? (
+                <span className="ide-sb-warn" title={diagnosticError ?? coverage}><AlertTriangle size={12} /> Diagnostics</span>
               ) : errorCount === 0 && warnCount === 0 && checking ? (
                 <Spinner size={12} />
               ) : errorCount === 0 && warnCount === 0 ? (
@@ -967,10 +835,10 @@ export function IdeWorkspace() {
           ) : (
             <span
               className={cx("ide-sb-btn", "ide-sb-lsp", lspStatus?.available && "is-ready")}
-              title={lspStatus?.available ? `FCG LSP · ${String(lspStatus.active_servers ?? 0)} active` : "FCG Graph"}
+              title={lspStatus?.available ? `FCG LSP · ${String(progress?.servers ?? lspStatus.active_servers ?? 0)} active` : "FCG Graph"}
             >
               <span className="ide-status-dot" />
-              <span>{lspStatus?.available ? "FCG LSP" : "FCG Graph"}</span>
+              <span>{progress?.scanning ? `Checking ${progress.checked + progress.skipped}/${progress.total}` : lspStatus?.available ? "FCG LSP" : "FCG Graph"}</span>
             </span>
           )}
           {(worktreeOverlaps.length > 0 || (changedPaths.length > 0 && siblingChanges.length > 0)) && (
@@ -1321,7 +1189,7 @@ export function IdeWorkspace() {
                   title="Problems"
                   aria-label="Problems"
                   aria-pressed={terminalOpen && bottomTab === "problems"}
-                  disabled={threadId === undefined}
+                  disabled={project === undefined}
                   onClick={() => togglePanel("problems")}
                 >
                   <AlertCircle size={14} />
@@ -1389,7 +1257,7 @@ export function IdeWorkspace() {
         </div>
       </footer>
 
-      {quickOpen && threadId !== undefined && <IdeQuickOpen threadId={threadId} projectId={thread?.projectId} workspaceRoot={workspaceRoot} />}
+      {quickOpen && project !== undefined && <IdeQuickOpen threadId={threadId} projectId={project.id} workspaceRoot={workspaceRoot} />}
 
       {fcgDialogOpen && (
         <Modal

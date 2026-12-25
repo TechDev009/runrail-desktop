@@ -170,6 +170,7 @@ const COMMANDS: &[&str] = &[
     "fcg_cycles",
     "fcg_boundaries",
     "fcg_lsp_status",
+    "fcg_lsp_workspace",
     "fcg_lsp_definition",
     "fcg_lsp_references",
     "fcg_lsp_hover",

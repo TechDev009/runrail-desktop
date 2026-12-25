@@ -25,8 +25,8 @@ import { get, set, useApp } from "../src/app/store"
 import { sanitizeLspText } from "../src/ui/inspector/codeEditor"
 import { languageFor } from "../src/ui/inspector/editor/languages"
 import { diagnosticsField, setDiagnosticsEffect, syntaxDiagnostics } from "../src/ui/inspector/editor/lspExtensions"
-import { isIdeMarkdownPath } from "../src/ui/ide/workspace/shared"
-import { parseDiagnostics } from "../src/ui/ide/workspace/useBufferDiagnostics"
+import { isIdeHtmlPath, isIdeMarkdownPath } from "../src/ui/ide/workspace/shared"
+import { createBufferDiagnostics, parseDiagnostics, type BufferDiagnostics } from "../src/ui/ide/workspace/useBufferDiagnostics"
 
 const PROJECT: Project = { id: "p1", path: "/code/app", name: "app", git: true, addedAt: 1 }
 const THREAD_OLD: ThreadMeta = { id: "t1", projectId: "p1", title: "Old", titled: true, createdAt: 1, updatedAt: 10, mode: "agent", permission: "ask", backend: "native" }
@@ -45,6 +45,11 @@ beforeEach(() => {
 })
 
 describe("IDE buffers", () => {
+  test("offers HTML preview for HTML documents only", () => {
+    expect(["index.html", "docs/About.HTM", "PAGE.HTML"].every(isIdeHtmlPath)).toBe(true)
+    expect(["file.html.ts", "page.vue", "icon.svg", "README.md"].some(isIdeHtmlPath)).toBe(false)
+  })
+
   test("recognizes Markdown files for preview", () => {
     expect(["docs/README.MD", "intro.markdown", "guide.mdx"].every(isIdeMarkdownPath)).toBe(true)
     expect(isIdeMarkdownPath("intro.md.ts")).toBe(false)
@@ -65,6 +70,43 @@ describe("IDE buffers", () => {
   test("only a valid empty response means no FCG problems", () => {
     expect(parseDiagnostics([], "a.ts")).toEqual([])
     expect(() => parseDiagnostics({ error: "missing server" }, "a.ts")).toThrow("invalid diagnostics")
+  })
+
+  test("waits for TypeScript's semantic update after restoring an initializer", async () => {
+    const schedule = createBufferDiagnostics()
+    const path = "src/main.tsx"
+    const broken = "const SPLASH_REMOVE_MS  1_000"
+    const fixed = "const SPLASH_REMOVE_MS = 1_000"
+    const syntax = { path, line: 1, col: 24, end_line: 1, end_col: 25, severity: "error", code: "1005", message: "',' expected." }
+    const stale = { path, line: 1, col: 7, end_line: 1, end_col: 23, severity: "error", code: "7005", message: "Variable implicitly has an 'any' type." }
+    const requests: (string | undefined)[] = []
+    const check = async (text: string) => {
+      const reports: BufferDiagnostics[] = []
+      await new Promise<void>((resolve) => {
+        const cancel = schedule({
+          key: path, path, root: PROJECT.path, text, enabled: true, truncated: false,
+          editor: { syntaxDiagnostics: async () => text === broken ? [syntax] : [] },
+          fetch: async (request) => {
+            requests.push(request.text)
+            if (request.text === broken) return [syntax]
+            return requests.filter((value) => value === fixed).length <= 2 ? [stale] : []
+          },
+          report: (result) => {
+            reports.push(result)
+            if (!result.pending) {
+              cancel()
+              resolve()
+            }
+          },
+        })
+      })
+      return reports
+    }
+    expect((await check(broken)).at(-1)?.items).toEqual([syntax])
+    const reports = await check(fixed)
+    expect(reports.flatMap((result) => result.items)).toEqual([])
+    expect(requests.slice(-3)).toEqual([fixed, fixed, fixed])
+    expect(reports.at(-1)?.error).toBeUndefined()
   })
 
   test("reports and clears HTML parser errors without a language server", async () => {
@@ -137,6 +179,38 @@ describe("IDE tab management", () => {
     closeIdeTab(keyB)
     expect(useIde.getState().activeTabKey).toBeUndefined()
     expect(useIde.getState().openTabs).toHaveLength(0)
+  })
+
+  test("closing other tabs keeps the targeted file and collapses the split", () => {
+    for (const path of ["a.ts", "b.ts", "c.ts"]) openIdeFile("t1", path)
+    const keep = ideTabKey("t1", "b.ts")
+    setIdeSplitTab(keep)
+    setIdeTabDirty(keep, true)
+    closeIdeTab(keep, "others")
+    expect(useIde.getState().openTabs.map((tab) => tab.key)).toEqual([keep])
+    expect(useIde.getState().activeTabKey).toBe(keep)
+    expect(useIde.getState().splitTabKey).toBeUndefined()
+    expect(useIde.getState().openTabs[0]?.dirty).toBe(true)
+  })
+
+  test("close all waits for one discard confirmation and leaves later tabs alone", () => {
+    for (const path of ["a.ts", "b.ts", "c.ts"]) openIdeFile("t1", path)
+    const first = ideTabKey("t1", "a.ts")
+    setIdeTabDirty(first, true)
+    setIdeTabDirty(ideTabKey("t1", "c.ts"), true)
+    closeIdeTab(first, "all")
+    const dialog = get().dialog
+    if (dialog?.kind !== "confirm") throw new Error("Expected discard confirmation")
+    expect(dialog.body).toContain("a.ts")
+    expect(dialog.body).toContain("c.ts")
+    expect(useIde.getState().openTabs).toHaveLength(3)
+    set({ dialog: undefined })
+    openIdeFile("t1", "later.ts")
+    dialog.onConfirm()
+    expect(useIde.getState().openTabs.map((tab) => tab.path)).toEqual(["later.ts"])
+    closeIdeTab(ideTabKey("t1", "later.ts"), "all")
+    expect(useIde.getState().openTabs).toHaveLength(0)
+    expect(useIde.getState().activeTabKey).toBeUndefined()
   })
 
   test("evicts oldest clean tab when hitting MAX_IDE_TABS while preserving dirty tabs", () => {

@@ -4,10 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { pickProject, startNewThread } from "../../app/actions"
 import { useFiles } from "../../app/catalog"
 import { fcgFetchOutline, sanitizeFcgQuery } from "../../app/fcg"
-import { openIdeFile, resolveIdeThreadId, setIdeSidebarTab, useIde, type IdeSidebarTab } from "../../app/ide"
+import { openIdeFile, resolveIdeThreadId, setIdeDockOpen, setIdeSidebarTab, useIde, type IdeSidebarTab } from "../../app/ide"
 import { ownerThreadsForPath, runIdeAdversarialReview, useIdeSwarm, type AgentPresence } from "../../app/ideSwarm"
+import { problemCounts, projectProblems, useProjectDiagnostics } from "../../app/workspaceDiagnostics"
 import { usePresence } from "./usePresence"
-import { get, openThread, useApp } from "../../app/store"
+import { get, openThread, setLayout, useApp } from "../../app/store"
 import { getHost } from "../../host"
 import type { FcgFindHit, FcgLspSymbol, FcgOutlineEntry } from "../../host/types"
 import { basename } from "../../lib/format"
@@ -35,6 +36,12 @@ function gitLetter(entry: GitEntry | undefined): { readonly letter: string; read
 
 const ROW_HEIGHT = 26
 
+function ProblemBadge({ count }: { count?: { errors: number; warnings: number } }) {
+  if (!count) return null
+  const label = `${count.errors} errors, ${count.warnings} warnings`
+  return <span className={cx("ide-diag-icon", count.errors ? "is-error" : "is-warning")} title={label} aria-label={label}>{count.errors + count.warnings}</span>
+}
+
 export function IdeSidebar() {
   const projects = useApp((state) => state.projects)
   const threads = useApp((state) => state.threads)
@@ -47,12 +54,13 @@ export function IdeSidebar() {
   const runtime = useMemo(() => get().runtime, [statusSig])
   const threadId = useApp((state) => resolveIdeThreadId(state))
   const thread = useThread(threadId)
-  const project = useProject(thread?.projectId ?? projects[0]?.id)
+  const activeProjectId = useApp((state) => state.layout.activeProjectId)
+  const project = useProject(thread?.projectId ?? activeProjectId ?? projects[0]?.id)
   const sidebarTab = useIde((state) => state.sidebarTab)
   const git = useGit(threadId)
   const changedCount = git.status?.entries.length ?? 0
 
-  if (projects.length === 0) {
+  if (project === undefined) {
     return (
       <div className="sidebar-scroll">
         <button type="button" className="sidebar-empty" onClick={() => void pickProject()}>
@@ -74,10 +82,14 @@ export function IdeSidebar() {
     pickerItems.push({ id: `head:${item.id}`, heading: item.name })
     if (projectThreads.length === 0) {
       pickerItems.push({
-        id: `new:${item.id}`,
-        label: "Start thread to edit files",
-        icon: <SquarePen size={13} />,
-        onSelect: () => startNewThread(item.id),
+        id: `files:${item.id}`,
+        label: "Browse files",
+        icon: <Folder size={13} />,
+        checked: threadId === undefined && item.id === project.id,
+        onSelect: () => {
+          setLayout({ activeThreadId: undefined, activeProjectId: item.id })
+          setIdeSidebarTab("files")
+        },
       })
     } else {
       for (const t of projectThreads) {
@@ -154,23 +166,24 @@ export function IdeSidebar() {
         })}
       </div>
 
-      {threadId === undefined ? (
-        <div className="ide-sidebar-empty">
-          <p className="muted">Start a thread in {project?.name ?? "this project"} to browse and edit files through Runrail’s workspace engine.</p>
-          {project !== undefined && (
-            <Button size="sm" variant="primary" icon={<SquarePen size={13} />} onClick={() => startNewThread(project.id)}>
-              New thread
-            </Button>
-          )}
-        </div>
-      ) : sidebarTab === "files" ? (
-        <IdeFilesTab threadId={threadId} projectId={thread?.projectId} projectRoot={project?.path} gitEntries={git.status?.entries ?? []} />
+      {sidebarTab === "files" ? (
+        <IdeFilesTab key={threadId ?? project.id} threadId={threadId} projectId={project.id} projectRoot={workspaceRoot} gitEntries={git.status?.entries ?? []} />
       ) : sidebarTab === "search" ? (
-        <IdeSearchTab threadId={threadId} workspaceRoot={workspaceRoot} />
-      ) : sidebarTab === "git" ? (
+        <IdeSearchTab threadId={threadId} projectId={project.id} workspaceRoot={workspaceRoot} />
+      ) : sidebarTab === "outline" ? (
+        <IdeOutlineTab workspaceRoot={workspaceRoot} />
+      ) : threadId !== undefined ? (
         <IdeGitTab threadId={threadId} workspaceRoot={workspaceRoot} entries={git.status?.entries ?? []} />
       ) : (
-        <IdeOutlineTab threadId={threadId} workspaceRoot={workspaceRoot} />
+        <div className="ide-sidebar-empty">
+          <p className="muted">Start a thread to review Git changes.</p>
+          <Button size="sm" variant="primary" icon={<SquarePen size={13} />} onClick={() => {
+              setIdeDockOpen(true)
+              startNewThread(project.id)
+            }}>
+            New thread
+          </Button>
+        </div>
       )}
     </div>
   )
@@ -182,8 +195,8 @@ function IdeFilesTab({
   projectRoot,
   gitEntries,
 }: {
-  readonly threadId: string
-  readonly projectId?: string
+  readonly threadId: string | undefined
+  readonly projectId: string
   readonly projectRoot?: string
   readonly gitEntries: readonly GitEntry[]
 }) {
@@ -191,6 +204,8 @@ function IdeFilesTab({
   const allThreads = useApp((state) => state.threads)
   const scopesByThread = useIdeSwarm((state) => state.scopesByThread)
   const hasAnyScopes = useMemo(() => Object.values(scopesByThread).some((s) => s.length > 0), [scopesByThread])
+  const problemRows = useProjectDiagnostics((state) => state.connection?.root === projectRoot ? state.rows : undefined)
+  const counts = useMemo(() => problemCounts(problemRows ? projectProblems(problemRows, new Map()) : []), [problemRows])
   const presenceMap = usePresence(projectId, undefined, projectRoot)
   const presenceDirs = useMemo(() => {
     const dirs = new Map<string, AgentPresence>()
@@ -214,7 +229,7 @@ function IdeFilesTab({
   const scrollRef = useRef<HTMLDivElement>(null)
   const { allEntries, tree, loadingDirs, loadedDirs, loadDir, resetAndReload } = useLazyFileTree({
     threadId,
-    ...(projectId === undefined ? {} : { projectId }),
+    projectId,
     entries: files.entries,
     reload: files.reload,
   })
@@ -251,7 +266,7 @@ function IdeFilesTab({
 
   const { matches, searching } = useFileSearch({
     threadId,
-    ...(projectId === undefined ? {} : { projectId }),
+    projectId,
     query: debounced,
     truncated: files.truncated,
     localEntries: allEntries,
@@ -303,7 +318,7 @@ function IdeFilesTab({
                 event.stopPropagation()
                 setQuery("")
               } else if (event.key === "Enter" && matches !== undefined && matches[0] !== undefined) {
-                openIdeFile(threadId, matches[0].path)
+                openIdeFile({ threadId, projectId }, matches[0].path)
               }
             }}
           />
@@ -343,9 +358,10 @@ function IdeFilesTab({
                 ? ownerThreadsForPath(projectId, entry.path, allThreads, scopesByThread).filter((o) => o.threadId !== threadId)
                 : []
               return (
-                <button key={entry.path} type="button" className={cx("ide-tree-row", active && "is-active")} onClick={() => openIdeFile(threadId, entry.path)} title={entry.path}>
+                <button key={entry.path} type="button" className={cx("ide-tree-row", active && "is-active")} onClick={() => openIdeFile({ threadId, projectId }, entry.path)} title={entry.path}>
                   <FileText size={13} className="ide-tree-icon" />
                   <span className={cx("ide-tree-name", letter !== undefined && `change-${letter.letter}`)}>{basename(entry.path)}</span>
+                  <ProblemBadge count={counts.get(entry.path)} />
                   {siblingOwners.length > 0 && (
                     <span className="ide-tree-lock" title={`Soft-locked by ${siblingOwners.map((o) => `${o.title} (${o.pattern})`).join(", ")}`}>
                       <Lock size={10} />
@@ -414,7 +430,7 @@ function IdeFilesTab({
                     className={cx("ide-tree-row", "virtual-row", active && "is-active")}
                     style={{ top: item.start, paddingLeft: 8 + depth * 13 }}
                     title={node.path}
-                    onClick={() => (node.type === "directory" ? toggleDir(node) : openIdeFile(threadId, node.path))}
+                    onClick={() => (node.type === "directory" ? toggleDir(node) : openIdeFile({ threadId, projectId }, node.path))}
                   >
                     {node.type === "directory" ? (
                       <>
@@ -434,6 +450,7 @@ function IdeFilesTab({
                       </>
                     )}
                     <span className={cx("ide-tree-name", dirty && "is-dirty", letter !== undefined && `change-${letter.letter}`)}>{node.name}</span>
+                  <ProblemBadge count={counts.get(node.path)} />
                     {siblingOwners.length > 0 && (
                       <span className="ide-tree-lock" title={`Soft-locked by ${siblingOwners.map((o) => `${o.title} (${o.pattern})`).join(", ")}`}>
                         <Lock size={10} />
@@ -461,7 +478,7 @@ function IdeFilesTab({
   )
 }
 
-function IdeSearchTab({ threadId, workspaceRoot }: { readonly threadId: string; readonly workspaceRoot?: string }) {
+function IdeSearchTab({ threadId, projectId, workspaceRoot }: { readonly threadId: string | undefined; readonly projectId: string; readonly workspaceRoot?: string }) {
   const [query, setQuery] = useState("")
   const debounced = useDebounced(query, 180)
   const [hits, setHits] = useState<readonly FcgFindHit[]>([])
@@ -541,7 +558,7 @@ function IdeSearchTab({ threadId, workspaceRoot }: { readonly threadId: string; 
             if (path === undefined) return null
             const line = hit.line_start ?? hit.line
             return (
-              <button key={`${path}:${String(line ?? index)}:${index}`} type="button" className="ide-sym-row" title={path} onClick={() => openIdeFile(threadId, path, line)}>
+              <button key={`${path}:${String(line ?? index)}:${index}`} type="button" className="ide-sym-row" title={path} onClick={() => openIdeFile({ threadId, projectId }, path, line)}>
                 <span className="ide-sym-kind">{hit.kind ?? "hit"}</span>
                 <span className="ide-sym-main">
                   <span className="ide-sym-name">{hit.symbol ?? basename(path)}</span>
@@ -602,7 +619,7 @@ function IdeGitTab({ threadId, workspaceRoot, entries }: { readonly threadId: st
   )
 }
 
-function IdeOutlineTab({ threadId, workspaceRoot }: { readonly threadId: string; readonly workspaceRoot?: string }) {
+function IdeOutlineTab({ workspaceRoot }: { readonly workspaceRoot?: string }) {
   const activeTab = useIde((state) => state.openTabs.find((t) => t.key === state.activeTabKey))
   const [symbols, setSymbols] = useState<readonly { readonly name: string; readonly kind: string; readonly line: number }[]>([])
   const [loading, setLoading] = useState(false)
@@ -655,7 +672,7 @@ function IdeOutlineTab({ threadId, workspaceRoot }: { readonly threadId: string;
           <div className="sidebar-note">No symbols returned for this file.</div>
         ) : (
           symbols.map((sym, index) => (
-            <button key={`${sym.name}:${String(sym.line)}:${index}`} type="button" className="ide-sym-row" onClick={() => openIdeFile(threadId, activeTab.path, sym.line)}>
+            <button key={`${sym.name}:${String(sym.line)}:${index}`} type="button" className="ide-sym-row" onClick={() => openIdeFile(activeTab, activeTab.path, sym.line)}>
               <span className="ide-sym-kind">{sym.kind}</span>
               <span className="ide-sym-name">{sym.name}</span>
               <span className="ide-sym-line">:{sym.line}</span>

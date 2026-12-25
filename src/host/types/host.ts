@@ -20,7 +20,15 @@ import type {
   TestingRunResponse, WakeServiceStatus,
 } from "./extensions"
 
+export type WorkspaceLspRequest =
+  | { action: "open" }
+  | { action: "read"; session: string; since: number }
+  | { action: "close" | "refresh"; session: string }
+  | { action: "didChange" | "didOpen"; session: string; path: string; documentVersion: number; text: string; fromDisk: boolean }
+  | { action: "didSave" | "didClose"; session: string; path: string; documentVersion: number }
+
 export interface Host {
+  fcgLspWorkspace?(root: string, input: WorkspaceLspRequest, onEvent?: () => void): Promise<unknown>
   readonly kind: "tauri" | "preview"
   info(): Promise<HostInfo>
   fcgStatus?(root: string): Promise<FcgStatus>

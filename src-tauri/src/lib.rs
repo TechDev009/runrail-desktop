@@ -2088,6 +2088,19 @@ async fn fcg_affected(
 }
 
 #[tauri::command]
+async fn fcg_lsp_workspace(
+    state: State<'_, Arc<fcg::FcgLspPool>>,
+    root: String,
+    input: Value,
+    on_event: Channel<()>,
+) -> BridgeResult<Value> {
+    let pool = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || pool.workspace(&root, input, Some(on_event)))
+        .await
+        .map_err(|_| BridgeError::new("FCG_LSP_TASK_FAILED", "workspace diagnostics failed"))?
+}
+
+#[tauri::command]
 async fn fcg_lsp_status(
     state: State<'_, Arc<fcg::FcgLspPool>>,
     root: String,
@@ -2817,6 +2830,7 @@ let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cw
             fcg_cycles,
             fcg_boundaries,
             fcg_lsp_status,
+            fcg_lsp_workspace,
             fcg_lsp_definition,
             fcg_lsp_references,
             fcg_lsp_hover,

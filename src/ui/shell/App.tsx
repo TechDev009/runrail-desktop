@@ -11,7 +11,7 @@ import { showYard } from "../../app/yardNav"
 import { pendingQuestionQueue } from "../../app/pendingQuestions"
 import { readWaiting, REVIEWS_BADGE_MS } from "../../app/reviews"
 import { sidebarModel, steppedThread } from "../../app/sidebar"
-import { get, openThread, set, setLayout, toast, useApp } from "../../app/store"
+import { get, openThread, set, setLayout, useApp } from "../../app/store"
 import { MEDIUM, NARROW } from "../../app/overlays"
 import { setTrayOpen, useTray } from "../../app/triage"
 import { menuKey, toggleFullscreen, type MenuKey } from "../../app/windowKeys"
@@ -354,7 +354,7 @@ function run(id: ShortcutId): void {
       return
     case "files":
       if (state.layout.workspaceMode === "ide") {
-        if (threadId !== undefined) setIdeQuickOpen(!useIde.getState().quickOpen)
+        if (state.projects.length > 0) setIdeQuickOpen(!useIde.getState().quickOpen)
         return
       }
       if (threadId === undefined) return
@@ -398,8 +398,7 @@ function run(id: ShortcutId): void {
         const ide = useIde.getState()
         const active = ide.openTabs.find((tab) => tab.key === ide.activeTabKey)
         if (active !== undefined) {
-          if (active.dirty) toast("info", "Save or close the modified tab from the tab bar.")
-          else closeIdeTab(active.key)
+          closeIdeTab(active.key)
           return
         }
       }

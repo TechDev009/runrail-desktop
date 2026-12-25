@@ -3,11 +3,14 @@
 Everything Runrail Desktop does, area by area. The [README](../README.md) has the short version,
 and the experimental features are listed there.
 
+Some language servers, including Java and Kotlin, can run project code. To enable them for a checkout you trust, launch Runrail with `RUNRAIL_FCG_TRUSTED_ROOT` set to that checkout's absolute path. Sibling worktrees need their own trust decision.
+
 | Area | Features |
 | --- | --- |
 | First run | A splash with the app's icon while it loads, then setup: turn on the coding tools you use (each runs with the login it already has), choose whether Runrail reads your Claude Code and Codex plan limits (it never does unasked, and Settings can turn it off), set how much agents do on their own, and bring MCP servers and instructions over from your other tools. Settings, General runs it again. Before any project is added, the welcome screen offers Open a folder, New app, and Quick chat's shortcut, and each tool's state. |
 | Threads | Projects and threads in the sidebar with live status, search, rename, keyboard switching. Pinned threads, from any project, sit in one list above the projects. Archiving says so, with Undo; the Archived row at the sidebar's foot lists archived threads by project to search, open, restore, or delete forever (after you confirm). A git bar over the composer names the repository and the branch from a new thread's first moment, then fills in the checkout's changes, the pull request with its checks, and one push or pull button. History is restored from the engine after a restart. |
 | IDE | A project workspace with multi-tab editors, split panes, Quick Open for files and symbols, project search, and Git views. CodeMirror editors support language-aware diagnostics, navigation, completion, formatting, and rename previews through FCG. Terminals, output logs, breadcrumbs, auto-save, and live project sync keep common coding work beside the agent threads. |
+| Project diagnostics | Opening the IDE starts FCG for the selected local project or thread worktree, even without a running agent. Problems and file badges include unopened files as the scan progresses. Selecting a problem opens its location. The panel reports skipped files and unavailable servers. Older FCG builds fall back to checks on open files. |
 | Managed daemon | Start and monitor the local Runrail daemon from the desktop app, with its state surfaced alongside project work. |
 | Bots | Persistent, project-scoped agents with their own `SOUL.md` instructions and isolated `bot:<id>` memory. View bots and their runs from the Bots area. |
 | GitHub Issues | Browse and filter issues for a GitHub-connected project, then read, create, edit, and comment through your own `gh` sign-in. |
