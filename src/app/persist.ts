@@ -165,6 +165,7 @@ export interface ThreadMeta {
   /** When it was last archived; one archived before this was kept goes by `updatedAt`. */
   readonly archivedAt?: number
   readonly pinned?: boolean
+  readonly settled?: boolean
   readonly lastStatus?: ThreadStatus
   readonly unread?: boolean
   /**
@@ -470,9 +471,8 @@ export const MAX_SEASONS = 32
 export const MAX_QUEST_FILE_BYTES = 32 * 1024
 export const MAX_XP = 10_000_000
 
-/** How the sidebar lists threads: under their projects, or all together by time. */
 export interface SidebarView {
-  readonly organize: "project" | "chronological"
+  readonly organize: "project" | "chronological" | "inbox"
   readonly threadSort: "updated" | "created"
   /** By project only: projects stay in the order added unless sorted by name or latest activity. */
   readonly projectSort: "added" | "name" | "activity"
@@ -755,6 +755,7 @@ const ThreadSchema = z.object({
   archived: z.boolean().optional(),
   archivedAt: z.number().optional().catch(undefined),
   pinned: z.boolean().optional(),
+  settled: z.boolean().optional().catch(undefined),
   lastStatus: Status.optional(),
   unread: z.boolean().optional(),
   group: z.object({ id: Id, label: z.string().max(128), appliedAt: z.number().optional(), check: CheckCommand.optional().catch(undefined), autoCheck: z.boolean().optional() }).optional(),
@@ -904,7 +905,7 @@ const LayoutSchema = z.object({
   sidebarWidth: z.number().min(200).max(480).catch(272),
   sidebarView: z
     .object({
-      organize: z.enum(["project", "chronological"]).catch("project"),
+      organize: z.enum(["project", "chronological", "inbox"]).catch("project"),
       threadSort: z.enum(["updated", "created"]).catch("updated"),
       projectSort: z.enum(["added", "name", "activity"]).catch("added"),
       showArchived: z.boolean().catch(false),

@@ -20,7 +20,15 @@ import type {
   TestingRunResponse, WakeServiceStatus,
 } from "./extensions"
 
+export type WorkspaceLspRequest =
+  | { action: "open" }
+  | { action: "read"; session: string; since: number }
+  | { action: "close" | "refresh"; session: string }
+  | { action: "didChange" | "didOpen"; session: string; path: string; documentVersion: number; text: string; fromDisk: boolean }
+  | { action: "didSave" | "didClose"; session: string; path: string; documentVersion: number }
+
 export interface Host {
+  fcgLspWorkspace?(root: string, input: WorkspaceLspRequest, onEvent?: () => void): Promise<unknown>
   readonly kind: "tauri" | "preview"
   info(): Promise<HostInfo>
   fcgStatus?(root: string): Promise<FcgStatus>
@@ -242,6 +250,8 @@ export interface Host {
    * nothing answers at a local address, and nothing was loaded.
    */
   readonly previewNative: boolean
+  /** Prepares a private preview for this tab only. A declined native permission prompt returns null. */
+  previewFile(tab: string, workspace: string, path: string): Promise<string | null>
   /** `hidden` loads the page without showing it, for the agent in a tab not on screen. */
   /** `project` names a project that keeps its browser sign-ins; a new preview starts with them. */
   previewOpen(tab: string, url: string, bounds: PreviewBounds, hidden?: boolean, project?: string): Promise<{ readonly reachable: boolean }>

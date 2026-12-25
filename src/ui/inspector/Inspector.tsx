@@ -1,4 +1,4 @@
-import { FileDiff, FolderTree, Globe, Layers, ListChecks, MessageSquarePlus, Plus, Puzzle, Smartphone, SquareTerminal, TabletSmartphone, X } from "lucide-react"
+import { FileDiff, FolderTree, Globe, Layers, ListChecks, MessageSquarePlus, Plus, Puzzle, Smartphone, SquareTerminal, TabletSmartphone, X, Maximize2, Minimize2 } from "lucide-react"
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { refreshBackground, useBackground } from "../../app/background"
@@ -20,7 +20,7 @@ import {
 import type { PanelKind, PanelState, PanelTab } from "../../app/persist"
 import { usePreviews } from "../../app/previews"
 import { useRunningTasks } from "../../app/tasks"
-import { setLayout, useApp } from "../../app/store"
+import { set, setLayout, useApp } from "../../app/store"
 import { nativeItems, openContextMenu } from "../../lib/contextMenu"
 import { shortcut } from "../../lib/format"
 import { OrcaPluginStatusSchema, parseOr } from "../../protocol/schemas"
@@ -70,17 +70,21 @@ function hostOf(url: string | undefined): string | undefined {
 export function Inspector({ threadId }: { readonly threadId: string }) {
   const { panel, width } = useApp(useShallow((state) => ({ panel: state.layout.panels[threadId], width: state.layout.inspectorWidth })))
   const thread = useThread(threadId)
+  const maximized = useApp((state) => state.panelMaximized)
   if (thread === undefined) return null
   const tabs = panel?.tabs ?? []
   const shown = panel === undefined ? undefined : activeTab(panel)
 
   return (
-    <aside className="inspector" style={{ width }} aria-label="Side panel">
-      <Resizer side="left" width={width} min={320} max={1200} onResize={(value) => setLayout({ inspectorWidth: value })} />
+    <aside className="inspector" style={maximized ? undefined : { width }} aria-label="Side panel">
+      {!maximized && <Resizer side="left" width={width} min={320} max={1200} onResize={(value) => setLayout({ inspectorWidth: value })} />}
       <div className="panel-strip" data-tauri-drag-region>
         {panel !== undefined && tabs.length > 0 && <TabStrip threadId={threadId} panel={panel} />}
         {tabs.length > 0 && <Launcher threadId={threadId} />}
         <div className="pane-toolbar-spacer" data-tauri-drag-region />
+        <IconButton label={maximized ? "Restore panel" : "Maximize panel"} size="sm" onClick={() => set({ panelMaximized: !maximized })}>
+          {maximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+        </IconButton>
         <IconButton label="Hide panel" size="sm" kbd="mod+alt+b" onClick={() => setLayout({ inspectorOpen: false })}>
           <X size={14} />
         </IconButton>

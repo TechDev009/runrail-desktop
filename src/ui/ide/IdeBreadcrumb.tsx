@@ -2,8 +2,8 @@ import { ChevronDown, ChevronRight, Copy, FileText, Folder, Pin } from "lucide-r
 import { useEffect, useMemo, useRef, useState } from "react"
 import { loadFiles } from "../../app/catalog"
 import { isSensitiveIdePath, openIdeFile, toggleIdePinnedContext, useIde } from "../../app/ide"
-import { buildAgentPresenceMap, presenceSignature } from "../../app/ideSwarm"
-import { get, openThread, toast, useApp } from "../../app/store"
+import { usePresence } from "./usePresence"
+import { openThread, toast } from "../../app/store"
 import type { FcgLspSymbol } from "../../host/types"
 import { basename, shortcut } from "../../lib/format"
 import type { WorkspaceEntry } from "../../protocol/schemas"
@@ -11,8 +11,8 @@ import { cx, Spinner } from "../common"
 import { sanitizeLspText } from "../inspector/codeEditor"
 
 interface IdeBreadcrumbProps {
-  readonly threadId: string
-  readonly projectId?: string
+  readonly threadId: string | undefined
+  readonly projectId: string
   readonly path: string
   readonly workspaceRoot?: string
   readonly symbols: readonly FcgLspSymbol[]
@@ -72,14 +72,8 @@ export function IdeBreadcrumb({
   const [outlineIndex, setOutlineIndex] = useState(0)
   const rootRef = useRef<HTMLDivElement>(null)
   const outlineInputRef = useRef<HTMLInputElement>(null)
-  const pinnedItems = useIde((state) => state.pinnedContextByThread[threadId])
-  const presenceSig = useApp((state) => presenceSignature(projectId, threadId, state.threads, state.runtime))
-  const activeFileAgents = useMemo(() => {
-    const state = get()
-    const map = buildAgentPresenceMap(projectId, threadId, state.threads, state.runtime, workspaceRoot)
-    return map.get(path) ?? []
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, threadId, workspaceRoot, path, presenceSig])
+  const pinnedItems = useIde((state) => threadId === undefined ? undefined : state.pinnedContextByThread[threadId])
+  const activeFileAgents = usePresence(projectId, threadId, workspaceRoot).get(path) ?? []
 
   useEffect(() => {
     setOpenKey(null)
@@ -130,7 +124,6 @@ export function IdeBreadcrumb({
     const targetDir = isFile ? segments.slice(0, -1).join("/") : segments.slice(0, idx + 1).join("/")
     setBrowseDir(targetDir)
     setOpenKey(idx)
-    if (projectId === undefined) return
     setEntriesLoading(true)
     void loadFiles(threadId, projectId, false)
       .then((index) => setEntries(index.entries))
@@ -206,7 +199,7 @@ export function IdeBreadcrumb({
                               setBrowseDir(item.path)
                             } else {
                               setOpenKey(null)
-                              openIdeFile(threadId, item.path)
+                              openIdeFile({ threadId, projectId }, item.path)
                             }
                           }}
                         >
@@ -224,7 +217,7 @@ export function IdeBreadcrumb({
                 </div>
                 {isFile && (
                   <div className="ide-bc-pop-foot">
-                    {!isSensitiveIdePath(path) && (
+                    {threadId !== undefined && !isSensitiveIdePath(path) && (
                       <button
                         type="button"
                         className="ide-bc-item"
@@ -328,7 +321,7 @@ export function IdeBreadcrumb({
                           <span className="ide-bc-item-name is-mono">{symName}</span>
                           <span className="ide-bc-line">:{sym.line}</span>
                         </button>
-                        {!isSensitiveIdePath(path) && (
+                        {threadId !== undefined && !isSensitiveIdePath(path) && (
                           <button
                             type="button"
                             className={cx("ide-bc-pin", isPinned && "is-pinned")}
@@ -364,7 +357,7 @@ export function IdeBreadcrumb({
         <span className="ide-bc-presence">
           {activeFileAgents.slice(0, 2).map((agent) => (
             <button
-              key={agent.threadId}
+              key={agent.key}
               type="button"
               className="ide-bc-presence-pill"
               title={`${agent.title} is running ${agent.toolName} on this file — click to switch`}

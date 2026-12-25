@@ -27,6 +27,7 @@ describe("fcg security and performance gates", () => {
       "allow-fcg-impact",
       "allow-fcg-slice",
       "allow-fcg-lsp-status",
+      "allow-fcg-lsp-workspace",
       "allow-fcg-lsp-definition",
       "allow-fcg-lsp-references",
       "allow-fcg-lsp-hover",

@@ -14,6 +14,7 @@ import {
 import { connectionModels, listConnections, onConnectionsChanged, type Connection } from "./connections"
 import { adoptEngineDefault, listConnectionSettings, toCodingTools, type ConnectionDefault, type ImageChoice, type ToolConnection } from "./connectionSettings"
 import { projectCapability, projectRpc, threadRpc } from "./engines"
+import { workspaceFileRpc } from "./workspaceFiles"
 import type { CatalogModel } from "./modelText"
 import type { CodingTool } from "./picker"
 
@@ -258,13 +259,18 @@ function indexKey(threadId: string | undefined, projectId: string, folder: strin
   return threadId === undefined ? `p:${projectId}` : folder === undefined ? `t:${threadId}` : `t:${threadId}\n${folder}`
 }
 
+async function listWorkspace(threadId: string | undefined, projectId: string, params: Record<string, unknown>): Promise<unknown> {
+  if (threadId !== undefined && params.folder !== undefined) return threadRpc(threadId, "workspace.list", params)
+  return (await workspaceFileRpc({ projectId, threadId }, "workspace.list", params)).value
+}
+
 /** A thread's files, or those of one of the project's related folders. */
 export function loadFiles(threadId: string | undefined, projectId: string, force = false, folder?: string): Promise<FileIndex> {
   const key = indexKey(threadId, projectId, folder)
   const cached = indexes.get(key)
   if (cached !== undefined && !force) return cached
   const params = { maxDepth: 8, maxEntries: 2_048, ...(folder === undefined ? {} : { folder }) }
-  const promise = (threadId === undefined ? projectRpc(projectId, "workspace.list", params) : threadRpc(threadId, "workspace.list", params)).then((value) => {
+  const promise = listWorkspace(threadId, projectId, params).then((value) => {
     const parsed = parseOr(WorkspaceListSchema, value)
     const rawEntries = parsed?.entries ?? []
     const entries = rawEntries.filter((entry) => shownFile(entry.path))
@@ -285,7 +291,7 @@ export async function loadDirectory(
   folder?: string,
 ): Promise<{ readonly entries: readonly WorkspaceEntry[]; readonly truncated: boolean }> {
   const params = { path, maxDepth: 2, maxEntries: 2_048, ...(folder === undefined ? {} : { folder }) }
-  const value = await (threadId === undefined ? projectRpc(projectId, "workspace.list", params) : threadRpc(threadId, "workspace.list", params))
+  const value = await listWorkspace(threadId, projectId, params)
   const parsed = parseOr(WorkspaceListSchema, value)
   const rawEntries = parsed?.entries ?? []
   const entries = rawEntries.filter((entry) => shownFile(entry.path))
@@ -302,7 +308,7 @@ export async function searchFiles(
   const trimmed = query.trim()
   if (trimmed.length === 0) return { entries: [], truncated: false }
   const params = { query: trimmed, maxDepth: 12, maxEntries: 200, ...(folder === undefined ? {} : { folder }) }
-  const value = await (threadId === undefined ? projectRpc(projectId, "workspace.list", params) : threadRpc(threadId, "workspace.list", params))
+  const value = await listWorkspace(threadId, projectId, params)
   const parsed = parseOr(WorkspaceListSchema, value)
   const rawEntries = parsed?.entries ?? []
   const entries = rawEntries.filter((entry) => entry.type === "file" && shownFile(entry.path))

@@ -350,6 +350,15 @@ pub fn build_fcg_command(bin: &Path, canonical_root: &Path) -> Command {
 /// Constructs an `fcg lsp serve <root>` command with a scrubbed environment (`env_clear()` + allowlist).
 pub fn build_fcg_lsp_command(bin: &Path, canonical_root: &Path) -> Command {
     let mut cmd = scrubbed_command(bin, LSP_SAFE_ENV_ALLOWLIST);
+    // The trust grant belongs to one checkout and must not follow a project into sibling worktrees.
+    if std::env::var_os("RUNRAIL_FCG_TRUSTED_ROOT")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .and_then(|path| std::fs::canonicalize(path).ok())
+        .is_some_and(|path| path == canonical_root)
+    {
+        cmd.env("FCG_LSP_TRUST_WORKSPACE", "1");
+    }
     cmd.arg("lsp")
         .arg("serve")
         .arg(canonical_root)
@@ -562,6 +571,7 @@ const LSP_RPC_CODES: RpcErrorCodes = RpcErrorCodes {
 /// Shared newline-delimited JSON-RPC 2.0 transport over a child process's stdio pipes,
 /// with a dedicated reader thread so every RPC enforces a hard wall-clock deadline.
 struct JsonRpcPipe {
+    workspace_events: Arc<Mutex<Option<tauri::ipc::Channel<()>>>>,
     child: Child,
     stdin: Option<ChildStdin>,
     lines: Receiver<Result<String, BridgeError>>,
@@ -582,6 +592,8 @@ impl JsonRpcPipe {
         let stdout = child.stdout.take().ok_or_else(|| {
             BridgeError::new(codes.spawn_failed, format!("missing {} stdout pipe", codes.kind))
         })?;
+        let workspace_events: Arc<Mutex<Option<tauri::ipc::Channel<()>>>> = Arc::default();
+        let events = Arc::clone(&workspace_events);
         let (tx, rx) = mpsc::channel();
         std::thread::Builder::new()
             .name(format!("{}-reader", codes.kind.replace(' ', "-")))
@@ -589,6 +601,18 @@ impl JsonRpcPipe {
                 let mut reader = BufReader::new(stdout);
                 loop {
                     let result = read_bounded_line(&mut reader, MAX_FRAME_BYTES);
+                    if let Ok(line) = &result {
+                        if line.contains("\"lsp/") && serde_json::from_str::<Value>(line).is_ok_and(|msg| {
+                            msg.get("id").is_none() && msg.get("method").and_then(Value::as_str).is_some_and(|m| m.starts_with("lsp/"))
+                        }) {
+                            if let Ok(guard) = events.lock() {
+                                if let Some(channel) = guard.as_ref() {
+                                    let _ = channel.send(());
+                                }
+                            }
+                            continue;
+                        }
+                    }
                     let stop = result.is_err();
                     if tx.send(result).is_err() || stop {
                         break;
@@ -603,6 +627,7 @@ impl JsonRpcPipe {
         Ok(Self {
             child,
             stdin: Some(stdin),
+            workspace_events,
             lines: rx,
             next_id: 1,
             last_used: Instant::now(),
@@ -1209,6 +1234,31 @@ impl FcgLspPool {
     }
 
     pub fn call_method(&self, root: &str, method: &str, params: Value) -> BridgeResult<Value> {
+        self.request(root, method, params, None)
+    }
+
+    pub fn workspace(&self, root: &str, mut input: Value, channel: Option<tauri::ipc::Channel<()>>) -> BridgeResult<Value> {
+        let method = match input.get("action").and_then(Value::as_str) {
+            Some("open") => "lsp/workspaceOpen",
+            Some("read") => "lsp/workspaceDiagnostics",
+            Some("close") => "lsp/workspaceClose",
+            Some("refresh") => "lsp/filesChanged",
+            Some("didOpen") => "lsp/didOpen",
+            Some("didChange") => "lsp/didChange",
+            Some("didSave") => "lsp/didSave",
+            Some("didClose") => "lsp/didClose",
+            _ => return Err(BridgeError::new("FCG_INVALID_INPUT", "Invalid workspace action")),
+        };
+        if method.starts_with("lsp/did") {
+            validate_relative_path(&Self::canonical_root(root)?, input["path"].as_str().unwrap_or(""))?;
+        }
+        if method == "lsp/workspaceOpen" {
+            input = json!({"notifications": channel.is_some(), "keepAlive": true});
+        }
+        self.request(root, method, input, channel)
+    }
+
+    fn request(&self, root: &str, method: &str, params: Value, events: Option<tauri::ipc::Channel<()>>) -> BridgeResult<Value> {
         let Some(bin) = resolve_fcg_binary() else {
             return Err(BridgeError::new(
                 "FCG_NOT_INSTALLED",
@@ -1220,6 +1270,9 @@ impl FcgLspPool {
         let mut guard = worker
             .lock()
             .map_err(|_| BridgeError::new("FCG_LSP_LOCK_POISONED", "fcg lsp worker unavailable"))?;
+        if method == "lsp/workspaceOpen" || method == "lsp/workspaceClose" {
+            *guard.pipe.workspace_events.lock().map_err(|_| BridgeError::new("FCG_LSP_LOCK_POISONED", "workspace stream unavailable"))? = events;
+        }
         match guard.call(method, params) {
             Ok(payload) => Ok(payload),
             Err(err) => {

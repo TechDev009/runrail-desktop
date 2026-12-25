@@ -4,6 +4,34 @@ All notable changes to Runrail Desktop will be documented here.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-25
+
+- Add an **Inbox** sidebar view that groups threads by what needs you, what is
+  ready to review and what is working, with **Settle** to put a thread away.
+- Open a local HTML page in the browser panel as a private, one-file preview.
+  A file outside the project asks for one-time access first.
+- Add Markdown and sandboxed HTML previews to the IDE editor.
+- Browse and edit a project's files in IDE mode before starting a thread. A
+  worktree thread's files open without starting its agent.
+- Give IDE tabs file-type icons, a context menu with **Close Others** and
+  **Close All**, and one confirmation before unsaved edits are discarded.
+- List problems across the project in IDE mode, unopened files included. This
+  needs `fcg` 0.14.0 or later; older builds check open files as before.
+- Stop TypeScript errors from the previous text lingering after a fix.
+- Show syntax errors in the editor when FCG reports none, and say when FCG
+  diagnostics are unavailable.
+- Add the Rail Yard (`mod+shift+y`): a track for every working agent and
+  subagent, its steps in order, and the files agents are in, with a flag when two
+  share one. Open a step to see its diff or output, and answer a waiting
+  approval there.
+- Make Follow open files as the agent reads and edits them, not when the turn
+  ends, and refresh Git status while the turn runs.
+- Show which agent is in a file on its IDE tab and in the file tree.
+- Add a button that maximizes the side panel, and page zoom (50-200%) in the
+  browser panel.
+- Fix the side panel's resize handle: it could barely be grabbed, and not at all
+  beside a browser page.
+
 ## [0.8.0] - 2026-12-22
 
 - Add a Fast Code Graph (`fcg`) switch in Settings and onboarding, and warn in

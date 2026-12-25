@@ -1,5 +1,5 @@
 import { verifyBrowserPreview } from "../../app/testingMode"
-import { ShieldCheck, ArrowLeft, ArrowRight, Globe, MessageSquarePlus, MonitorSmartphone, MousePointerClick, RotateCw, Smartphone, SquareArrowOutUpRight, X } from "lucide-react"
+import { ShieldCheck, ArrowLeft, ArrowRight, Globe, MessageSquarePlus, Minus, MonitorSmartphone, MousePointerClick, Plus, RotateCw, Smartphone, SquareArrowOutUpRight, X, ZoomIn } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { openInBrowser } from "../../app/actions"
 import { artboardOf, setArtboards, useArtboards } from "../../app/artboards"
@@ -9,7 +9,7 @@ import { setBrowserUse } from "../../app/engines"
 import { addPageComment, elementLabel, MAX_PAGE_COMMENT, startPicking, stopPicking, usePicking } from "../../app/pageComments"
 import { setPanelUrl } from "../../app/panels"
 import { BACKEND_LABELS, type PanelTab } from "../../app/persist"
-import { patchPreview, typedAddress, usePreviews } from "../../app/previews"
+import { patchPreview, stepZoom, typedAddress, usePreviews } from "../../app/previews"
 import { signInProject } from "../../app/signIns"
 import { toast, useApp } from "../../app/store"
 import { getHost, toHostError } from "../../host"
@@ -63,6 +63,7 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
   const host = getHost()
   const native = host.previewNative
   const page = usePreviews((state) => state[tab.id])
+  const file = page?.fileName !== undefined
   const servers = useBackground((state) => state[threadId]?.servers)
   const palette = useApp((state) => state.palette)
   const overlays = useOverlays()
@@ -70,6 +71,7 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
     // A page still loaded (the agent's, or one left by switching tabs) shows as it is, not reloaded.
     const kept = usePreviews.getState()[tab.id]
     if (native && kept?.url !== undefined && !kept.unloaded) return { kind: "open", url: kept.url }
+    if (kept?.fileName !== undefined && kept.url !== undefined) return { kind: "opening", url: kept.url }
     return tab.url === undefined ? { kind: "blank" } : { kind: "opening", url: tab.url }
   })
   const [draft, setDraft] = useState<string | undefined>()
@@ -77,6 +79,9 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
   const [phone, setPhone] = useState(false)
   const boards = useArtboards((state) => state[tab.id] === true)
   const [frameBox, setFrameBox] = useState<DOMRect | undefined>()
+  const [zooming, setZooming] = useState(false)
+  const zoom = page?.zoom ?? 1
+  const setZoom = (value: number): void => patchPreview(tab.id, { zoom: value })
   const frame = useRef<HTMLDivElement>(null)
   const address = useRef<HTMLInputElement>(null)
   const sent = useRef<PreviewBounds | null | undefined>(undefined)
@@ -99,12 +104,12 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
       if (!native) {
         setPhase({ kind: "open", url })
         setPanelUrl(threadId, tab.id, url)
-        patchPreview(tab.id, { url })
+        patchPreview(tab.id, { url, unloaded: false })
         return
       }
       const bounds = measure() ?? { x: 0, y: 0, width: 1, height: 1 }
       try {
-        const result = await host.previewOpen(tab.id, url, bounds, false, signInProject(threadId))
+        const result = await host.previewOpen(tab.id, url, bounds, false, file ? undefined : signInProject(threadId))
         if (attempt !== opening.current) return
         sent.current = undefined
         if (!result.reachable) return setPhase({ kind: "unreachable", url })
@@ -117,7 +122,7 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
         setPhase(failure.code === "PREVIEW_URL_REFUSED" ? { kind: "refused", url } : { kind: "failed", url, message: failure.message })
       }
     },
-    [host, native, measure, threadId, tab.id],
+    [host, native, measure, threadId, tab.id, file],
   )
 
   // A restored tab loads its saved address when it first shows.
@@ -180,6 +185,12 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
     })
   }, [native, phase, covered, boards, frameBox, measure, host, tab.id, page?.url, open])
 
+  // Put back after every load: a page the host closed to make room comes back unscaled.
+  useEffect(() => {
+    if (!native || phase.kind !== "open" || page?.zoom === undefined) return
+    host.previewZoom(tab.id, page.zoom).catch(() => undefined)
+  }, [native, phase, page?.zoom, page?.opened, host, tab.id])
+
   // Off screen (another tab, the panel closed, another thread): the page hides but stays loaded.
   useHidePreviewWhenGone(host, tab.id)
 
@@ -214,10 +225,10 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
   return (
     <div className="browser">
       <div className="browser-bar">
-        <IconButton label="Back" size="sm" disabled={!live || !native} onClick={() => act("back")}>
+        <IconButton label="Back" size="sm" disabled={file || !live || !native} onClick={() => act("back")}>
           <ArrowLeft size={14} />
         </IconButton>
-        <IconButton label="Forward" size="sm" disabled={!live || !native} onClick={() => act("forward")}>
+        <IconButton label="Forward" size="sm" disabled={file || !live || !native} onClick={() => act("forward")}>
           <ArrowRight size={14} />
         </IconButton>
         {loading && live ? (
@@ -233,7 +244,8 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
           {loading ? <Spinner size={12} /> : <Globe size={12} aria-hidden />}
           <input
             ref={address}
-            value={draft ?? current ?? ""}
+            value={page?.fileName ?? draft ?? current ?? ""}
+            readOnly={file}
             placeholder="Type an address, such as localhost:5173"
             aria-label="Address"
             spellCheck={false}
@@ -251,6 +263,7 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
               setHint(undefined)
             }}
             onKeyDown={(event) => {
+              if (file) return
               if (event.key === "Enter") {
                 event.preventDefault()
                 go(event.currentTarget.value)
@@ -262,7 +275,7 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
             }}
           />
         </div>
-        {native && live && !boards && (
+        {native && live && !boards && !file && (
           <IconButton label="Verify local preview and pin report" size="sm" onClick={() => {
             void verifyBrowserPreview(threadId, tab.id).then((report) => {
               if (!report) toast("error", "Could not verify this local preview.")
@@ -272,15 +285,18 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
             <ShieldCheck size={14} />
           </IconButton>
         )}
-        <AgentSwitch threadId={threadId} busy={agentBusy} />
+        {!file && <AgentSwitch threadId={threadId} busy={agentBusy} />}
         <IconButton
           label={picking ? "Stop picking" : "Comment on an element"}
           size="sm"
           active={picking}
-          disabled={!live || boards}
+          disabled={file || !live || boards}
           onClick={() => void (picking ? stopPicking() : startPicking(threadId, tab.id))}
         >
           <MessageSquarePlus size={14} />
+        </IconButton>
+        <IconButton label="Page zoom" size="sm" active={zooming} disabled={!live || boards} onClick={() => setZooming((value) => !value)}>
+          <ZoomIn size={14} />
         </IconButton>
         <IconButton label={phone ? "Full width" : "Phone width"} size="sm" active={phone} disabled={!live || boards} onClick={() => setPhone((value) => !value)}>
           <Smartphone size={14} />
@@ -289,7 +305,7 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
           label={boards ? "One page" : "Phone, tablet, and desktop side by side"}
           size="sm"
           active={boards}
-          disabled={!live}
+          disabled={file || !live}
           onClick={() => {
             if (pickingHere) void stopPicking()
             setArtboards(tab.id, !boards)
@@ -300,7 +316,7 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
         <IconButton
           label="Open in your browser"
           size="sm"
-          disabled={current === undefined}
+          disabled={file || current === undefined}
           onClick={() => {
             if (native && live) host.previewExternal(tab.id).catch(() => undefined)
             else if (current !== undefined) void openInBrowser(current)
@@ -312,6 +328,25 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
       {hint !== undefined && (
         <div className="browser-hint" role="alert">
           {hint}
+        </div>
+      )}
+      {zooming && live && !boards && (
+        // A row, not a popover: a popover would cover the page it is scaling.
+        <div className="browser-pick browser-zoom" role="group" aria-label="Page zoom">
+          <IconButton label="Zoom out" size="sm" disabled={stepZoom(zoom, -1) === zoom} onClick={() => setZoom(stepZoom(zoom, -1))}>
+            <Minus size={14} />
+          </IconButton>
+          <output>{Math.round(zoom * 100)}%</output>
+          <IconButton label="Zoom in" size="sm" disabled={stepZoom(zoom, 1) === zoom} onClick={() => setZoom(stepZoom(zoom, 1))}>
+            <Plus size={14} />
+          </IconButton>
+          <Button size="sm" disabled={zoom === 1} onClick={() => setZoom(1)}>
+            Reset
+          </Button>
+          <div className="pane-toolbar-spacer" />
+          <IconButton label="Close zoom" size="sm" onClick={() => setZooming(false)}>
+            <X size={14} />
+          </IconButton>
         </div>
       )}
       {pickingHere && (
@@ -356,7 +391,7 @@ export function BrowserView({ threadId, tab }: { readonly threadId: string; read
         )}
         {phase.kind === "open" && boards && <Artboards threadId={threadId} tab={tab.id} url={page?.url ?? phase.url} covered={covered} />}
         {phase.kind === "open" && !boards && native && covered && <div className="browser-covered">{hostOf(phase.url)}</div>}
-        {phase.kind === "open" && !boards && !native && <iframe className="browser-iframe" title={hostOf(phase.url)} src={phase.url} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" />}
+        {phase.kind === "open" && !boards && !native && <iframe className="browser-iframe" style={zoom === 1 ? undefined : { zoom }} title={hostOf(phase.url)} src={phase.url} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" />}
       </div>
     </div>
   )

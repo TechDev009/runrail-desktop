@@ -1,6 +1,6 @@
 import { create } from "zustand"
-import { openInEditor } from "./actions"
-import { openPanel } from "./panels"
+import { openInEditor, remoteHostOf } from "./actions"
+import { openFileBrowser, openPanel } from "./panels"
 import { get, toast } from "./store"
 import type { DiffLine } from "../lib/diff"
 
@@ -26,31 +26,41 @@ export function previewFile(threadId: string, path: string, at: { readonly line?
   openPanel(threadId, "files")
 }
 
-/** A file opens in the thread's Files pane; editors and Finder are on its right-click menu (src/app/fileMenu.ts). */
-export function previewWorkspaceFile(workspace: string, path: string, at: { readonly threadId?: string; readonly line?: number; readonly folder?: string } = {}): void {
-  const inside = insideWorkspace(workspace, path)
-  if (inside === undefined) {
-    toast("error", `${path} is outside this project, so Runrail does not open it.`)
+function previewLocalFile(workspace: string, path: string, threadId = get().layout.activeThreadId): void {
+  if (!threadId || !path || path.length > 4096 || /[\x00-\x1f]/.test(path)) {
+    toast("error", "Choose a valid file in an open thread.")
     return
   }
+  if (remoteHostOf(workspace) !== undefined) {
+    toast("error", "Runrail can't preview files outside a remote project.")
+    return
+  }
+  void openFileBrowser(threadId, workspace, path)
+}
+
+/** Explicit source requests stay in Files, including line jumps in HTML. */
+export function previewWorkspaceFile(workspace: string, path: string, at: { readonly threadId?: string; readonly line?: number; readonly folder?: string } = {}): void {
+  const inside = insideWorkspace(workspace, path)
+  if (inside === undefined) return previewLocalFile(workspace, path, at.threadId)
   const threadId = at.threadId ?? get().layout.activeThreadId
   if (threadId !== undefined) previewFile(threadId, inside, { ...(at.line === undefined ? {} : { line: at.line }), ...(at.folder === undefined ? {} : { folder: at.folder }) })
 }
 
-/** A file named in an answer opens where Settings says: the Files pane (the default) or the editor. */
+export function isHtmlPage(path: string): boolean {
+  return /\.html?$/i.test(path)
+}
+
 export function openFileLink(workspace: string, path: string, at: { readonly threadId?: string; readonly line?: number } = {}): void {
+  if (at.line === undefined && isHtmlPage(path) && remoteHostOf(workspace) === undefined) return previewLocalFile(workspace, path, at.threadId)
   if (get().prefs.fileLinks !== "editor") return previewWorkspaceFile(workspace, path, at)
   const inside = insideWorkspace(workspace, path)
-  if (inside === undefined) toast("error", `${path} is outside this project, so Runrail does not open it.`)
-  else void openInEditor(workspace, inside)
+  if (inside === undefined) return previewLocalFile(workspace, path, at.threadId)
+  void openInEditor(workspace, inside)
 }
 
 export function previewWorkspaceChanges(workspace: string, path: string, change?: FileChange, threadId = get().layout.activeThreadId): void {
   const inside = insideWorkspace(workspace, path)
-  if (inside === undefined) {
-    toast("error", `${path} is outside this project, so Runrail does not open it.`)
-    return
-  }
+  if (inside === undefined) return previewLocalFile(workspace, path, threadId)
   if (threadId === undefined) return
   usePreviewRequest.setState({ request: { threadId, path: inside, nonce: ++previewNonce, view: "changes", ...(change === undefined ? {} : { change }) } })
   openPanel(threadId, "files")

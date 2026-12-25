@@ -2,6 +2,7 @@ import {
   Archive,
   ArchiveRestore,
   Bot,
+  Check,
   ChevronDown,
   ChevronRight,
   Columns2,
@@ -24,6 +25,7 @@ import {
   Share2,
   SquarePen,
   Trash,
+  Undo2,
   Workflow,
   X,
 } from "lucide-react"
@@ -40,7 +42,7 @@ import { archiveWithUndo, showArchivedThreads } from "../../app/archive"
 import { archivedCount, highlightedThread, sidebarModel, type Row, type Section } from "../../app/sidebar"
 import { threadGroupKind } from "../../app/threadGroups"
 import { MAX_PROJECT_NAME } from "../../app/projectForm"
-import { get, openToSide, patchThread, renameProject, selectThread, set, setLayout, useApp } from "../../app/store"
+import { get, openToSide, patchThread, renameProject, selectThread, set, setLayout, toast, useApp } from "../../app/store"
 import { getHost } from "../../host"
 import { asksQuestion } from "../../thread/reducer"
 import { plural, relativeTime, shortcut, tildify } from "../../lib/format"
@@ -75,12 +77,13 @@ export function Sidebar() {
   )
   const view = useApp((state) => state.view)
   const archivedTotal = useApp((state) => archivedCount(state.projects, state.threads))
-  const statuses = useStatuses()
+  const statuses = useStatuses(sidebarView.organize === "inbox")
   const now = useTicker(true, 60_000)
-  const [query, setQuery] = useState("")
+  const query = useApp((state) => state.sidebarQuery ?? "")
+  const expandedInbox = useApp((state) => state.expandedInbox)
   const [recentLimit, setRecentLimit] = useState(VISIBLE_RECENT)
   const searching = query.trim().length > 0
-  const model = useMemo(() => sidebarModel({ projects, threads, view: sidebarView, collapsed, query, now }), [projects, threads, sidebarView, collapsed, query, now])
+  const model = useMemo(() => sidebarModel({ projects, threads, view: sidebarView, collapsed, query, now, statuses, expandedInbox: expandedInbox ?? [] }), [projects, threads, sidebarView, collapsed, query, now, statuses, expandedInbox])
   const compareGroup = view.kind === "compare" ? view.groupId : undefined
   const litThreadId = highlightedThread(view, activeThreadId)
 
@@ -104,7 +107,7 @@ export function Sidebar() {
         <>
           <SidebarNav />
           <div className="sidebar-section-head">
-            <SearchField value={query} onChange={setQuery} />
+            <SearchField value={query} onChange={(sidebarQuery) => set({ sidebarQuery })} />
             <ViewMenu view={sidebarView} projects={projects} collapsed={collapsed} />
             <IconButton label="Add project" size="sm" onClick={() => void pickProject()}>
               <FolderPlus size={14} />
@@ -113,7 +116,7 @@ export function Sidebar() {
               <SquarePen size={14} />
             </IconButton>
           </div>
-          <div className="sidebar-scroll" role="tree" aria-label={sidebarView.organize === "chronological" ? "Threads" : "Projects"}>
+          <div className="sidebar-scroll" role="tree" aria-label={sidebarView.organize === "project" ? "Projects" : "Threads"}>
             {projects.length === 0 && (
               <button type="button" className="sidebar-empty" onClick={() => void pickProject()}>
                 <FolderPlus size={16} />
@@ -135,10 +138,21 @@ export function Sidebar() {
                     searching={searching}
                   />
                 )
-              // Only the time-ordered list folds; Pinned above the projects shows every pin.
               const rows = sidebarView.organize === "chronological" ? section.rows.slice(0, Math.max(0, budget)) : section.rows
               budget -= rows.length
-              return rows.length === 0 ? null : <TimeSection key={section.label} label={section.label} rows={rows} projects={projects} statuses={statuses} activeThreadId={litThreadId} compareGroup={compareGroup} />
+              return rows.length === 0 ? null : (
+                <ThreadSection
+                  key={section.label}
+                  label={section.label}
+                  rows={rows}
+                  projects={projects}
+                  statuses={statuses}
+                  activeThreadId={litThreadId}
+                  compareGroup={compareGroup}
+                  inboxOpen={section.kind === "inbox" ? section.open : undefined}
+                  searching={searching}
+                />
+              )
             })}
             {sidebarView.organize === "chronological" && !searching && recentTotal > recentLimit && (
               <button type="button" className="show-more" onClick={() => setRecentLimit((limit) => limit + 50)}>
@@ -205,7 +219,8 @@ function ViewMenu({ view, projects, collapsed }: { readonly view: SidebarView; r
   const items: MenuEntry[] = [
     { id: "organize", heading: "Organize" },
     { id: "by-project", label: "By project", checked: byProject, onSelect: () => change({ organize: "project" }) },
-    { id: "chronological", label: "Chronological", checked: !byProject, onSelect: () => change({ organize: "chronological" }) },
+    { id: "chronological", label: "Chronological", checked: view.organize === "chronological", onSelect: () => change({ organize: "chronological" }) },
+    { id: "inbox", label: "Inbox", checked: view.organize === "inbox", onSelect: () => change({ organize: "inbox" }) },
     { id: "sep-sort", separator: true },
     { id: "sort", heading: "Sort threads" },
     { id: "updated", label: "Last updated", checked: view.threadSort === "updated", onSelect: () => change({ threadSort: "updated" }) },
@@ -252,16 +267,19 @@ function groupStatus(threads: readonly ThreadMeta[], statuses: Readonly<Record<s
   return "idle"
 }
 
-/** Threads of one time group in the chronological list, each naming its project. */
-function TimeSection({
+function ThreadSection({
   label,
   rows,
   projects,
   statuses,
   activeThreadId,
   compareGroup,
+  inboxOpen,
+  searching,
 }: {
   readonly label: string
+  readonly inboxOpen: boolean | undefined
+  readonly searching: boolean
   readonly rows: readonly Row[]
   readonly projects: readonly Project[]
   readonly statuses: Readonly<Record<string, ThreadStatus>>
@@ -269,11 +287,25 @@ function TimeSection({
   readonly compareGroup?: string
 }) {
   const [openGroups, setOpenGroups] = useState<readonly string[]>([])
+  const [limit, setLimit] = useState(VISIBLE_RECENT)
+  const foldable = !searching && (label === "Working" || label === "Settled")
+  const more = inboxOpen && !searching && rows.length > limit
   const projectName = (thread: ThreadMeta): string | undefined => projects.find((project) => project.id === thread.projectId)?.name
   return (
-    <div className="time-section" role="group" aria-label={label}>
-      <div className="time-section-head">{label}</div>
-      <RowList rows={rows} statuses={statuses} activeThreadId={activeThreadId} compareGroup={compareGroup} openGroups={openGroups} setOpenGroups={setOpenGroups} projectName={projectName} />
+    <div className={cx("time-section", inboxOpen !== undefined && "inbox-section")} role="group" aria-label={label}>
+      {foldable ? (
+        <button type="button" className="time-section-head" aria-expanded={inboxOpen} onClick={() => {
+          const current = get().expandedInbox ?? []
+          set({ expandedInbox: inboxOpen ? current.filter((item) => item !== label) : [...current, label] })
+        }}>
+          {inboxOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          {label}<span>{rows.length}</span>
+        </button>
+      ) : (
+        <div className="time-section-head">{label}{inboxOpen !== undefined && <span>{rows.length}</span>}</div>
+      )}
+      {inboxOpen !== false && <RowList rows={more ? rows.slice(0, limit) : rows} statuses={statuses} activeThreadId={activeThreadId} compareGroup={compareGroup} openGroups={openGroups} setOpenGroups={setOpenGroups} projectName={projectName} />}
+      {more && <button type="button" className="show-more" onClick={() => setLimit((current) => current + VISIBLE_RECENT)}>Show more ({rows.length - limit})</button>}
     </div>
   )
 }
@@ -485,31 +517,37 @@ function GroupRow({
         {evalRun !== undefined ? (
           <button type="button" className="thread-main" onClick={() => set({ view: { kind: "evals", runId: evalRun } })} title="Open the eval">
             <span className="thread-lead"><FlaskConical size={14} /></span>
-            <span className="thread-title">{row.label}</span>
-            {project !== undefined && <span className="thread-project">{project}</span>}
+            <ThreadLabel title={row.label} project={project} />
             <span className="thread-meta">{plural(row.threads.length, "thread")}</span>
             {status !== "idle" && <StatusIcon status={status} size={14} />}
           </button>
         ) : setupRun === undefined ? (
           <button type="button" className="thread-main" onClick={() => set({ view: { kind: "compare", groupId: row.id } })} title={`Compare ${plural(row.threads.length, "run")}`}>
             <span className="thread-lead"><Columns3 size={14} /></span>
-            <span className="thread-title">{row.label}</span>
-            {project !== undefined && <span className="thread-project">{project}</span>}
+            <ThreadLabel title={row.label} project={project} />
             <span className="thread-meta">{plural(row.threads.length, "run")}</span>
             {status !== "idle" && <StatusIcon status={status} size={14} />}
           </button>
         ) : (
           <button type="button" className="thread-main" onClick={() => set({ view: { kind: "agents", runId: setupRun } })} title="Open the setup run">
             <span className="thread-lead"><Bot size={14} /></span>
-            <span className="thread-title">{row.label}</span>
-            {project !== undefined && <span className="thread-project">{project}</span>}
+            <ThreadLabel title={row.label} project={project} />
             <span className="thread-meta">{plural(row.threads.length, "role")}</span>
             {status !== "idle" && <StatusIcon status={status} size={14} />}
           </button>
         )}
       </div>
-      {open && row.threads.map((thread) => <ThreadRow key={thread.id} thread={thread} status={statuses[thread.id] ?? "idle"} active={thread.id === activeThreadId} nested />)}
+      {open && row.threads.map((thread) => <ThreadRow key={thread.id} thread={thread} status={statuses[thread.id] ?? "idle"} active={thread.id === activeThreadId} nested project={project} />)}
     </>
+  )
+}
+
+function ThreadLabel({ title, project, placeholder }: { readonly title: string; readonly project?: string | undefined; readonly placeholder?: boolean }) {
+  return (
+    <span className="thread-label">
+      <span className={cx("thread-title", placeholder && "is-placeholder")}>{title}</span>
+      {project !== undefined && <span className="thread-project">{project}</span>}
+    </span>
   )
 }
 
@@ -518,6 +556,17 @@ const ThreadRow = memo(function ThreadRow({ thread, status, active, nested, proj
   const showStatus = status === "running" || status === "waiting" || status === "completed" || status === "failed"
   const developer = useApp((state) => state.prefs.developer)
   const showTimestamps = useApp((state) => state.prefs.showThreadTimestamps)
+  const inbox = useApp((state) => state.layout.sidebarView.organize === "inbox")
+  const togglePin = () => patchThread(thread.id, thread.pinned ? { pinned: false } : { pinned: true, settled: undefined })
+  const settle = inbox && !thread.archived && status !== "running" && status !== "waiting" ? {
+    id: "settle",
+    label: thread.settled ? "Unsettle thread" : "Settle thread",
+    icon: thread.settled ? <Undo2 size={14} /> : <Check size={14} />,
+    onSelect: () => {
+      patchThread(thread.id, { settled: !thread.settled })
+      if (!thread.settled) toast("info", `Settled ${thread.title}`, { label: "Undo", run: () => patchThread(thread.id, { settled: false }) })
+    },
+  } : undefined
   const background = useRunningCount(thread.id)
   const asking = useApp((state) => status === "waiting" && asksQuestion(state.runtime[thread.id]?.timeline))
   // Shown in a pane of the split view that is not the focused one.
@@ -528,7 +577,8 @@ const ThreadRow = memo(function ThreadRow({ thread, status, active, nested, proj
     { id: "side", label: "Open to the side", icon: <Columns2 size={14} />, description: `${shortcut("mod")}-click does the same`, onSelect: () => openToSide(thread.id) },
     { id: "sep-side", separator: true },
     { id: "rename", label: "Rename", icon: <Pencil size={14} />, onSelect: () => setRenaming(true) },
-    { id: "pin", label: thread.pinned === true ? "Unpin" : "Pin to top", icon: thread.pinned === true ? <PinOff size={14} /> : <Pin size={14} />, onSelect: () => patchThread(thread.id, { pinned: thread.pinned !== true }) },
+    ...(settle ? [settle] : []),
+    { id: "pin", label: thread.pinned === true ? "Unpin" : "Pin to top", icon: thread.pinned === true ? <PinOff size={14} /> : <Pin size={14} />, onSelect: togglePin },
     {
       id: "archive",
       label: thread.archived === true ? "Restore" : "Archive",
@@ -580,8 +630,7 @@ const ThreadRow = memo(function ThreadRow({ thread, status, active, nested, proj
           <span className="thread-lead" aria-label={thread.unread === true ? "Unread" : undefined}>
             {thread.unread === true ? <span className="unread-dot" /> : thread.pinned === true ? <Pin size={12} className="muted" /> : null}
           </span>
-          <span className={cx("thread-title", !thread.titled && nested !== true && "is-placeholder")}>{label}</span>
-          {project !== undefined && <span className="thread-project">{project}</span>}
+          <ThreadLabel title={label} project={project} placeholder={!thread.titled && nested !== true} />
           {thread.worktree !== undefined && <GitBranch size={12} className="thread-flag" aria-label="Runs in a worktree" />}
           {background > 0 && (
             <span className="thread-bg" title={background === 1 ? "1 task running in the background" : `${String(background)} tasks running in the background`}>
@@ -594,8 +643,10 @@ const ThreadRow = memo(function ThreadRow({ thread, status, active, nested, proj
       )}
       {!renaming && (
         <div className="row-actions">
-          {thread.archived !== true && (
-            <IconButton label={thread.pinned === true ? "Unpin" : "Pin"} size="sm" onClick={() => patchThread(thread.id, { pinned: thread.pinned !== true })}>
+          {settle ? (
+            <IconButton label={settle.label} size="sm" onClick={settle.onSelect}>{settle.icon}</IconButton>
+          ) : thread.archived !== true && (
+            <IconButton label={thread.pinned === true ? "Unpin" : "Pin"} size="sm" onClick={togglePin}>
               {thread.pinned === true ? <PinOff size={14} /> : <Pin size={14} />}
             </IconButton>
           )}

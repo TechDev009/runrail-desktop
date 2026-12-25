@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import type { ReactNode } from "react"
 import { DEFAULT_PREFS, type Project, type ThreadMeta } from "../src/app/persist"
+import { send } from "../src/app/engines"
+import { addPendingUser, markUser } from "../src/thread/reducer"
 import { emptyRuntime, get, set, setPrefs, useApp } from "../src/app/store"
 import { setHost } from "../src/host"
 import { createFakeHost } from "../src/host/fakeHost"
@@ -33,6 +35,39 @@ afterEach(() => {
 })
 
 describe("thread activity indicators", () => {
+  test("Inbox hides running and settled threads, shows the project and wakes a settled thread on send", () => {
+    const ready = { ...thread, id: "ready", title: "Review this", lastStatus: "completed" as const }
+    const settled = { ...ready, id: "settled", title: "Finished task", settled: true }
+    set({
+      layout: { ...get().layout, sidebarView: { ...get().layout.sidebarView, organize: "inbox" } },
+      threads: [thread, ready, settled],
+      runtime: { ...get().runtime, [settled.id]: emptyRuntime() },
+    })
+    const html = render(<Sidebar />)
+    expect(html).toContain("Ready for review")
+    expect(html).toContain('class="thread-project">Indicators')
+    expect(html).toContain("Settle thread")
+    expect(html).not.toContain(thread.title)
+    expect(html).not.toContain(settled.title)
+    set({ runtime: { ...get().runtime, [settled.id]: { ...emptyRuntime(), engine: "starting" } } })
+    send(settled.id, { text: "One more change" })
+    expect(get().threads.find((item) => item.id === settled.id)?.settled).toBeUndefined()
+    expect(get().runtime[settled.id]?.queue).toHaveLength(1)
+  })
+
+  test("Inbox follows a new send even if it fails before a turn starts", () => {
+    const pending = addPendingUser(emptyRuntime().timeline, { text: "Next", attachments: 0 })
+    set({
+      layout: { ...get().layout, sidebarView: { ...get().layout.sidebarView, organize: "inbox" } },
+      threads: [{ ...thread, lastStatus: "completed" }],
+      runtime: { [thread.id]: { ...emptyRuntime(), timeline: pending.timeline } },
+    })
+    expect(render(<Sidebar />)).toContain("Working")
+    const timeline = markUser(pending.timeline, pending.key, "failed")
+    set({ runtime: { [thread.id]: { ...emptyRuntime(), timeline } } })
+    expect(render(<Sidebar />)).toContain("Needs you")
+  })
+
   test("the sidebar places running status after the title and hides timestamps until enabled", () => {
     const html = render(<Sidebar />)
     expect(html.indexOf("Checking indicators")).toBeLessThan(html.indexOf('class="thread-status"'))

@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from "react"
-import ReactMarkdown, { type Components } from "react-markdown"
+import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { SquareTerminal } from "lucide-react"
 import { openUrl } from "../../app/actions"
@@ -11,15 +11,14 @@ import { useInlineRuns } from "../inspector/inlineRuns"
 
 /**
  * Assistant markdown. Raw HTML in model output is never rendered (react-markdown escapes it);
- * code blocks are highlighted lazily; links open in the system browser, file paths where Settings
- * says (the Files pane by default), with the other places on their right-click menu.
+ * HTML file links go through the host's isolated preview, never into this document.
  */
 
 const PLUGINS = [remarkGfm]
 const RUN_LANGUAGES = new Set(["bash", "sh", "zsh", "shell"])
 const InlineTerminalView = lazy(() => import("../inspector/TerminalPane").then((module) => ({ default: module.InlineTerminalView })))
 const PATH_LIKE = /^(?:\.{0,2}\/)?(?:[\w@.+-]+\/)*[\w@+-]+\.[A-Za-z0-9]{1,8}(?:(?::\d+(?::\d+)?)|(?:#L\d+(?:-L?\d+)?))?$/
-const FILE_EXTENSIONS = new Set("astro c cc cjs cpp cs cts css csv diff go gql graphql h hpp html java js json jsx less lock log lua md mdx mjs mts php pl py rb rs sass scss sh sql svelte swift toml ts tsx txt vue xml yaml yml zsh".split(" "))
+const FILE_EXTENSIONS = new Set("astro c cc cjs cpp cs cts css csv diff go gql graphql h hpp htm html java js json jsx less lock log lua md mdx mjs mts php pl py rb rs sass scss sh sql svelte swift toml ts tsx txt vue xml yaml yml zsh".split(" "))
 
 /** `src/a.ts:42`, `src/a.ts:42:7` and `src/a.ts#L42` all name line 42. */
 export function splitLocation(value: string): { readonly path: string; readonly line?: number } {
@@ -53,19 +52,20 @@ function isBareDottedIdentifier(value: string): boolean {
 export function fileLinkTarget(href: string): string | undefined {
   if (href.length === 0 || href.startsWith("#")) return undefined
   let target = href
-  if (/^file:\/\//i.test(target)) target = target.slice("file://".length)
+  if (/^file:\/\/(?:localhost)?\/[^/]/i.test(target)) target = target.replace(/^file:\/\/(?:localhost)?/i, "")
   else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(target) || /^(?:mailto|tel|data|javascript|vbscript|blob|about):/i.test(target)) return undefined
   try {
     target = decodeURI(target)
   } catch {
     return undefined
   }
-  return target
+  if (/#L\d+(?:-L?\d+)?$/.test(target)) return target
+  return target.replace(/(\.html?)[?#].*$/i, "$1")
 }
 
-function FilePathLink({ workspace, value, children }: { readonly workspace: string; readonly value: string; readonly children: ReactNode }) {
+function FilePathLink({ workspace, value, children, threadId }: { readonly workspace: string; readonly value: string; readonly children: ReactNode; readonly threadId: string | undefined }) {
   const location = splitLocation(value)
-  const at = location.line === undefined ? {} : { line: location.line }
+  const at = { ...(threadId === undefined ? {} : { threadId }), ...(location.line === undefined ? {} : { line: location.line }) }
   return (
     <code
       className="inline-path"
@@ -183,9 +183,10 @@ function components(workspace: string | undefined, streaming: boolean, threadId:
     },
     code: ({ children, className }) => {
       const text = textOf(children)
-      if (className === undefined && workspace !== undefined && isFilePathReference(text))
+      const path = /^file:\/\//i.test(text) ? fileLinkTarget(text) : isFilePathReference(text) ? text : undefined
+      if (className === undefined && workspace !== undefined && path !== undefined)
         return (
-          <FilePathLink workspace={workspace} value={text}>
+          <FilePathLink workspace={workspace} value={path} threadId={threadId}>
             {children}
           </FilePathLink>
         )
@@ -198,7 +199,7 @@ function components(workspace: string | undefined, streaming: boolean, threadId:
       if (file !== undefined && workspace !== undefined && isBareDottedIdentifier(file)) return <>{children}</>
       if (file !== undefined && workspace !== undefined) {
         const location = splitLocation(file)
-        const at = location.line === undefined ? {} : { line: location.line }
+        const at = { ...(threadId === undefined ? {} : { threadId }), ...(location.line === undefined ? {} : { line: location.line }) }
         return (
           <a
             className="file-link"
@@ -266,7 +267,7 @@ export function streamingBlocks(text: string): readonly string[] {
 
 const Block = memo(function Block({ text, parts }: { readonly text: string; readonly parts: Components }) {
   return (
-    <ReactMarkdown remarkPlugins={PLUGINS} components={parts} skipHtml>
+    <ReactMarkdown remarkPlugins={PLUGINS} components={parts} skipHtml urlTransform={(url, key) => key === "href" && /^file:\/\//i.test(url) ? url : defaultUrlTransform(url)}>
       {text}
     </ReactMarkdown>
   )

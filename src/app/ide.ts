@@ -1,4 +1,7 @@
+import type { FileWorkspace } from "./workspaceFiles"
 import { create } from "zustand"
+import { basename } from "../lib/format"
+import { confirmAction } from "./actions"
 import { PANEL_LIMITS } from "./persist"
 import { get, set, setLayout, threadById, type AppState } from "./store"
 
@@ -73,9 +76,8 @@ export function sanitizeRenameIdentifier(raw: string): string | null {
   return VALID_IDENTIFIER.test(trimmed) ? trimmed : null
 }
 
-export interface IdeTab {
+export interface IdeTab extends FileWorkspace {
   readonly key: string
-  readonly threadId: string
   readonly path: string
   readonly dirty: boolean
   readonly line?: number
@@ -116,7 +118,7 @@ export interface IdeState {
   readonly activeTabKey?: string
   /** Optional second tab shown side-by-side in split editor mode. */
   readonly splitTabKey?: string
-  readonly dockOpen: boolean
+  readonly dockOpen: boolean | undefined
   readonly dockWidth: number
   readonly terminalOpen: boolean
   readonly bottomTab: IdeBottomTab
@@ -152,7 +154,7 @@ export function getActiveIdeTerminalId(state: IdeState, threadId: string): strin
 export const useIde = create<IdeState>()(() => ({
   sidebarTab: "files",
   openTabs: [],
-  dockOpen: true,
+  dockOpen: undefined,
   dockWidth: 380,
   terminalOpen: false,
   bottomTab: "terminal",
@@ -279,10 +281,16 @@ export function setIdeSplitTab(key: string | undefined): void {
 }
 
 /** Opens a workspace-relative file in the IDE tab strip (or activates and jumps if already open). */
-export function openIdeFile(threadId: string, rawPath: string, line?: number): boolean {
+export function openIdeFile(owner: string | FileWorkspace, rawPath: string, line?: number): boolean {
   const path = sanitizeIdePath(rawPath)
   if (path === null) return false
-  const key = ideTabKey(threadId, path)
+  const threadId = typeof owner === "string" ? owner : owner.threadId
+  const thread = threadById(threadId)
+  const projectId = typeof owner === "string" ? thread?.projectId : owner.projectId
+  if (projectId === undefined || (threadId !== undefined && thread?.projectId !== projectId)) return false
+  const worktreeId = thread?.worktree?.id
+  const scope = threadId ?? `project:${projectId}`
+  const key = ideTabKey(worktreeId === undefined ? scope : `${scope}:${worktreeId}`, path)
   const targetLine = line !== undefined && Number.isFinite(line) && line >= 1 ? Math.trunc(line) : undefined
   useIde.setState((state) => {
     const existing = state.openTabs.find((tab) => tab.key === key)
@@ -303,7 +311,9 @@ export function openIdeFile(threadId: string, rawPath: string, line?: number): b
     }
     const nextTab: IdeTab = {
       key,
+      projectId,
       threadId,
+      worktreeId,
       path,
       dirty: false,
       ...(targetLine === undefined ? {} : { line: targetLine }),
@@ -324,19 +334,35 @@ export function openIdeFile(threadId: string, rawPath: string, line?: number): b
   return true
 }
 
-export function closeIdeTab(key: string): void {
-  useIde.setState((state) => {
-    const index = state.openTabs.findIndex((tab) => tab.key === key)
-    if (index < 0) return state
-    const nextTabs = [...state.openTabs.slice(0, index), ...state.openTabs.slice(index + 1)]
-    const splitPatch = state.splitTabKey === key ? { splitTabKey: undefined } : {}
-    if (state.activeTabKey !== key) return { openTabs: nextTabs, ...splitPatch }
-    const fallback = nextTabs[Math.min(index, nextTabs.length - 1)]
-    return {
-      openTabs: nextTabs,
-      ...splitPatch,
-      ...(fallback === undefined ? { activeTabKey: undefined } : { activeTabKey: fallback.key }),
-    }
+export function closeIdeTab(key: string, scope: "this" | "others" | "all" = "this"): void {
+  const { openTabs } = useIde.getState()
+  if (!openTabs.some((tab) => tab.key === key)) return
+  const targets = openTabs.filter((tab) => scope === "all" || (scope === "others" ? tab.key !== key : tab.key === key))
+  const first = targets[0]
+  if (!first) return
+  const selected = new Map(targets.map((tab) => [tab.key, tab]))
+  const dirty = targets.filter((tab) => tab.dirty)
+  const close = (): void => {
+    useIde.setState((state) => {
+      // A file opened or edited while the confirmation was visible wasn't part of the discard.
+      const remaining = state.openTabs.filter((tab) => {
+        const target = selected.get(tab.key)
+        return !target || (tab.dirty && target !== tab)
+      })
+      const index = state.openTabs.findIndex((tab) => tab.key === state.activeTabKey)
+      const active = remaining.find((tab) => tab.key === state.activeTabKey)
+        ?? remaining[index] ?? remaining[remaining.length - 1]
+      const split = remaining.find((tab) => tab.key === state.splitTabKey && tab !== active)
+      return { openTabs: remaining, activeTabKey: active?.key, splitTabKey: split?.key }
+    })
+  }
+  if (!dirty.length) return close()
+  confirmAction({
+    title: targets.length === 1 ? `Close ${basename(first.path)}?` : `Close ${targets.length} tabs?`,
+    body: `Unsaved edits will be discarded in ${dirty.map((tab) => tab.path).join(", ")}.`,
+    confirm: "Discard and close",
+    danger: true,
+    onConfirm: close,
   })
 }
 
@@ -378,7 +404,7 @@ export function appendIdeDraftReference(threadId: string, rawPath: string, start
   return true
 }
 
-/** Resolves the thread that backs IDE file/git/terminal RPCs: active thread, or newest active thread in the active project. */
+/** Prefer the active thread, then the newest active thread in the selected project. */
 export function resolveIdeThreadId(state: Pick<AppState, "layout" | "threads" | "projects"> = get()): string | undefined {
   const active = state.layout.activeThreadId
   if (active !== undefined && state.threads.some((thread) => thread.id === active && thread.archived !== true)) return active
@@ -560,7 +586,7 @@ export function resetIdeStateForTest(): void {
     openTabs: [],
     activeTabKey: undefined,
     splitTabKey: undefined,
-    dockOpen: true,
+    dockOpen: undefined,
     dockWidth: 380,
     terminalOpen: false,
     bottomTab: "terminal",

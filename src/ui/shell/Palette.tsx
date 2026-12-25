@@ -29,6 +29,7 @@ import {
   Sun,
   Workflow,
   Zap,
+  TrainTrack,
 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { confirmAction, connectModel, openDialog, pickProject, startNewThread, switchModel } from "../../app/actions"
@@ -37,6 +38,7 @@ import { useCatalog, useFiles } from "../../app/catalog"
 import { setInboxOpen } from "../../app/inbox"
 import { setTrayOpen } from "../../app/triage"
 import { setOfficeMode, showList, showOffice } from "../../app/office"
+import { showYard } from "../../app/yardNav"
 import { signOutConnection, type Connection } from "../../app/connections"
 import { compactThread, threadCapability } from "../../app/engines"
 import { newPanelTab, openPanel } from "../../app/panels"
@@ -111,6 +113,7 @@ export function paletteCommands(connections: readonly Connection[]): Entry[] {
     { id: "integrations-grants", group: "Commands", label: "Tool permissions by role", icon: <Blocks size={14} />, keywords: "who may use what integrations roles permissions connectors mcp grants", run: () => set({ settings: "permissions" }) },
     { id: "archived", group: "Commands", label: "Show archived threads", keywords: "archive restore unarchive delete hidden old", icon: <Archive size={14} />, run: () => showArchivedThreads() },
     { id: "notifications", group: "Commands", label: "Notifications", icon: <Bell size={14} />, keywords: "inbox finished failed approval", run: () => setInboxOpen(true) },
+    { id: "yard", group: "Commands", label: "Show the rail yard", keywords: "swarm agents live tracks graph", icon: <TrainTrack size={14} />, run: () => showYard() },
     get().prefs.officeMode === "off"
       ? { id: "office-on", group: "Commands", label: "Turn on office mode", detail: "Projects as rooms, threads as people at desks", keywords: "office floor rooms people pixel game", icon: <Building2 size={14} />, run: () => { setOfficeMode(true); showOffice() } }
       : get().view.kind === "office"

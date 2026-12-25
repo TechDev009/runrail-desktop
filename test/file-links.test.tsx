@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import { fileMenuItems } from "../src/app/fileMenu"
+import { activeTab, closePanelTab, panelOf } from "../src/app/panels"
+import { usePreviews } from "../src/app/previews"
 import { insideWorkspace, openFileLink, previewWorkspaceFile, usePreviewRequest } from "../src/app/filePreview"
 import { words } from "../src/app/platformWords"
 import { defaultState } from "../src/app/persist"
@@ -8,6 +10,84 @@ import { addProject, createThread, get, set } from "../src/app/store"
 import { setHost } from "../src/host"
 import { createFakeHost } from "../src/host/fakeHost"
 import { fileLinkTarget, Markdown, splitLocation } from "../src/ui/thread/Markdown"
+
+const privatePage = "runrail-file://localhost/preview"
+
+test("a design link opens the built-in browser even with editor links enabled", async () => {
+  set({ ...defaultState(), runtime: {}, git: {}, drafts: {}, toasts: [], view: { kind: "thread" } })
+  addProject({ id: "p1", path: "/work/app", name: "app", git: true, addedAt: 1 })
+  const thread = createThread({ projectId: "p1" })
+  set((state) => ({ prefs: { ...state.prefs, fileLinks: "editor" } }))
+  const opened: string[] = []
+  setHost({ ...createFakeHost({}), previewFile: async () => privatePage, workspaceOpenIn: async (_, path) => { opened.push(path ?? "") } })
+  openFileLink("/work/app", "design.html")
+  await Promise.resolve()
+  const tab = activeTab(panelOf(thread.id))
+  expect(tab?.kind).toBe("browser")
+  expect(tab?.url).toBeUndefined()
+  expect(usePreviews.getState()[tab?.id ?? ""]).toMatchObject({ fileName: "design.html", url: privatePage })
+  expect(opened).toEqual([])
+  openFileLink("/work/app", "design.html", { line: 7 })
+  expect(opened).toEqual(["design.html"])
+})
+
+test("an outside design opens only after native approval and closing drops the preview", async () => {
+  set({ ...defaultState(), runtime: {}, git: {}, drafts: {}, toasts: [], dialog: undefined, view: { kind: "thread" } })
+  addProject({ id: "p1", path: "/work/app", name: "app", git: true, addedAt: 1 })
+  const thread = createThread({ projectId: "p1" })
+  const requests: string[][] = []
+  let allow = false
+  setHost({ ...createFakeHost({}), previewFile: async (_, workspace, path) => {
+    requests.push([workspace, path])
+    return allow ? privatePage : null
+  } })
+  openFileLink("/work/app", "/tmp/design.html")
+  await Promise.resolve()
+  expect(requests).toEqual([["/work/app", "/tmp/design.html"]])
+  expect(activeTab(panelOf(thread.id))?.kind).not.toBe("browser")
+  expect(get().toasts).toHaveLength(0)
+  allow = true
+  openFileLink("/work/app", "/tmp/design.html")
+  await Promise.resolve()
+  const tab = activeTab(panelOf(thread.id))
+  if (tab?.kind !== "browser") throw new Error("missing browser tab")
+  expect(requests).toHaveLength(2)
+  expect(usePreviews.getState()[tab.id]?.url).toBe(privatePage)
+  closePanelTab(thread.id, tab.id)
+  expect(usePreviews.getState()[tab.id]).toBeUndefined()
+})
+
+test("local HTML links survive markdown filtering without exposing file URLs as hrefs", () => {
+  const html = renderToStaticMarkup(<Markdown text="[design](file:///tmp/My%20Design.HTML) [page](demo.htm) [unsafe](javascript:alert)" workspace="/work/app" />)
+  expect(html).toContain("Open /tmp/My Design.HTML")
+  expect(html).toContain("Open demo.htm")
+  expect(html).not.toContain("file://")
+  expect(html).not.toContain("javascript:")
+  expect(fileLinkTarget("file://another-host/design.html")).toBeUndefined()
+  expect(fileLinkTarget("design.html#hero")).toBe("design.html")
+  expect(fileLinkTarget("design.html#L12")).toBe("design.html#L12")
+  const inline = renderToStaticMarkup(<Markdown text={"`file:///tmp/My%20Design.html`"} workspace="/work/app" />)
+  expect(inline).toContain("Open /tmp/My Design.html")
+})
+
+test("outside text requests use the same consent flow and remote paths never reach the local host", async () => {
+  set({ ...defaultState(), runtime: {}, git: {}, drafts: {}, toasts: [], view: { kind: "thread" } })
+  addProject({ id: "p1", path: "/work/app", name: "app", git: true, addedAt: 1 })
+  const thread = createThread({ projectId: "p1" })
+  const requests: string[] = []
+  setHost({ ...createFakeHost({}), previewFile: async (_, __, path) => {
+    requests.push(path)
+    return privatePage
+  } })
+  openFileLink("/work/app", "../notes.txt")
+  await Promise.resolve()
+  expect(activeTab(panelOf(thread.id))?.kind).toBe("browser")
+  addProject({ id: "r1", path: "/srv/app", name: "remote", git: true, addedAt: 1, remote: { id: "box", host: "box" } })
+  createThread({ projectId: "r1" })
+  openFileLink("/srv/app", "/tmp/design.html")
+  openFileLink("/srv/app", "design.htm")
+  expect(requests).toEqual(["../notes.txt"])
+})
 
 test("each edited file opens in the Files pane using the same path as single-file links", () => {
   set({ ...defaultState(), runtime: {}, git: {}, drafts: {}, toasts: [], view: { kind: "thread" } })

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { serviceLine } from "../src/app/gitHosts"
 import { DEFAULT_SIDEBAR_VIEW, parseState, type Project, type SidebarView, type ThreadMeta } from "../src/app/persist"
-import { sidebarModel, timeGroup, type Section } from "../src/app/sidebar"
+import { sidebarModel, steppedThread, timeGroup, type Section, type SidebarInput } from "../src/app/sidebar"
 
 // Noon on 4 October 2026 on this computer's clock; calendar days are local.
 const NOW = new Date(2026, 9, 4, 12, 0).getTime()
@@ -151,6 +151,56 @@ describe("sidebar in time order", () => {
     expect(timeGroup(at(2, 23), NOW)).toBe("Previous 7 days")
     expect(timeGroup(new Date(2026, 8, 10).getTime(), NOW)).toBe("Previous 30 days")
     expect(timeGroup(new Date(2026, 7, 1).getTime(), NOW)).toBe("Older")
+  })
+})
+
+describe("sidebar inbox", () => {
+  const view = { ...DEFAULT_SIDEBAR_VIEW, organize: "inbox" } as const
+  const threads = [
+    ...THREADS.slice(0, 4),
+    thread("done", "api", "Check logs", { lastStatus: "completed" }),
+    thread("quiet", "api", "Update docs", { settled: true, lastStatus: "completed" }),
+    thread("error", "web", "Update tests", { lastStatus: "failed" }),
+  ]
+  const inbox = (options: Partial<SidebarInput> = {}) => sidebarModel({
+    projects: PROJECTS, threads, view, collapsed: ["api"], now: NOW,
+    statuses: { t1: "running", t2: "waiting" }, ...options,
+  })
+
+  test("live work moves between shelves and keyboard navigation skips folded rows", () => {
+    const { sections, order } = inbox()
+    expect(sections.map((section) => [section.kind === "inbox" && section.label, ids(section)])).toEqual([
+      ["Pinned", ["t3"]], ["Needs you", ["t2", "error"]], ["Ready for review", ["done"]], ["Working", ["t1"]], ["Settled", ["quiet"]],
+    ])
+    expect(order).toEqual(["t3", "t2", "error", "done"])
+    expect(steppedThread(order, "quiet", -1)).toBe("done")
+    expect(inbox({ expandedInbox: ["Working"] }).order).toEqual([...order, "t1"])
+    const next = inbox({ statuses: { t1: "completed", t2: "running", t3: "waiting", quiet: "running" } })
+    expect(ids(next.sections[0])).toEqual(["t3", "error"])
+    expect(ids(next.sections[1])).toEqual(["t1", "done"])
+    expect(ids(next.sections[2])).toEqual(["t2", "quiet"])
+  })
+
+  test("search reveals folded matches, while archived and settled remain distinct", () => {
+    expect(inbox({ query: "docs api" }).order).toEqual(["quiet"])
+    expect(inbox({ query: "form" }).order).toEqual(["t1"])
+    expect(inbox({ query: "migration" }).noMatches).toBe(true)
+    expect(inbox({ view: { ...view, showArchived: true } }).sections.at(-1)).toMatchObject({ label: "Archived" })
+    expect(inbox({ statuses: {} }).sections).toContainEqual(expect.objectContaining({ label: "Other threads" }))
+  })
+
+  test("a comparison cannot hide a waiting run behind its working sibling", () => {
+    const { sections, order } = inbox({ threads: THREADS.slice(4), statuses: { t5: "running", t6: "waiting" } })
+    expect(sections.map(ids)).toEqual([["group:t6"], ["group:t5"]])
+    expect(order).toEqual(["t6"])
+  })
+
+  test("view and manual settlement survive a reload without archiving", () => {
+    const saved = parseState({ version: 1, projects: PROJECTS, threads, prefs: {}, layout: { sidebarView: view, panels: {} } })
+    expect(saved.layout.sidebarView).toEqual(view)
+    const settled = saved.threads.find((item) => item.id === "quiet")
+    expect(settled?.settled).toBe(true)
+    expect(settled?.archived).not.toBe(true)
   })
 })
 

@@ -30,8 +30,8 @@ export function IdeQuickOpen({
   projectId,
   workspaceRoot,
 }: {
-  readonly threadId: string
-  readonly projectId?: string
+  readonly threadId: string | undefined
+  readonly projectId: string
   readonly workspaceRoot?: string
 }) {
   const files = useFiles(threadId, projectId, true)
@@ -119,7 +119,7 @@ export function IdeQuickOpen({
 
   const pick = (item: QuickItem | undefined): void => {
     if (item === undefined) return
-    openIdeFile(threadId, item.path, item.line)
+    openIdeFile({ threadId, projectId }, item.path, item.line)
     setIdeQuickOpen(false)
   }
 

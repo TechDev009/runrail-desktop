@@ -1,10 +1,10 @@
 import { create } from "zustand"
-import { getHost } from "../host"
+import { getHost, toHostError } from "../host"
 import { closeTerminal } from "../ui/inspector/terminalRegistry"
 import { ARTBOARDS, artboardTab, setArtboards } from "./artboards"
-import { dropPreview } from "./previews"
+import { dropPreview, patchPreview } from "./previews"
 import { newId, PANEL_LIMITS, savedUrl, SINGLE_PANELS, type PanelKind, type PanelState, type PanelTab } from "./persist"
-import { get, set } from "./store"
+import { get, set, threadById, toast } from "./store"
 
 /**
  * A thread's side panel: tabs the person opens and closes, like a browser. Review, Files, and Tasks
@@ -151,6 +151,31 @@ export function newPanelTab(threadId: string, kind: PanelKind, url?: string, opt
   // Unshown, the tab joins the strip and whatever was on screen stays there.
   write(threadId, show || shown === undefined ? withTab(panel, tab) : { ...withTab(panel, tab), active: shown }, show ? true : undefined)
   return tab.id
+}
+
+export async function openFileBrowser(threadId: string, workspace: string, path: string): Promise<void> {
+  const host = getHost()
+  const full = "Close a browser tab to preview this file."
+  if (!canAdd(panelOf(threadId), "browser")) {
+    toast("error", full)
+    return
+  }
+  const id = newId("tab")
+  try {
+    const url = await host.previewFile(id, workspace, path)
+    if (url === null) return
+    const panel = panelOf(threadId)
+    if (!threadById(threadId) || !canAdd(panel, "browser")) {
+      await host.previewClose(id)
+      if (threadById(threadId)) toast("error", full)
+      return
+    }
+    const fileName = path.split(/[\\/]/).pop() || path
+    patchPreview(id, { url, fileName, title: fileName, unloaded: true })
+    write(threadId, withTab(panel, { id, kind: "browser" }), get().layout.activeThreadId === threadId ? true : undefined)
+  } catch (error) {
+    toast("error", toHostError(error).message)
+  }
 }
 
 /** Shows the panel with its launcher open, for choosing what the new tab shows. */

@@ -123,7 +123,7 @@ export function AgentSection() {
           <Toggle label="Show plan limits" checked={prefs.planLimits === "on"} onChange={setPlanLimits} />
         </Row>
         <ClaudeSdkRow />
-        <Row id="file-links" label="Files named in answers open in" hint={`A file the agent names in an answer opens in Runrail's Files pane at its line, or in ${EDITOR_LABELS[editor]}. Right-click one for the other.`}>
+        <Row id="file-links" label="Files named in answers open in" hint={`Source links open in Files or ${EDITOR_LABELS[editor]}. Local HTML pages open in Runrail's browser. Files outside the project ask for one-time access.`}>
           <Segmented
             label="Files named in answers open in"
             value={prefs.fileLinks}

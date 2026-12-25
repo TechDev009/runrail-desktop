@@ -1,6 +1,5 @@
 import { create } from "zustand"
 import { focusComposer } from "./actions"
-import { runningTool } from "./attention"
 import { screenBufferContent } from "./bufferHygiene"
 import { onTurnEnded, send } from "./engines"
 import { readFileChange } from "./fileChanges"
@@ -9,7 +8,7 @@ import type { ThreadMeta } from "./persist"
 import { createThread, get, projectById, set, threadById, toast, type ThreadRuntime } from "./store"
 import { evaluateVerificationGate, getThreadTestingState, runTestingMode, type TestProfileName } from "./testingMode"
 import { getHost } from "../host"
-import { pendingApprovals, type ToolItem } from "../thread/reducer"
+import { pendingApprovals, type Timeline, type ToolItem } from "../thread/reducer"
 
 /**
  * IDE Swarm Control Plane state & pure helpers (Phases 1–4).
@@ -30,6 +29,8 @@ const UNSAFE_PROMPT_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200E
 const UNSAFE_GLOB_CHARS = /[\u0000-\u001F\u007F\u200E\u200F\u202A-\u202E\u2066-\u2069\\]/
 
 export interface AgentPresence {
+  /** One per agent: a thread's own, or one of its subagents. */
+  readonly key: string
   readonly threadId: string
   readonly title: string
   readonly toolName: string
@@ -138,8 +139,22 @@ export function extractToolTargetPaths(tool: ToolItem | undefined, workspaceRoot
   return [...seen]
 }
 
+/** A real read or edit takes milliseconds, so an agent stays marked on a file this long after. */
+export const PRESENCE_LINGER_MS = 6_000
+
+/** Calls that put an agent in a file: those running now, and those that only just finished. */
+function presentTools(timeline: Timeline): readonly ToolItem[] {
+  const since = Date.now() - PRESENCE_LINGER_MS
+  return timeline.items
+    .slice(-200)
+    .filter((item): item is ToolItem => item.kind === "tool" && (item.status === "running" ? item.turnId === timeline.activeTurnId : (item.endedAt ?? 0) > since))
+    // Newest first, so a file shows what its agent did last.
+    .reverse()
+}
+
 /**
- * Computes a live map of `relativePath -> active sibling agents` for a project.
+ * Computes a live map of `relativePath -> agents in it now` for a project. Pass the open thread to
+ * leave its own agents out.
  */
 export function buildAgentPresenceMap(
   projectId: string | undefined,
@@ -154,22 +169,28 @@ export function buildAgentPresenceMap(
     if (thread.archived === true || thread.projectId !== projectId || thread.id === activeThreadId) continue
     const timeline = runtime[thread.id]?.timeline
     if (timeline === undefined) continue
-    const activeTool = runningTool(timeline)
-    if (activeTool === undefined) continue
     const root = thread.worktree?.cwd ?? projectRoot
-    const paths = extractToolTargetPaths(activeTool, root)
-    if (paths.length === 0) continue
-    const rawTool = (activeTool.presentation.title || activeTool.name).replace(UNSAFE_PROMPT_CHARS, "").slice(0, 80)
-    const entry: AgentPresence = {
-      threadId: thread.id,
-      title: (thread.titled ? thread.title : "New thread").replace(UNSAFE_PROMPT_CHARS, "").slice(0, 80),
-      toolName: rawTool,
-      colorIndex: agentColorIndex(thread.id),
-    }
-    for (const p of paths) {
-      const list = byPath.get(p)
-      if (list === undefined) byPath.set(p, [entry])
-      else if (list.length < 4 && !list.some((x) => x.threadId === entry.threadId)) list.push(entry)
+    const title = (thread.titled ? thread.title : "New thread").replace(UNSAFE_PROMPT_CHARS, "").slice(0, 80)
+    for (const tool of presentTools(timeline)) {
+      const paths = extractToolTargetPaths(tool, root)
+      if (paths.length === 0) continue
+      const parent = tool.parentCallId === undefined ? undefined : timeline.calls.get(tool.parentCallId)
+      const position = parent === undefined ? undefined : timeline.index.get(parent)
+      const caller = position === undefined ? undefined : timeline.items[position]
+      const subagent = caller?.kind === "tool" ? caller.agent?.title : undefined
+      const key = subagent === undefined ? thread.id : `${thread.id}:${tool.parentCallId ?? ""}`
+      const entry: AgentPresence = {
+        key,
+        threadId: thread.id,
+        title: subagent === undefined ? title : `${subagent.replace(UNSAFE_PROMPT_CHARS, "").slice(0, 80)} (${title})`,
+        toolName: (tool.presentation.title || tool.name).replace(UNSAFE_PROMPT_CHARS, "").slice(0, 80),
+        colorIndex: agentColorIndex(key),
+      }
+      for (const p of paths) {
+        const list = byPath.get(p)
+        if (list === undefined) byPath.set(p, [entry])
+        else if (list.length < 4 && !list.some((x) => x.key === key)) list.push(entry)
+      }
     }
   }
   return byPath
@@ -191,8 +212,7 @@ export function presenceSignature(
     if (t.archived === true || t.projectId !== projectId || t.id === activeThreadId) continue
     const tl = runtime[t.id]?.timeline
     if (tl === undefined) continue
-    const tool = runningTool(tl)
-    if (tool !== undefined) parts.push(`${t.id}:${tool.key}`)
+    for (const tool of presentTools(tl)) parts.push(`${t.id}:${tool.key}`)
   }
   return parts.join("|")
 }

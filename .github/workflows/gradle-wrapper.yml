@@ -1,0 +1,29 @@
+name: Gradle wrapper
+
+# The one binary checked in, mobile/gen/android/gradle/wrapper/gradle-wrapper.jar, must be a jar
+# Gradle published. It runs on every push to main because OpenSSF Scorecard only accepts the binary
+# when this has passed on the latest commit.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+
+permissions: {}
+
+concurrency:
+  group: gradle-wrapper-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate Gradle wrapper
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0

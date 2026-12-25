@@ -995,6 +995,19 @@ button.crumb:hover {
   color: var(--text);
 }
 
+/* A control, not a notice: neutral where the pick row is tinted. */
+.browser-pick.browser-zoom {
+  justify-content: flex-start;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.browser-zoom output {
+  min-width: 4ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .browser-comment-target {
   flex: none;
   max-width: 40%;
