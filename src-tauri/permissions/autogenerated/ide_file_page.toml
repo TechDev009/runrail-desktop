@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ide-file-page"
+description = "Enables the ide_file_page command without any pre-configured scope."
+commands.allow = ["ide_file_page"]
+
+[[permission]]
+identifier = "deny-ide-file-page"
+description = "Denies the ide_file_page command without any pre-configured scope."
+commands.deny = ["ide_file_page"]

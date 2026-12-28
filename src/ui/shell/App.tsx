@@ -16,6 +16,7 @@ import { MEDIUM, NARROW } from "../../app/overlays"
 import { setTrayOpen, useTray } from "../../app/triage"
 import { menuKey, toggleFullscreen, type MenuKey } from "../../app/windowKeys"
 import { getHost } from "../../host"
+import { bindings, useIdeKeymap } from "../../app/ideKeymap"
 import { matches } from "../../lib/format"
 import { Spinner } from "../common"
 import { threadStatuses } from "../hooks"
@@ -334,7 +335,9 @@ function run(id: ShortcutId): void {
     case "search":
       setLayout({ sidebarOpen: true })
       if (state.layout.workspaceMode === "ide") {
+        setIdeQuickOpen(false)
         setIdeSidebarTab("search")
+        window.dispatchEvent(new Event("ide-find"))
         return
       }
       requestAnimationFrame(() => document.getElementById(SIDEBAR_SEARCH_ID)?.focus())
@@ -551,6 +554,19 @@ function useGlobalKeys(): void {
     const handle = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.isComposing) return
       const state = get()
+      if ((event.ctrlKey || event.metaKey) && state.layout.workspaceMode === "ide"
+        && !state.dialog && state.settings === false && !state.palette && !useIde.getState().quickOpen) {
+        const keys = bindings(useIdeKeymap.getState().preset)
+        const action = matches(event, keys.files) ? "files" : matches(event, keys.search) ? "search" : matches(event, keys.outline) ? "outline" : undefined
+        if (action) {
+          if (pendingQuestionQueue(state.threads, state.runtime).length) return
+          event.preventDefault()
+          event.stopPropagation()
+          if (action === "outline") window.dispatchEvent(new Event("ide-outline"))
+          else run(action)
+          return
+        }
+      }
       const linux = document.documentElement.dataset.platform === "linux"
       const key = linux ? menuKey(event) : undefined
       if (key !== undefined) {

@@ -7,6 +7,8 @@ import { fcgFetchOutline, sanitizeFcgQuery } from "../../app/fcg"
 import { openIdeFile, resolveIdeThreadId, setIdeDockOpen, setIdeSidebarTab, useIde, type IdeSidebarTab } from "../../app/ide"
 import { ownerThreadsForPath, runIdeAdversarialReview, useIdeSwarm, type AgentPresence } from "../../app/ideSwarm"
 import { problemCounts, projectProblems, useProjectDiagnostics } from "../../app/workspaceDiagnostics"
+import { useTreeActions } from "./useTreeActions"
+import { IdeSearchPanel } from "./IdeSearchPanel"
 import { usePresence } from "./usePresence"
 import { get, openThread, setLayout, useApp } from "../../app/store"
 import { getHost } from "../../host"
@@ -110,7 +112,7 @@ export function IdeSidebar() {
 
   const tabs: readonly { readonly id: IdeSidebarTab; readonly label: string; readonly icon: typeof Folder; readonly badge?: number }[] = [
     { id: "files", label: "Files", icon: Folder },
-    { id: "search", label: "FCG Search", icon: Search },
+    { id: "search", label: "Search and replace", icon: Search },
     { id: "git", label: "Git changes", icon: GitBranch, ...(changedCount > 0 ? { badge: changedCount } : {}) },
     { id: "outline", label: "Outline", icon: ListTree },
   ]
@@ -167,9 +169,12 @@ export function IdeSidebar() {
       </div>
 
       {sidebarTab === "files" ? (
-        <IdeFilesTab key={threadId ?? project.id} threadId={threadId} projectId={project.id} projectRoot={workspaceRoot} gitEntries={git.status?.entries ?? []} />
+        <IdeFilesTab key={JSON.stringify([threadId, project.id, workspaceRoot])} threadId={threadId} projectId={project.id} projectRoot={workspaceRoot} gitEntries={git.status?.entries ?? []} />
       ) : sidebarTab === "search" ? (
-        <IdeSearchTab threadId={threadId} projectId={project.id} workspaceRoot={workspaceRoot} />
+        <IdeSearchPanel key={JSON.stringify([threadId, project.id, workspaceRoot])}
+          target={workspaceRoot ? { projectId: project.id, threadId, worktreeId: thread?.worktree?.id, root: workspaceRoot } : undefined}>
+          <IdeSearchTab threadId={threadId} projectId={project.id} workspaceRoot={workspaceRoot} />
+        </IdeSearchPanel>
       ) : sidebarTab === "outline" ? (
         <IdeOutlineTab workspaceRoot={workspaceRoot} />
       ) : threadId !== undefined ? (
@@ -298,11 +303,35 @@ function IdeFilesTab({
     }
   }
 
-  const handleRefresh = resetAndReload
+  const [reveal, setReveal] = useState<string>()
+  useEffect(() => {
+    if (!reveal || files.loading || matches !== undefined) return
+    const index = rows.findIndex((row) => row.kind === "node" && row.node.path === reveal)
+    if (index >= 0) {
+      virtualizer.scrollToIndex(index, { align: "auto" })
+      setReveal(undefined)
+    } else if (reveal.includes("/") && !allEntries.some((entry) => entry.path === reveal)) {
+      const parent = reveal.slice(0, reveal.lastIndexOf("/"))
+      if (!loadedDirs.has(parent) && !loadingDirs.has(parent)) loadDir(parent)
+    }
+  }, [reveal, rows, virtualizer, files.loading, matches, allEntries, loadedDirs, loadingDirs, loadDir])
+
+  const worktreeId = useThread(threadId)?.worktree?.id
+  const actions = useTreeActions(projectRoot ? { threadId, projectId, worktreeId, root: projectRoot } : undefined, (path) => {
+    resetAndReload()
+    setQuery("")
+    setReveal(path)
+    if (path) {
+      const parts = path.split("/")
+      const dirs = parts.slice(0, -1).map((_, index) => parts.slice(0, index + 1).join("/"))
+      setOpenDirs((prev) => new Set([...prev, ...dirs]))
+    }
+  })
 
   return (
     <div className="ide-tab-panel">
-      <div className="sidebar-section-head">
+      <div className="sidebar-section-head ide-tree-head">
+        {actions.rootDrop}
         <label className="sidebar-search">
           <Search size={13} aria-hidden />
           <input
@@ -328,11 +357,13 @@ function IdeFilesTab({
             </button>
           )}
         </label>
-        <IconButton label="Refresh files" size="sm" onClick={handleRefresh} disabled={files.loading}>
+        {actions.toolbar}
+        <IconButton label="Refresh files" size="sm" onClick={resetAndReload} disabled={files.loading}>
           {files.loading ? <Spinner size={12} /> : <RefreshCw size={12} />}
         </IconButton>
       </div>
 
+      {actions.form}
       <div ref={scrollRef} className="sidebar-scroll ide-file-tree" role="tree" aria-label="Workspace files">
         {files.error !== undefined && allEntries.length === 0 ? (
           <div className="sidebar-note">{files.error}</div>
@@ -358,7 +389,7 @@ function IdeFilesTab({
                 ? ownerThreadsForPath(projectId, entry.path, allThreads, scopesByThread).filter((o) => o.threadId !== threadId)
                 : []
               return (
-                <button key={entry.path} type="button" className={cx("ide-tree-row", active && "is-active")} onClick={() => openIdeFile({ threadId, projectId }, entry.path)} title={entry.path}>
+                <button key={entry.path} {...actions.row(entry.path, false)} type="button" className={cx("ide-tree-row", active && "is-active")} onClick={() => openIdeFile({ threadId, projectId }, entry.path)} title={entry.path}>
                   <FileText size={13} className="ide-tree-icon" />
                   <span className={cx("ide-tree-name", letter !== undefined && `change-${letter.letter}`)}>{basename(entry.path)}</span>
                   <ProblemBadge count={counts.get(entry.path)} />
@@ -421,53 +452,56 @@ function IdeFilesTab({
                   ? ownerThreadsForPath(projectId, node.path, allThreads, scopesByThread).filter((o) => o.threadId !== threadId)
                   : []
                 return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    role="treeitem"
-                    aria-level={depth + 1}
-                    aria-expanded={node.type === "directory" ? isOpen : undefined}
-                    className={cx("ide-tree-row", "virtual-row", active && "is-active")}
-                    style={{ top: item.start, paddingLeft: 8 + depth * 13 }}
-                    title={node.path}
-                    onClick={() => (node.type === "directory" ? toggleDir(node) : openIdeFile({ threadId, projectId }, node.path))}
-                  >
-                    {node.type === "directory" ? (
-                      <>
-                        {isOpen ? <ChevronDown size={12} className="ide-tree-caret" /> : <ChevronRight size={12} className="ide-tree-caret" />}
-                        {isLoadingDir ? (
-                          <Spinner size={12} />
-                        ) : isOpen ? (
-                          <FolderOpen size={13} className="ide-tree-icon is-dir" />
-                        ) : (
-                          <Folder size={13} className="ide-tree-icon is-dir" />
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <span className="ide-tree-caret" />
-                        <FileText size={13} className="ide-tree-icon" />
-                      </>
-                    )}
-                    <span className={cx("ide-tree-name", dirty && "is-dirty", letter !== undefined && `change-${letter.letter}`)}>{node.name}</span>
-                  <ProblemBadge count={counts.get(node.path)} />
-                    {siblingOwners.length > 0 && (
-                      <span className="ide-tree-lock" title={`Soft-locked by ${siblingOwners.map((o) => `${o.title} (${o.pattern})`).join(", ")}`}>
-                        <Lock size={10} />
-                      </span>
-                    )}
-                    {fileAgents !== undefined && fileAgents.length > 0 ? (
-                      <span className="ide-tree-presence" title={fileAgents.map((a) => `${a.title} (${a.toolName})`).join(", ")}>
-                        {fileAgents.map((a) => (
-                          <span key={a.key} className={cx("ide-presence-dot", `is-c${String(a.colorIndex)}`)} />
-                        ))}
-                      </span>
-                    ) : dirAgent !== undefined ? (
-                      <span className="ide-tree-presence" title={`Active agent in folder: ${dirAgent.title}`}>
-                        <span className={cx("ide-presence-dot", `is-c${String(dirAgent.colorIndex)}`)} />
-                      </span>
-                    ) : null}
-                  </button>
+                  <div key={item.key} className="ide-tree-item virtual-row" style={{ top: item.start }}>
+                    <button
+                      {...actions.row(node.path, node.type === "directory")}
+                      type="button"
+                      role="treeitem"
+                      aria-level={depth + 1}
+                      aria-expanded={node.type === "directory" ? isOpen : undefined}
+                      className={cx("ide-tree-row", active && "is-active")}
+                      style={{ paddingLeft: 8 + depth * 13 }}
+                      title={node.path}
+                      onClick={() => (node.type === "directory" ? toggleDir(node) : openIdeFile({ threadId, projectId }, node.path))}
+                    >
+                      {node.type === "directory" ? (
+                        <>
+                          {isOpen ? <ChevronDown size={12} className="ide-tree-caret" /> : <ChevronRight size={12} className="ide-tree-caret" />}
+                          {isLoadingDir ? (
+                            <Spinner size={12} />
+                          ) : isOpen ? (
+                            <FolderOpen size={13} className="ide-tree-icon is-dir" />
+                          ) : (
+                            <Folder size={13} className="ide-tree-icon is-dir" />
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <span className="ide-tree-caret" />
+                          <FileText size={13} className="ide-tree-icon" />
+                        </>
+                      )}
+                      <span className={cx("ide-tree-name", dirty && "is-dirty", letter !== undefined && `change-${letter.letter}`)}>{node.name}</span>
+                      <ProblemBadge count={counts.get(node.path)} />
+                      {siblingOwners.length > 0 && (
+                        <span className="ide-tree-lock" title={`Soft-locked by ${siblingOwners.map((o) => `${o.title} (${o.pattern})`).join(", ")}`}>
+                          <Lock size={10} />
+                        </span>
+                      )}
+                      {fileAgents !== undefined && fileAgents.length > 0 ? (
+                        <span className="ide-tree-presence" title={fileAgents.map((a) => `${a.title} (${a.toolName})`).join(", ")}>
+                          {fileAgents.map((a) => (
+                            <span key={a.key} className={cx("ide-presence-dot", `is-c${String(a.colorIndex)}`)} />
+                          ))}
+                        </span>
+                      ) : dirAgent !== undefined ? (
+                        <span className="ide-tree-presence" title={`Active agent in folder: ${dirAgent.title}`}>
+                          <span className={cx("ide-presence-dot", `is-c${String(dirAgent.colorIndex)}`)} />
+                        </span>
+                      ) : null}
+                    </button>
+                    {actions.actions(node.path, node.type === "directory")}
+                  </div>
                 )
               })}
             </div>

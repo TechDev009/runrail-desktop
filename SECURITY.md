@@ -552,8 +552,9 @@ over the panel inside the main window. The page is untrusted:
 - **Local file previews.** A click on an HTML page or an outside file uses
   `preview_file`. The host resolves the path against the approved workspace
   and asks in a native dialog before reading a file outside it. Approval covers
-  one read of one regular file up to 10 MiB. The browser renders an in-memory
-  copy through a private protocol bound to that webview. It cannot fetch
+  one read of one regular file. HTML can use the full 64 MiB shared preview
+  budget. Text and image files have a 10 MiB per-file limit. The browser renders
+  an in-memory copy through a private protocol bound to that webview. It cannot fetch
   neighboring files or network resources. These tabs have no agent access or
   saved sign-ins. Closing the tab drops the copy. No folder approval is added.
 - Native views draw above the page, so a preview hides while a menu, popover,

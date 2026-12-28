@@ -1,5 +1,5 @@
 import { AlertCircle, AlertTriangle, Check, Columns2, ExternalLink, Eye, FileText, GitBranch, GitFork, History, Layers, MessageSquarePlus, Pin, Play, RotateCcw, ScrollText, Search, SearchCode, Send, ShieldAlert, ShieldCheck, Sparkles, SquareTerminal, X } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { focusComposer, startNewThread } from "../../app/actions"
 import { knownConnections } from "../../app/connections"
 import { knownTools } from "../../app/connectionSettings"
@@ -8,8 +8,11 @@ import { FCG_INSTALL_HINT, FCG_REPO_URL, getFcgStatus } from "../../app/fcg"
 import { isBusy } from "../../thread/reducer"
 import { followTarget } from "../../app/liveFollow"
 import { describeCoverage, projectProblems, refreshProjectDiagnostics, startProjectDiagnostics, useProjectDiagnostics } from "../../app/workspaceDiagnostics"
+import { bindings, useIdeKeymap } from "../../app/ideKeymap"
+import { sessionTabKeys } from "../../app/ideSessions"
+import { IdeSplit, TabDropSurface } from "./IdeSplit"
 import { IdeFileTabs } from "./IdeFileTabs"
-import { clearIdePinnedContext, clearIdeReviewComments, formatFencedBlock, isSensitiveIdePath, openIdeBottomTab, openIdeFile, removeIdePinnedContext, removeIdeReviewComment, resolveIdeThreadId, setIdeDockOpen, setIdeDockWidth, setIdeFollowAgent, setIdeQuickOpen, setIdeSplitTab, setIdeTerminalOpen, useIde, type IdeBottomTab, type IdePinnedContext, type IdeTab } from "../../app/ide"
+import { clearIdePinnedContext, clearIdeReviewComments, formatFencedBlock, isSensitiveIdePath, openIdeBottomTab, openIdeFile, removeIdePinnedContext, removeIdeReviewComment, resolveIdeThreadId, selectIdeCheckout, splitIdeTab, setIdeDockOpen, setIdeDockWidth, setIdeFollowAgent, setIdeQuickOpen, setIdeSplitTab, setIdeTerminalOpen, useIde, type IdeBottomTab, type IdePinnedContext, type IdeTab } from "../../app/ide"
 import { logIde, useIdeLogs } from "../../app/ideLogs"
 import { installIdeAutoVerifyHook, listRewindCheckpoints, openResolverDraft, protectedPathHits, runIdeAdversarialReview, runIdeVerification, scanSemanticConflicts, toggleIdeSwarmBoard, useIdeSwarm, type SemanticConflict } from "../../app/ideSwarm"
 import { openRewind } from "../../app/rewind"
@@ -40,7 +43,7 @@ import { IdeSwarmBoard } from "./IdeSwarmBoard"
  */
 
 import { EMPTY_PINNED_CONTEXT, EMPTY_REVIEW_COMMENTS, FORMAT_ON_SAVE_KEY, readFormatOnSave, unsavedIdeDrafts } from "./workspace/shared"
-import { IdeCodeBuffer } from "./workspace/IdeCodeBuffer"
+import { IdeFileBuffer, pruneFilePages } from "./workspace/IdeFileBuffer"
 import type { BufferDiagnostics } from "./workspace/useBufferDiagnostics"
 
 const EMPTY_DIAGNOSTICS: readonly FcgLspDiagnostic[] = []
@@ -53,10 +56,14 @@ function useTabRoot(tab: IdeTab | undefined): string | undefined {
 }
 
 export function IdeWorkspace() {
+  const keymap = bindings(useIdeKeymap((state) => state.preset))
   const threadId = useApp((state) => resolveIdeThreadId(state))
   const thread = useThread(threadId)
   const projectId = useApp((state) => state.layout.activeProjectId ?? state.projects[0]?.id)
   const project = useProject(thread?.projectId ?? projectId)
+  useLayoutEffect(() => {
+    selectIdeCheckout(project?.id, threadId)
+  }, [project?.id, project?.path, project?.remote?.id, threadId, thread?.worktree?.id, thread?.worktree?.cwd])
   const git = useGit(threadId)
   const openTabs = useIde((state) => state.openTabs)
   const activeTabKey = useIde((state) => state.activeTabKey)
@@ -403,28 +410,16 @@ export function IdeWorkspace() {
     })
   }, [])
 
-  // Global IDE shortcuts: Cmd+Shift+F (project search), Cmd+Shift+O (in-file symbol outline).
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.altKey) return
-      const key = event.key.toLowerCase()
-      if (key === "f") {
-        if (project === undefined) return
-        event.preventDefault()
-        setIdeQuickOpen(true)
-      } else if (key === "o") {
-        if (activeTab === undefined) return
-        event.preventDefault()
-        setOutlineOpenNonce((n) => n + 1)
-      }
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [project, activeTab])
+    const showOutline = () => setOutlineOpenNonce((n) => n + 1)
+    window.addEventListener("ide-outline", showOutline)
+    return () => window.removeEventListener("ide-outline", showOutline)
+  }, [])
 
   // Garbage-collect orphaned unsaved drafts whenever tabs are evicted or closed.
   useEffect(() => {
-    const liveKeys = new Set(openTabs.map((tab) => tab.key))
+    const liveKeys = sessionTabKeys()
+    pruneFilePages(liveKeys)
     for (const key of unsavedIdeDrafts.keys()) {
       if (!liveKeys.has(key)) unsavedIdeDrafts.delete(key)
     }
@@ -557,7 +552,7 @@ export function IdeWorkspace() {
         </IconButton>
         <IconButton
           label="Quick Open files & symbols"
-          kbd="mod+p"
+          kbd={keymap.files}
           size="sm"
           active={quickOpen}
           disabled={project === undefined}
@@ -582,7 +577,7 @@ export function IdeWorkspace() {
               return
             }
             const other = openTabs.find((tab) => tab.key !== activeTabKey)
-            if (other !== undefined) setIdeSplitTab(other.key)
+            if (other !== undefined) splitIdeTab(other.key, "right")
           }}
         >
           <Columns2 size={14} />
@@ -639,6 +634,7 @@ export function IdeWorkspace() {
           )}
 
           <div className="ide-editor-main">
+            {openTabs.length > 1 && <TabDropSurface />}
             {swarmBoardOpen ? (
               <IdeSwarmBoard projectId={project?.id} activeThreadId={threadId} />
             ) : activeTab === undefined ? (
@@ -656,41 +652,37 @@ export function IdeWorkspace() {
                 )}
               </EmptyState>
             ) : splitTab !== undefined ? (
-              <div className="ide-editor-split">
-                <div className="ide-editor-pane">
-                  <IdeCodeBuffer
-                    key={activeTab.key}
-                    tab={activeTab}
-                    workspaceRoot={primaryRoot}
-                    diagnostics={primary?.items ?? EMPTY_DIAGNOSTICS}
-                    formatOnSave={formatOnSave}
-                    outlineOpenNonce={outlineOpenNonce}
-                    followPulseNonce={followPulseNonce}
-                    onDiagnostics={setPrimaryReport}
-                    onBufferChange={pauseFollow}
-                    onCursorChange={(line, col) => setCursor({ line, col })}
-                    onFindReferences={(line, col, symbol) => handleFindReferences(activeTab.path, line, col, symbol)}
-                    onRenameSymbol={(line, col, symbol) => setRenameTarget({ path: activeTab.path, line, col, symbol })}
-                  />
-                </div>
-                <div className="ide-editor-pane">
-                  <IdeCodeBuffer
-                    key={splitTab.key}
-                    tab={splitTab}
-                    workspaceRoot={splitRoot}
-                    diagnostics={secondary?.items ?? EMPTY_DIAGNOSTICS}
-                    formatOnSave={formatOnSave}
-                    onDiagnostics={setSplitReport}
-                    onBufferChange={pauseFollow}
-                    onCursorChange={() => undefined}
-                    onFindReferences={(line, col, symbol) => handleFindReferences(splitTab.path, line, col, symbol)}
-                    onRenameSymbol={(line, col, symbol) => setRenameTarget({ path: splitTab.path, line, col, symbol })}
-                    onCloseSplit={() => setIdeSplitTab(undefined)}
-                  />
-                </div>
-              </div>
+              <IdeSplit>
+                <IdeFileBuffer
+                  key={activeTab.key}
+                  tab={activeTab}
+                  workspaceRoot={primaryRoot}
+                  diagnostics={primary?.items ?? EMPTY_DIAGNOSTICS}
+                  formatOnSave={formatOnSave}
+                  outlineOpenNonce={outlineOpenNonce}
+                  followPulseNonce={followPulseNonce}
+                  onDiagnostics={setPrimaryReport}
+                  onBufferChange={pauseFollow}
+                  onCursorChange={(line, col) => setCursor({ line, col })}
+                  onFindReferences={(line, col, symbol) => handleFindReferences(activeTab.path, line, col, symbol)}
+                  onRenameSymbol={(line, col, symbol) => setRenameTarget({ path: activeTab.path, line, col, symbol })}
+                />
+                <IdeFileBuffer
+                  key={splitTab.key}
+                  tab={splitTab}
+                  workspaceRoot={splitRoot}
+                  diagnostics={secondary?.items ?? EMPTY_DIAGNOSTICS}
+                  formatOnSave={formatOnSave}
+                  onDiagnostics={setSplitReport}
+                  onBufferChange={pauseFollow}
+                  onCursorChange={() => undefined}
+                  onFindReferences={(line, col, symbol) => handleFindReferences(splitTab.path, line, col, symbol)}
+                  onRenameSymbol={(line, col, symbol) => setRenameTarget({ path: splitTab.path, line, col, symbol })}
+                  onCloseSplit={() => setIdeSplitTab(undefined)}
+                />
+              </IdeSplit>
             ) : (
-              <IdeCodeBuffer
+              <IdeFileBuffer
                 key={activeTab.key}
                 tab={activeTab}
                 workspaceRoot={primaryRoot}

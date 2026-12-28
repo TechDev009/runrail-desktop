@@ -74,3 +74,47 @@ test("a worktree uses its own checkout and session even without a model", async 
     .rejects.toMatchObject({ code: "WORKSPACE_MISSING" })
   expect(starts).toHaveLength(1)
 })
+
+test("folder moves preserve active and split tabs and isolate other worktrees", async () => {
+  const { updateFileTabs } = await import("../src/app/ideFiles")
+  const { setIdeSplitTab } = await import("../src/app/ide")
+  const target = { projectId: project.id, threadId: thread.id }
+  openIdeFile(thread.id, "src/a.ts")
+  openIdeFile(thread.id, "src/b.ts")
+  setIdeSplitTab("ide-thread:src/a.ts")
+  updateFileTabs({ ...target, worktreeId: "another" }, "src", "wrong")
+  updateFileTabs(target, "src", "lib")
+  expect(useIde.getState().activeTabKey).toBe("ide-thread:lib/b.ts")
+  expect(useIde.getState().splitTabKey).toBe("ide-thread:lib/a.ts")
+  updateFileTabs(target, "lib")
+  expect(useIde.getState().openTabs).toHaveLength(0)
+  expect(useIde.getState().splitTabKey).toBeUndefined()
+})
+
+test("dirty tabs block moves, trash and replacement even across threads sharing the project", async () => {
+  const { applyReplacements, changeFile } = await import("../src/app/ideFiles")
+  const { getHost } = await import("../src/host")
+  const { setIdeTabDirty } = await import("../src/app/ide")
+  const target = { projectId: project.id, threadId: undefined, root: project.path }
+  let changes = 0
+  setHost({ ...getHost(), ideChange: async () => { changes++ } })
+  openIdeFile(thread.id, "src/parser.ts")
+  setIdeTabDirty("ide-thread:src/parser.ts", true)
+  await expect(changeFile(target, { kind: "move", path: "src", to: "lib" })).rejects.toThrow("Save or discard")
+  await expect(changeFile(target, { kind: "delete", path: "src" })).rejects.toThrow("Save or discard")
+  const result = await applyReplacements(target, [{ path: "src/parser.ts", digest: "", hits: [] }], "new")
+  expect(result.applied).toBe(0)
+  expect(result.failures[0]).toContain("Save or discard")
+  expect(changes).toBe(0)
+})
+
+test("replacement preserves Unicode, BOM and CRLF, treats dollar signs literally and rejects stale bytes", async () => {
+  const { replaceMatches } = await import("../src/app/ideFiles")
+  const text = "\uFEFF😃\r\nold old"
+  const digest = new Bun.CryptoHasher("sha256").update(text).digest("hex")
+  const hit = { line: 2, before: "", matched: "old", after: "", start: 9, end: 12 }
+  const file = { path: "a.txt", digest, hits: [hit, { ...hit, start: 13, end: 16 }] }
+  expect(await replaceMatches(text, file, "$&")).toBe("\uFEFF😃\r\n$& $&")
+  expect(await replaceMatches(text, { ...file, hits: [hit] }, "")).toBe("\uFEFF😃\r\n old")
+  await expect(replaceMatches(text + "!", file, "x")).rejects.toThrow("changed")
+})

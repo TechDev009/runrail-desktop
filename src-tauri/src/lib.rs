@@ -60,6 +60,8 @@ mod update;
 mod voice;
 mod wake;
 mod workspace;
+mod ide_files;
+mod large_file;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -2845,6 +2847,11 @@ let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cw
             context_path_ignored,
             testing_read_config,
             testing_run,
+            ide_files::ide_search,
+            ide_files::ide_change,
+            large_file::ide_file_page,
+            large_file::ide_save_page,
+            large_file::ide_find_page,
         ])
         .build(tauri::generate_context!());
     let app = match app {
@@ -2948,7 +2955,13 @@ mod tests {
     fn every_command_is_granted_to_the_main_webview_and_quick_chat_gets_its_own_three() {
         let source = include_str!("lib.rs");
         let handler = source.split("generate_handler![").nth(1).unwrap().split("])").next().unwrap();
-        let mut handled: Vec<String> = handler.lines().map(|line| line.trim().trim_end_matches(',').to_string()).filter(|line| !line.is_empty()).collect();
+        // Tauri exposes the function name even when the handler uses a module path.
+        let mut handled: Vec<String> = handler
+            .lines()
+            .map(|line| line.trim().trim_end_matches(','))
+            .filter(|path| !path.is_empty())
+            .filter_map(|path| path.rsplit("::").next().map(str::to_owned))
+            .collect();
         let build = include_str!("../build.rs");
         let mut listed = quoted_names(build.split("const COMMANDS").nth(1).unwrap().split("];").next().unwrap());
         handled.sort();

@@ -188,6 +188,11 @@
     "allow-fcg-lsp-rename-preview",
     "allow-context-path-ignored",
     "allow-testing-read-config",
-    "allow-testing-run"
+    "allow-testing-run",
+    "allow-ide-search",
+    "allow-ide-change",
+    "allow-ide-file-page",
+    "allow-ide-save-page",
+    "allow-ide-find-page"
   ]
 }

@@ -11,7 +11,9 @@ use crate::workspace;
 
 pub const SCHEME: &str = "runrail-file";
 pub const URL: &str = "runrail-file://localhost/preview";
-const LIMIT: usize = 10 * 1024 * 1024;
+const MIB: usize = 1024 * 1024;
+const SNAPSHOT_BUDGET: usize = 64 * MIB;
+const TEXT_IMAGE_LIMIT: usize = 10 * MIB;
 
 pub fn is_page(url: &tauri::Url) -> bool {
     let address = url.as_str().split('#').next().unwrap_or_default();
@@ -58,13 +60,18 @@ fn snapshot(
     if !meta.is_file() {
         return Err(invalid());
     }
+    let html = target
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm"));
+    let limit = if html { SNAPSHOT_BUDGET } else { TEXT_IMAGE_LIMIT };
     let too_large = || {
         BridgeError::new(
             "PREVIEW_FILE_TOO_LARGE",
-            "This file exceeds the 10 MB preview limit.",
+            format!("This file exceeds the {} MiB preview limit.", limit / MIB),
         )
     };
-    if meta.len() > LIMIT as u64 {
+    if meta.len() > limit as u64 {
         return Err(too_large());
     }
     if !target.starts_with(root) && !allow(&target) {
@@ -90,21 +97,17 @@ fn snapshot(
             return Err(invalid());
         }
     }
-    let mut bytes = Vec::new();
-    file.take(LIMIT as u64 + 1)
+    let mut bytes = Vec::with_capacity(meta.len() as usize + 1);
+    file.take(limit as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| invalid())?;
-    if bytes.len() > LIMIT {
+    if bytes.len() > limit {
         return Err(too_large());
     }
-    let ext = target
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    let mime = match ext.as_str() {
-        "htm" | "html" => "text/html; charset=utf-8",
-        _ => match workspace::image_mime_for_path(&target) {
+    let mime = if html {
+        "text/html; charset=utf-8"
+    } else {
+        match workspace::image_mime_for_path(&target) {
             Some(mime) => mime,
             None if !bytes.contains(&0) && std::str::from_utf8(&bytes).is_ok() => {
                 "text/plain; charset=utf-8"
@@ -115,7 +118,7 @@ fn snapshot(
                     "Runrail can preview HTML, text and images here.",
                 ))
             }
-        },
+        }
     };
     Ok(Some(Snapshot {
         label: None,
@@ -141,7 +144,7 @@ impl Files {
         if files.contains_key(tab)
             || files.len() >= 64
             || files.values().map(|f| f.bytes.len()).sum::<usize>() + file.bytes.len()
-                > 64 * 1024 * 1024
+                > SNAPSHOT_BUDGET
         {
             return Err(BridgeError::new(
                 "PREVIEW_FILE_LIMIT",
@@ -205,6 +208,28 @@ impl Files {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn large_html_previews_keep_other_file_limits_and_require_outside_approval() {
+        let dir = std::env::temp_dir().join(format!("runrail-large-html-{}", std::process::id()));
+        fs::create_dir_all(dir.join("project")).unwrap();
+        let root = dir.join("project").canonicalize().unwrap();
+        let page = dir.join("game.HTML");
+        let file = File::create(&page).unwrap();
+        file.set_len(18 * 1024 * 1024).unwrap();
+        let path = "../game.HTML";
+        assert!(snapshot(&root, path, |_| false).unwrap().is_none());
+        let html = snapshot(&root, path, |_| true).unwrap().unwrap();
+        assert_eq!(html.mime, "text/html; charset=utf-8");
+        assert_eq!(html.bytes.len(), 18 * 1024 * 1024);
+
+        for (name, limit) in [("index.htm", 64), ("data.txt", 10), ("image.png", 10)] {
+            File::create(root.join(name)).unwrap().set_len(limit * 1024 * 1024 + 1).unwrap();
+            assert!(matches!(snapshot(&root, name, |_| true), Err(e) if e.code == "PREVIEW_FILE_TOO_LARGE"));
+        }
+        drop(file);
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn only_the_chosen_file_is_served_to_the_owning_webview() {
