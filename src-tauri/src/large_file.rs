@@ -163,6 +163,7 @@ fn save(path: &Path, index: u64, revision: &str, text: &str) -> BridgeResult<Fil
     if stamp(&meta)? != stamp(&path.symlink_metadata().map_err(io_error)?)? {
         return Err(conflict());
     }
+    drop(source);
     let mut saved = temp.persist(path).map_err(|e| io_error(e.error))?;
     read_page(&mut saved, index)
 }
@@ -307,7 +308,9 @@ mod tests {
             chunks.iter().map(|p| p.text.as_str()).collect::<String>(),
             text
         );
-        let saved = save(&path, 1, &chunks[1].revision, "short").map_err(|_| "save")?;
+        drop(file);
+        let saved = save(&path, 1, &chunks[1].revision, "short")
+            .map_err(|e| format!("save: {}", e.message))?;
         assert_eq!(saved.count, 2);
         assert_eq!(
             std::fs::read_to_string(&path)?,

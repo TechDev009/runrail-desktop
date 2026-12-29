@@ -22,7 +22,7 @@
  */
 
 import { spawn, spawnSync } from "node:child_process"
-import { closeSync, readSync, statSync, writeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { closeSync, fstatSync, readSync, writeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { automation, type Automation, type AutomationAnswer } from "./automation"
@@ -724,9 +724,9 @@ async function ideChecks(page: Page): Promise<void> {
       await until(() => editor()?.state.doc.length === 131072, 5000, "return to first page")
       return true
     `)
-    expect(statSync(path).size === mib * block.length + 10, "wrong file size after editing")
     const checkFd = openSync(path, "r")
     try {
+      expect(fstatSync(checkFd).size === mib * block.length + 10, "wrong file size after editing")
       const bytes = Buffer.alloc(block.length)
       for (let i = 0; i < mib; i++) {
         expect(readSync(checkFd, bytes, 0, bytes.length, null) === bytes.length && bytes.equals(block), "unchanged prefix was damaged")
