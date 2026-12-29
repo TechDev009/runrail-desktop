@@ -185,6 +185,11 @@ const COMMANDS: &[&str] = &[
     "context_path_ignored",
     "testing_read_config",
     "testing_run",
+    "ide_search",
+    "ide_change",
+    "ide_file_page",
+    "ide_save_page",
+    "ide_find_page",
 ];
 
 fn main() {

@@ -1,11 +1,13 @@
-import { Atom, BookOpen, Braces, ChevronLeft, ChevronRight, CodeXml, Ellipsis, FileCode2, FileText, Image, Palette, Pin, SquareX, X, CopyX } from "lucide-react"
+import { Columns2, Rows2, ArrowLeftRight, Atom, BookOpen, Braces, ChevronLeft, ChevronRight, CodeXml, Ellipsis, FileCode2, FileText, Image, Palette, Pin, SquareX, X, CopyX } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { closeIdeTab, isSensitiveIdePath, setActiveIdeTab, setIdeFollowAgent, toggleIdePinnedContext, useIde } from "../../app/ide"
+import { reorderIdeTab, splitIdeTab, closeIdeTab, isSensitiveIdePath, setActiveIdeTab, setIdeFollowAgent, toggleIdePinnedContext, useIde } from "../../app/ide"
 import { toast } from "../../app/store"
 import { nativeItems, openContextMenu } from "../../lib/contextMenu"
 import { basename, shortcut } from "../../lib/format"
 import type { GitEntry } from "../../protocol/schemas"
 import { cx, IconButton, Menu, type MenuEntry } from "../common"
+import { IdeNavigation } from "./IdeNavigation"
+import { useTabDrag } from "./IdeSplit"
 import { usePresence } from "./usePresence"
 import { fileExtension, isIdeHtmlPath, isIdeImagePath, isIdeMarkdownPath } from "./workspace/shared"
 
@@ -33,7 +35,15 @@ function gitClass(entry: GitEntry | undefined): string | undefined {
 }
 
 function tabActions(key: string, count: number): MenuEntry[] {
+  const split = useIde.getState().splitTabKey
   return [
+    { id: "right", label: "Split Right", icon: <Columns2 size={14} />, disabled: count < 2, onSelect: () => splitIdeTab(key, "right") },
+    { id: "below", label: "Split Below", icon: <Rows2 size={14} />, disabled: count < 2, onSelect: () => splitIdeTab(key, "bottom") },
+    { id: "swap", label: "Swap Panes", icon: <ArrowLeftRight size={14} />, disabled: !split, onSelect: () => {
+      const { activeTabKey, splitTabKey } = useIde.getState()
+      if (splitTabKey) useIde.setState({ activeTabKey: splitTabKey, splitTabKey: activeTabKey })
+    } },
+    { id: "layout", separator: true },
     { id: "close", label: "Close Tab", hint: shortcut("mod+w"), icon: <X size={14} />, onSelect: () => closeIdeTab(key) },
     { id: "others", label: "Close Other Tabs", icon: <SquareX size={14} />, disabled: count < 2, onSelect: () => closeIdeTab(key, "others") },
     { id: "all", label: "Close All Tabs", icon: <CopyX size={14} />, onSelect: () => closeIdeTab(key, "all") },
@@ -50,6 +60,10 @@ interface FileTabsProps {
 export function IdeFileTabs({ projectId, workspaceRoot, entries, children }: FileTabsProps) {
   const tabs = useIde((state) => state.openTabs)
   const active = useIde((state) => state.activeTabKey)
+  const split = useIde((state) => state.splitTabKey)
+  const dragging = useTabDrag((state) => state.key)
+  const [target, setTarget] = useState<{ key: string; after: boolean }>()
+  useEffect(() => () => { useTabDrag.setState({ key: undefined }) }, [])
   const pins = useIde((state) => state.pinnedContextByThread)
   const agents = usePresence(projectId, undefined, workspaceRoot)
   const changes = useMemo(() => new Map(entries?.map((entry) => [entry.path, entry])), [entries])
@@ -78,6 +92,7 @@ export function IdeFileTabs({ projectId, workspaceRoot, entries, children }: Fil
 
   return (
     <div className="ide-topbar" data-tauri-drag-region>
+      <IdeNavigation />
       <div
         ref={strip}
         className="ide-tabs"
@@ -96,7 +111,33 @@ export function IdeFileTabs({ projectId, workspaceRoot, entries, children }: Fil
           return (
             <div
               key={key}
-              className={cx("ide-tab", key === active && "is-active")}
+              className={cx("ide-tab", key === active && "is-active", key === split && "is-secondary", dragging === key && "is-dragging")}
+              draggable={tabs.length > 1}
+              data-insert={dragging && target?.key === key ? target.after ? "after" : "before" : undefined}
+              onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = "move"
+                event.dataTransfer.setData("application/x-runrail-tab", key)
+                useTabDrag.setState({ key })
+              }}
+              onDragEnd={() => { setTarget(undefined); useTabDrag.setState({ key: undefined }) }}
+              onDragOver={(event) => {
+                if (!dragging || dragging === key) return
+                event.preventDefault()
+                const rect = event.currentTarget.getBoundingClientRect()
+                const after = event.clientX >= rect.left + rect.width / 2
+                if (target?.key !== key || target.after !== after) setTarget({ key, after })
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTarget(undefined)
+              }}
+              onDrop={(event) => {
+                if (!dragging) return
+                event.preventDefault()
+                const rect = event.currentTarget.getBoundingClientRect()
+                reorderIdeTab(dragging, key, event.clientX >= rect.left + rect.width / 2)
+                setTarget(undefined)
+                useTabDrag.setState({ key: undefined })
+              }}
               title={path}
               onContextMenu={(event) => openContextMenu(event, nativeItems(tabActions(key, tabs.length)))}
             >

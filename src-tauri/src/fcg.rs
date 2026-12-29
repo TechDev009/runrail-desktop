@@ -140,7 +140,7 @@ pub fn validate_new_name(name: &str) -> BridgeResult<()> {
     Ok(())
 }
 
-fn is_sensitive_path(path: &str) -> bool {
+pub(crate) fn is_sensitive_path(path: &str) -> bool {
     let normalized = path.replace('\\', "/");
     let lower = normalized.trim().to_ascii_lowercase();
     if lower.ends_with(".env.example")

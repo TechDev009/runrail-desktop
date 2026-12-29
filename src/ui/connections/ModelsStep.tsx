@@ -43,7 +43,7 @@ export function ModelsStep({
   readonly onSkip?: (() => void) | undefined
 }) {
   // A connection on every model stays on every model when its list cannot be read; only a choice narrows it.
-  const [every, setEvery] = useState(initial === undefined && recommended.length === 0)
+  const [every, setEvery] = useState(initial === undefined)
   const [chosen, setChosen] = useState<readonly string[]>(initial ?? recommended)
   const [query, setQuery] = useState("")
   const [typed, setTyped] = useState("")

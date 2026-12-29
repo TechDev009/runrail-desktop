@@ -4,7 +4,9 @@
  * stopped. Exits 1 when a check fails, keeping its temp folder and the app's log.
  *
  *   bun scripts/e2e-native.ts                 no model, and none of your accounts
- *   bun scripts/e2e-native.ts --ide-only      Markdown and diagnostics with fcg and typescript-language-server
+ *   bun scripts/e2e-native.ts --ide-only      editor, files and diagnostics with fcg and typescript-language-server
+ *     --workspace-diagnostics                 include unopened files (fcg 0.14.0 or later)
+ *     --gigabyte                              edit and verify a 1 GiB file instead of 1 MiB
  *   bun scripts/e2e-native.ts --model-runs    also a Best of 2 on Claude Code's Haiku: uses your
  *                                             Claude Code login and spends two small turns
  *   bun scripts/e2e-native.ts --setup-run     also a plan, execute, review setup run on Haiku in a
@@ -20,7 +22,7 @@
  */
 
 import { spawn, spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { closeSync, fstatSync, readSync, writeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { automation, type Automation, type AutomationAnswer } from "./automation"
@@ -587,6 +589,221 @@ async function ideChecks(page: Page): Promise<void> {
       return true
     `)
     return "Code and Preview use the same document"
+  })
+  await check("IDE tree creates, renames and moves a file without losing its tab", async () => {
+    await page(setup + `
+      const { setLayout } = await import("/src/app/store.ts")
+      setLayout({ sidebarOpen: true })
+      const filesTab = await until(() => document.querySelector('.ide-strip-btn[title="Files"]'), 5000, "Files tab")
+      filesTab.click()
+      const row = (path) => [...document.querySelectorAll(".ide-tree-row")].find(el => el.title === path)
+      const submitName = async (name) => {
+        const field = await until(() => document.querySelector("#ide-filename"), 3000, "the filename field")
+        field.focus()
+        field.select()
+        document.execCommand("insertText", false, name)
+        await wait(100)
+        document.querySelector('.ide-file-form [aria-label="Apply"]').click()
+        await until(() => !document.querySelector("#ide-filename"), 5000, "file operation")
+      }
+      const create = await until(() => document.querySelector('[aria-label="New folder"]'), 3000, "new folder")
+      create.click()
+      await submitName("drafts")
+      await until(() => row("drafts"), 5000, "new folder in tree")
+      document.querySelector('[aria-label="New file"]').click()
+      await submitName("a.txt")
+      const source = await until(() => row("a.txt"), 5000, "new file in tree")
+      source.dispatchEvent(new KeyboardEvent("keydown", {key: "F2", bubbles: true}))
+      await submitName("b.txt")
+      await until(() => row("b.txt"), 5000, "renamed file")
+      document.querySelector(".ide-file-tree").scrollTop = 0
+      const topFolder = await until(() => row("src"), 3000, "source folder")
+      if (topFolder.getAttribute("aria-expanded") === "true") topFolder.click()
+      await until(() => row("drafts") && row("b.txt"), 5000, "visible drag targets")
+      const transfer = new DataTransfer()
+      const sendDrag = (el, name) => el.dispatchEvent(new DragEvent(name, { bubbles: true, cancelable: true, dataTransfer: transfer }))
+      sendDrag(row("b.txt"), "dragstart")
+      await wait(100)
+      sendDrag(row("drafts"), "dragover")
+      await wait(100)
+      sendDrag(row("drafts"), "drop")
+      await until(() => row("drafts/b.txt") && useIde.getState().openTabs.some(tab => tab.path === "drafts/b.txt"), 5000, "moved file and tab")
+      row("drafts/b.txt").dispatchEvent(new KeyboardEvent("keydown", {key: "Delete", bubbles: true}))
+      const cancelTrash = await until(() => document.querySelector('[role="dialog"]')?.textContent.includes("Move to Trash") && button("Cancel"), 3000, "trash confirmation")
+      cancelTrash.click()
+      return true
+    `)
+    expect(existsSync(join(project, "drafts/b.txt")), "Move failed or cancel deleted the file")
+    return "new folder, new file, F2, drag and drop, cancel trash"
+  })
+  await check("IDE previews and replaces saved text across unopened files", async () => {
+    writeFileSync(join(project, "drafts/b.txt"), "☀ ideNeedle ideNeedle")
+    writeFileSync(join(project, "more.txt"), "IDENEEDLE")
+    await page(setup + `
+      document.querySelector('.ide-strip-btn[title="Search and replace"]').click()
+      const findInput = await until(() => document.querySelector('[aria-label="Find in files"]'), 3000, "find field")
+      findInput.focus()
+      document.execCommand("insertText", false, "ideNeedle")
+      await until(() => document.querySelectorAll(".ide-find-hit").length === 3, 5000, "three matches")
+      document.querySelector('[aria-label="Replace with"]').focus()
+      document.execCommand("insertText", false, "done")
+      await until(() => document.querySelectorAll(".ide-find-hit ins").length === 3, 3000, "replacement preview")
+      button("Replace all").click()
+      const prompt = await until(() => document.querySelector('[role="dialog"]'), 3000, "replacement confirmation")
+      button("Replace all", prompt).click()
+      await until(() => document.querySelector('.ide-tab-panel [role="status"]')?.textContent.includes("0 matches"), 8000, "refreshed search")
+      return true
+    `)
+    expect(readFileSync(join(project, "drafts/b.txt"), "utf8") === "☀ done done" && readFileSync(join(project, "more.txt"), "utf8") === "done", "Unexpected replacements")
+    return "three literal matches across two files"
+  })
+  await check("IDE keymap changes take effect in the open editor", async () => {
+    writeFileSync(join(project, "keys.txt"), "hello hello")
+    await page(setup + `
+      const { setIdeKeymap, useIdeKeymap } = await import("/src/app/ideKeymap.ts")
+      openIdeFile(thread.id, "keys.txt")
+      const view = await until(() => editor()?.state.doc.toString() === "hello hello" && editor(), 5000, "keymap fixture")
+      const original = useIdeKeymap.getState().preset
+      const pressD = () => {
+        view.focus()
+        const mac = /Mac/.test(navigator.platform)
+        view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", {key:"d", code:"KeyD", keyCode:68, ctrlKey:!mac, metaKey:mac, bubbles:true, cancelable:true}))
+      }
+      try {
+        setIdeKeymap("intellij")
+        pressD()
+        if (view.state.doc.lines !== 2) throw new Error("IntelliJ duplicate line failed")
+        setIdeKeymap("eclipse")
+        pressD()
+        if (view.state.doc.toString() !== "hello hello") throw new Error("Eclipse delete line failed")
+        view.dispatch({selection:{anchor:0, head:5}})
+        setIdeKeymap("vscode")
+        pressD()
+        if (view.state.selection.ranges.length !== 2 || editor() !== view) throw new Error("VS Code select next occurrence failed")
+      } finally {
+        setIdeKeymap(original)
+      }
+      return true
+    `)
+    return "duplicate, delete and select next occurrence without remounting"
+  })
+  await check("paged editing preserves bytes beyond the editor window", async () => {
+    const path = join(project, "paged.txt")
+    const mib = process.argv.includes("--gigabyte") ? 1024 : 1
+    const block = Buffer.from(("a".repeat(127) + "\n").repeat(8192))
+    const fd = openSync(path, "w")
+    try {
+      for (let i = 0; i < mib; i++) expect(writeSync(fd, block) === block.length, "short fixture write")
+      writeSync(fd, Buffer.from("last line"))
+    } finally {
+      closeSync(fd)
+    }
+    const started = Date.now()
+    await page(setup + `
+      openIdeFile(thread.id, "paged.txt")
+      await until(() => document.querySelector(".ide-paged") && editor()?.state.doc.length === 131072, 15000, "first bounded page")
+      const entire = document.querySelector('[aria-label="Find in entire file"]')
+      entire.focus()
+      document.execCommand("insertText", false, "last line")
+      await wait(100)
+      document.querySelector(".ide-find-next").click()
+      await until(() => editor()?.state.selection.main.to === 9 && editor().state.doc.toString() === "last line", 30000, "whole file search")
+      document.querySelector('[aria-label="First page"]').click()
+      await until(() => editor()?.state.doc.length === 131072, 5000, "first page after search")
+      document.querySelector('[aria-label="Last page"]').click()
+      const last = await until(() => editor()?.state.doc.toString() === "last line" && editor(), 5000, "last page")
+      replace(last, "edited end")
+      await until(() => document.querySelector('[aria-label="Previous page"]').disabled, 3000, "locked navigation")
+      openIdeFile(thread.id, "keys.txt")
+      await until(() => !document.querySelector(".ide-paged"), 3000, "another tab")
+      openIdeFile(thread.id, "paged.txt")
+      await until(() => editor()?.state.doc.toString() === "edited end", 5000, "restored page draft")
+      button("Save page").click()
+      await until(() => !document.querySelector('[aria-label="Previous page"]')?.disabled && !useIde.getState().openTabs.find(t => t.path === "paged.txt")?.dirty, 60000, "completed save")
+      document.querySelector('[aria-label="First page"]').click()
+      await until(() => editor()?.state.doc.length === 131072, 5000, "return to first page")
+      return true
+    `)
+    const checkFd = openSync(path, "r")
+    try {
+      expect(fstatSync(checkFd).size === mib * block.length + 10, "wrong file size after editing")
+      const bytes = Buffer.alloc(block.length)
+      for (let i = 0; i < mib; i++) {
+        expect(readSync(checkFd, bytes, 0, bytes.length, null) === bytes.length && bytes.equals(block), "unchanged prefix was damaged")
+      }
+      expect(readSync(checkFd, bytes, 0, 10, null) === 10 && bytes.toString("utf8", 0, 10) === "edited end", "missing page edit")
+    } finally {
+      closeSync(checkFd)
+    }
+    return `${mib} MiB edited and verified in ${Date.now() - started} ms`
+  })
+  await check("IDE navigation and split sessions restore positions from storage", async () => {
+    const rows = Array.from({length: 500}, (_, i) => "line number " + (i + 1)).join("\n")
+    writeFileSync(join(project, "first.txt"), rows)
+    writeFileSync(join(project, "second.txt"), rows)
+    await page(setup + `
+      const ideState = await import("/src/app/ide.ts")
+      const sessions = await import("/src/app/ideSessions.ts")
+      enterIdeMode({ threadId: thread.id })
+      const goto = (name, n) => openIdeFile(thread.id, name, n)
+      const lineAt = (v) => v?.state.doc.lineAt(v.state.selection.main.head).number
+      goto("first.txt", 80)
+      const primary = await until(() => lineAt(editor()) === 80 && editor(), 6000, "line 80")
+      primary.dispatch({ selection: { anchor: primary.state.doc.line(80).from + 5 } })
+      primary.scrollDOM.scrollTop = 1620
+      await wait(250)
+      goto("second.txt", 130)
+      await until(() => lineAt(editor()) === 130, 6000, "line 130")
+      document.querySelector('[aria-label="Go back"]').click()
+      await until(() => lineAt(editor()) === 80 && editor().state.selection.main.head === editor().state.doc.line(80).from + 5, 6000, "back with column")
+      document.querySelector('[aria-label="Go forward"]').click()
+      await until(() => lineAt(editor()) === 130, 6000, "forward to line 130")
+      const first = document.querySelector('.ide-tab[title="first.txt"]')
+      const second = document.querySelector('.ide-tab[title="second.txt"]')
+      const drag = async (source, selector, bottom) => {
+        const dataTransfer = new DataTransfer()
+        const send = (el, type, point) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer, ...point }))
+        send(source, "dragstart")
+        const target = await until(() => source.classList.contains("is-dragging") && document.querySelector(selector), 3000, "drop target")
+        const rect = target.getBoundingClientRect()
+        const point = bottom ? { clientX: rect.left + rect.width / 2, clientY: rect.bottom - 2 } : { clientX: rect.left + 2, clientY: rect.top + rect.height / 2 }
+        send(target, "dragover", point)
+        await until(() => bottom ? target.querySelector('[data-edge="bottom"]') : target.dataset.insert === "before", 3000, "drop indicator")
+        send(target, "drop", point)
+        send(source, "dragend")
+      }
+      await drag(second, '.ide-tab[title="first.txt"]', false)
+      await until(() => second.nextElementSibling === first, 3000, "reordered tabs")
+      await drag(first, ".ide-drop-surface", true)
+      await until(() => lineAt(editor(1)) === 80 && lineAt(editor()) === 130, 6000, "both restored views")
+      const separator = document.querySelector(".ide-split-divider")
+      separator.dispatchEvent(new KeyboardEvent("keydown", {key:"ArrowDown", bubbles:true}))
+      await until(() => separator.getAttribute("aria-valuenow") === "55", 3000, "divider keyboard resize")
+      await wait(350)
+      editor(1).scrollDOM.scrollTop = 1600
+      await wait(500)
+      sessions.flushIdeSession()
+      const savedScroll = sessions.editorPosition(useIde.getState().openTabs.find(tab => tab.path === "first.txt"))?.top
+      if (savedScroll === undefined || Math.abs(savedScroll - 1600) >= 5) throw new Error("Saved " + savedScroll + " with DOM scroll at " + editor(1).scrollDOM.scrollTop)
+      ideState.exitIdeMode()
+      await until(() => !document.querySelector(".ide-editor-main"), 5000, "leaving the IDE")
+      ideState.resetIdeStateForTest()
+      return true
+    `)
+    writeFileSync(join(project, "second.txt"), "shorter file")
+    await page(setup + `
+      enterIdeMode({ threadId: thread.id })
+      const divider = await until(() => document.querySelector(".ide-split-divider") && editor(1) && editor() && document.querySelector(".ide-split-divider"), 10000, "restored split")
+      await wait(500)
+      const actualScroll = editor(1).scrollDOM.scrollTop
+      if (Math.abs(actualScroll - 1600) >= 5) throw new Error("Restored scroll was " + actualScroll)
+      const tabs = useIde.getState().openTabs.slice(-2).map(tab => tab.path).join(",")
+      if (tabs !== "second.txt,first.txt" || divider.getAttribute("aria-orientation") !== "horizontal" || divider.getAttribute("aria-valuenow") !== "55") throw new Error("Restored layout incorrect " + tabs)
+      if (editor().state.doc.toString() !== "shorter file" || editor(1).state.selection.main.head !== editor(1).state.doc.line(80).from + 5) throw new Error("Incorrect restored positions or stale text")
+      if (!document.querySelector('[aria-label="Recent files"]:enabled')) throw new Error("Missing recent files")
+      return true
+    `)
+    return "history, order, resized stacked panes, caret, scroll and changed disk contents"
   })
 }
 

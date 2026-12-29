@@ -55,6 +55,11 @@ export interface Host {
   fcgLspRenamePreview?(input: { root: string; path: string; line: number; col: number; newName: string }): Promise<FcgLspRenamePreview>
   contextPathIgnored?(root: string, path: string): Promise<boolean>
   testingReadConfig?(root: string): Promise<TestingConfigResponse>
+  ideFilePage?(root: string, path: string, index?: number): Promise<unknown>
+  ideFindPage?(root: string, path: string, query: string, from: number): Promise<unknown>
+  ideSavePage?(root: string, path: string, index: number, revision: string, text: string): Promise<unknown>
+  ideSearch?(input: { root: string; query: string; matchCase: boolean }): Promise<unknown>
+  ideChange?(root: string, change: { kind: "file" | "folder" | "delete"; path: string } | { kind: "move"; path: string; to: string }): Promise<void>
   testingRun?(input: { root: string; profile: "unit" | "typecheck" | "e2eSmoke"; approvedHash: string; timeoutSecs?: number }): Promise<TestingRunResponse>
   /** Tells the host the window is ready; it keeps the first answer per launch. */
   startupReady(): Promise<StartupTiming | null>

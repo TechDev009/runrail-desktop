@@ -1,11 +1,14 @@
 import { Keyboard, Search, X } from "lucide-react"
 import { useState } from "react"
 import { useApp } from "../../../app/store"
-import { Kbd } from "../../common"
+import { bindingNames, bindings, presets, setIdeKeymap, useIdeKeymap, type Preset } from "../../../app/ideKeymap"
+import { Kbd, Segmented } from "../../common"
 import { SHORTCUTS } from "../shortcuts"
-import { Head, Section } from "./shared"
+import { Head, Row, Section } from "./shared"
 
 export function Shortcuts() {
+  const preset = useIdeKeymap((state) => state.preset)
+  const editor = Object.entries(bindings(preset)).map(([id, keys]) => ({ id, keys, label: bindingNames[id as keyof typeof bindingNames] }))
   const sendKey = useApp((state) => state.prefs.sendKey)
   const [query, setQuery] = useState("")
   const composer = [
@@ -20,6 +23,7 @@ export function Shortcuts() {
   const q = query.trim().toLowerCase()
   const matches = (item: { readonly label: string; readonly keys: string }): boolean => q.length === 0 || item.label.toLowerCase().includes(q) || item.keys.toLowerCase().includes(q)
   const sections = [
+    { title: "IDE editor", items: editor.filter(matches) },
     ...(["General", "Go to", "Layout", "Threads"] as const).map((group) => ({
       title: group,
       items: SHORTCUTS.filter((item) => item.group === group && matches(item)),
@@ -28,7 +32,12 @@ export function Shortcuts() {
   ].filter((section) => section.items.length > 0)
   return (
     <div className="settings-page" data-setting="shortcuts">
-      <Head title="Shortcuts" lead="Keyboard shortcuts across navigation, inspector panels, threads, and the composer." />
+      <Head title="Shortcuts" lead="Choose your IDE keymap and look up shortcuts across Runrail." />
+      <Section>
+        <Row label="IDE keymap" hint="Editor shortcuts take priority while editing code.">
+          <Segmented<Preset> label="IDE keymap" options={presets} value={preset} onChange={setIdeKeymap} />
+        </Row>
+      </Section>
       <label className="skills-search">
         <Search size={14} aria-hidden="true" />
         <input value={query} placeholder="Filter shortcuts…" aria-label="Filter shortcuts" onChange={(event) => setQuery(event.target.value)} />

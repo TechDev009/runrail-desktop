@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight, Copy, FileText, Folder, Pin } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
+import { bindings, useIdeKeymap } from "../../app/ideKeymap"
 import { loadFiles } from "../../app/catalog"
 import { isSensitiveIdePath, openIdeFile, toggleIdePinnedContext, useIde } from "../../app/ide"
 import { usePresence } from "./usePresence"
@@ -62,6 +63,7 @@ export function IdeBreadcrumb({
   onJumpSymbol,
   onFocusEditor,
 }: IdeBreadcrumbProps) {
+  const keymap = bindings(useIdeKeymap((state) => state.preset))
   const segments = useMemo(() => path.split("/").filter((s) => s.length > 0), [path])
   // Index of the open segment popover, or "outline" for the trailing symbol segment.
   const [openKey, setOpenKey] = useState<number | "outline" | null>(null)
@@ -253,7 +255,7 @@ export function IdeBreadcrumb({
           <button
             type="button"
             className={cx("ide-bc-seg", "is-symbol", openKey === "outline" && "is-open")}
-            title={`Jump to symbol in file (${shortcut("mod+shift+o")})`}
+            title={`Jump to symbol in file (${shortcut(keymap.outline)})`}
             onClick={() => {
               if (openKey === "outline") {
                 setOpenKey(null)

@@ -116,13 +116,19 @@ export function shortcut(keys: string): string {
           return isMac ? "⇧" : "Shift"
         case "alt":
           return isMac ? "⌥" : "Alt"
+        case "arrowup":
+          return "↑"
+        case "arrowdown":
+          return "↓"
+        case "backspace":
+          return isMac ? "⌫" : "Backspace"
         case "enter":
           return isMac ? "↩" : "Enter"
         case "esc":
         case "escape":
           return "Esc"
         default:
-          return key.length === 1 ? key.toUpperCase() : key
+          return key.length === 1 || /^f[0-9]+$/.test(key) ? key.toUpperCase() : key
       }
     })
     .join(isMac ? "" : "+")

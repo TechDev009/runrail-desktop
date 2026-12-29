@@ -6,6 +6,8 @@ import { readFileChange } from "../../../app/fileChanges"
 import { workspaceFileRpc } from "../../../app/workspaceFiles"
 import { documentEvent } from "../../../app/workspaceDiagnostics"
 import { addIdeReviewComment, appendIdeDraftReference, formatFencedBlock, isSensitiveIdePath, openIdeFile, setIdeDockOpen, setIdeTabDirty, useIde, type IdeTab } from "../../../app/ide"
+import { editorPosition, rememberPosition } from "../../../app/ideSessions"
+import { bindings, useIdeKeymap } from "../../../app/ideKeymap"
 import { logIde } from "../../../app/ideLogs"
 
 import { get, set, toast } from "../../../app/store"
@@ -56,6 +58,7 @@ export function IdeCodeBuffer({
   readonly onRenameSymbol: (line: number, col: number, symbol: string) => void
   readonly onCloseSplit?: () => void
 }) {
+  const keymap = bindings(useIdeKeymap((state) => state.preset))
   const isImage = isIdeImagePath(tab.path)
   const isSvg = isIdeSvgPath(tab.path)
   const markdown = isIdeMarkdownPath(tab.path)
@@ -324,7 +327,7 @@ export function IdeCodeBuffer({
 
   const jumpToSymbol = (sym: FcgLspSymbol): void => {
     setLocalCursorLine(sym.line)
-    editorRef.current?.scrollToLine(sym.line)
+    openIdeFile(tab, tab.path, sym.line)
     editorRef.current?.focus()
   }
 
@@ -490,6 +493,8 @@ export function IdeCodeBuffer({
       const editor = createCodeEditor({
         parent: hostRef.current,
         text: initialText,
+        ide: true,
+        onPosition: (position, jumped) => rememberPosition(tab, position, jumped),
         path: tab.path,
         ...(workspaceRoot === undefined ? {} : { workspaceRoot }),
         onChange: (text) => {
@@ -531,8 +536,7 @@ export function IdeCodeBuffer({
                 const defs = await host.fcgLspDefinition({ root: workspaceRoot, path: tab.path, line, col, limit: 1 })
                 const hit = defs[0]
                 if (hit !== undefined && !hit.external) {
-                  if (hit.path === tab.path) editorRef.current?.scrollToLine(hit.line)
-                  else openIdeFile(tab, hit.path, hit.line)
+                  openIdeFile(tab, hit.path, hit.line)
                   return
                 }
               }
@@ -541,8 +545,7 @@ export function IdeCodeBuffer({
                 toast("info", `No definition found for ${symbol}.`)
                 return
               }
-              if (fallback.path === tab.path) editorRef.current?.scrollToLine(fallback.line)
-              else openIdeFile(tab, fallback.path, fallback.line)
+              openIdeFile(tab, fallback.path, fallback.line)
             } catch {
               toast("info", `No definition found for ${symbol}.`)
             }
@@ -555,7 +558,9 @@ export function IdeCodeBuffer({
       if (diagnosticsRef.current.length > 0) editor.setDiagnostics(diagnosticsRef.current)
       if (gitChangesRef.current.size > 0) editor.setGitChanges(gitChangesRef.current)
       if (gitHunksRef.current.length > 0) editor.setGitHunks(gitHunksRef.current)
-      if (tab.line !== undefined) editor.scrollToLine(tab.line)
+      const position = editorPosition(tab)
+      if (position) editor.restorePosition(position)
+      else if (tab.line !== undefined) editor.scrollToLine(tab.line)
       if (onCloseSplit === undefined) editor.focus()
     })
     return () => {
@@ -574,7 +579,7 @@ export function IdeCodeBuffer({
   useEffect(() => {
     if (tab.line !== undefined && tab.jumpNonce > 0) {
       setMode("code")
-      editorRef.current?.scrollToLine(tab.line)
+      editorRef.current?.restorePosition(editorPosition(tab) ?? { line: tab.line, col: 1 })
     }
   }, [tab.line, tab.jumpNonce])
 
@@ -615,7 +620,9 @@ export function IdeCodeBuffer({
             setIdeTabDirty(tab.key, false)
             setConflict(false)
             conflictRef.current = false
+            const position = editorPosition(tab)
             editorRef.current?.reset(loaded.content)
+            if (position) editorRef.current?.restorePosition(position)
             setDocumentText(loaded.content)
             if (changedLines.length > 0 && useIde.getState().followAgent) {
               const first = changedLines[0]
@@ -764,7 +771,7 @@ export function IdeCodeBuffer({
             <>
               <div ref={quickFixBoxRef} className="ide-quickfix-wrap">
                 <IconButton
-                  label={`Quick Fixes & Code Actions (${shortcut("mod+.")})`}
+                  label={`Quick Fixes & Code Actions (${shortcut(keymap.fix)})`}
                   size="sm"
                   active={quickFixOpen}
                   className={cx("ide-quickfix-trigger", lineDiagnostics.length > 0 && "has-diag")}
@@ -814,7 +821,7 @@ export function IdeCodeBuffer({
                 <PencilLine size={13} />
               </IconButton>
               {canSave && (
-                <IconButton label="Format document (Shift+Alt+F)" size="sm" disabled={formatting} onClick={() => void formatRef.current(false)}>
+                <IconButton label={`Format document (${shortcut(keymap.format)})`} size="sm" disabled={formatting} onClick={() => void formatRef.current(false)}>
                   <AlignLeft size={13} />
                 </IconButton>
               )}

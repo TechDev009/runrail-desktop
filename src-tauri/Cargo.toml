@@ -1,6 +1,6 @@
 [package]
 name = "runrail-desktop-web"
-version = "0.9.0"
+version = "0.10.0"
 description = "Runrail desktop"
 authors = ["Runrail"]
 license = "AGPL-3.0-only"
@@ -37,6 +37,11 @@ zeroize = "1"
 toml = "1"
 # Checks a downloaded Whisper model against its pinned SHA-256. Already in the dependency tree.
 sha2 = "0.11"
+ignore = "0.4"
+regex = "1"
+trash = "5"
+tempfile = "3"
+memchr = "2"
 # Encodes a browser preview's screenshot for the engine. Already in the dependency tree.
 base64 = "0.23"
 # Seals a project's saved browser sign-ins (AES-256-GCM). Already in the dependency tree.
@@ -82,6 +87,7 @@ zbus = "5"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+rustix = { version = "1", features = ["fs"] }
 
 # Keep awake: logind idle/sleep inhibitors on Linux, SetThreadExecutionState on Windows.
 # Single instance: reopens the existing window on a second launch on Linux and Windows.

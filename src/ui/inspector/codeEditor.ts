@@ -1,9 +1,11 @@
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete"
-import { defaultKeymap, history, historyKeymap, indentWithTab, redo, undo } from "@codemirror/commands"
+import { copyLineDown, deleteLine, moveLineDown, moveLineUp, toggleLineComment, defaultKeymap, history, historyKeymap, indentWithTab, redo, undo } from "@codemirror/commands"
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, syntaxHighlighting } from "@codemirror/language"
-import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search"
+import { gotoLine, selectNextOccurrence, highlightSelectionMatches, search, searchKeymap } from "@codemirror/search"
 import { Compartment, EditorState } from "@codemirror/state"
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers } from "@codemirror/view"
+import type { EditorPosition } from "../../app/ideSessions"
+import { bindings, useIdeKeymap } from "../../app/ideKeymap"
 import { symbolAtPosition } from "../../app/fcg"
 import type { FcgLspDiagnostic, FcgLspTextEdit } from "../../host/types"
 import type { GitDiffHunk, GitLineChangeKind } from "../../lib/diff"
@@ -37,6 +39,8 @@ export interface CodeEditor {
   reset(text: string): void
   /** Scrolls to a 1-based line number and places the cursor at its start. */
   scrollToLine(line: number): void
+  restorePosition(position: EditorPosition): void
+  selectText(start: number, end: number): void
   /** Updates inline FCG LSP diagnostic underlines and hover tooltips for this buffer. */
   setDiagnostics(items: readonly FcgLspDiagnostic[]): void
   syntaxDiagnostics(): Promise<readonly FcgLspDiagnostic[]>
@@ -55,6 +59,9 @@ export interface CodeEditor {
 }
 
 export interface CodeEditorOptions {
+  readonly onPosition?: (position: EditorPosition, jumped: boolean) => void
+  readonly ide?: boolean
+  readonly page?: boolean
   readonly parent: HTMLElement
   readonly text: string
   readonly path: string
@@ -100,13 +107,125 @@ function readSelectionInfo(view: EditorView): CursorSelectionInfo {
   }
 }
 
+function cmKey(keys: string): string {
+  const names: Record<string, string> = {
+    mod: "Mod", ctrl: "Ctrl", shift: "Shift", alt: "Alt", enter: "Enter", backspace: "Backspace",
+    arrowup: "ArrowUp", arrowdown: "ArrowDown",
+  }
+  return keys.split("+").map((part) => names[part] ?? (/^f[0-9]+$/.test(part) ? part.toUpperCase() : part)).join("-")
+}
+
 export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
+  const reportPosition = (view: EditorView, jumped = false) => {
+    if (!options.onPosition) return
+    const head = view.state.selection.main.head
+    const line = view.state.doc.lineAt(head)
+    options.onPosition({ line: line.number, col: head - line.from + 1, top: Math.max(0, view.scrollDOM.scrollTop), left: Math.max(0, view.scrollDOM.scrollLeft) }, jumped)
+  }
   const language = new Compartment()
+  const keyboard = new Compartment()
+  const editorKeys = () => {
+    const keys = bindings(options.ide ? useIdeKeymap.getState().preset : "runrail")
+    return keymap.of([
+      { key: "Mod-s", preventDefault: true, run: () => (options.onSave(), true) },
+      {
+        key: "Mod-k",
+        preventDefault: true,
+        run: (view) => {
+          if (options.onInlineSteering === undefined) return false
+          options.onInlineSteering(readSelectionInfo(view))
+          return true
+        },
+      },
+      {
+        key: cmKey(keys.fix),
+        preventDefault: true,
+        run: (view) => {
+          if (options.onQuickFix === undefined) return false
+          options.onQuickFix(readSelectionInfo(view))
+          return true
+        },
+      },
+      {
+        key: "Escape",
+        run: (view) => {
+          if (view.state.field(activeHunkTooltipField) === null) return false
+          view.dispatch({ effects: setActiveHunkEffect.of(null) })
+          return true
+        },
+      },
+      {
+        key: cmKey(keys.format),
+        preventDefault: true,
+        run: () => {
+          if (options.onFormatDocument === undefined) return false
+          options.onFormatDocument()
+          return true
+        },
+      },
+      {
+        key: cmKey(keys.definition),
+        preventDefault: true,
+        run: (view) => {
+          const info = readSelectionInfo(view)
+          if (info.symbol === null) return false
+          if (options.onNavigateLocation !== undefined) {
+            options.onNavigateLocation(info.line, info.col, info.symbol)
+            return true
+          }
+          if (options.onNavigateSymbol !== undefined) {
+            options.onNavigateSymbol(info.symbol)
+            return true
+          }
+          return false
+        },
+      },
+      {
+        key: cmKey(keys.references),
+        preventDefault: true,
+        run: (view) => {
+          if (options.onFindReferences === undefined) return false
+          const info = readSelectionInfo(view)
+          if (info.symbol === null) return false
+          options.onFindReferences(info.line, info.col, info.symbol)
+          return true
+        },
+      },
+      {
+        key: cmKey(keys.rename),
+        preventDefault: true,
+        run: (view) => {
+          if (options.onRenameSymbol === undefined) return false
+          const info = readSelectionInfo(view)
+          if (info.symbol === null) return false
+          options.onRenameSymbol(info.line, info.col, info.symbol)
+          return true
+        },
+      },
+      ...(options.ide ? [
+        { key: cmKey(keys.line), run: gotoLine },
+        { key: cmKey(keys.duplicate), run: copyLineDown },
+        { key: cmKey(keys.delete), run: deleteLine },
+        { key: cmKey(keys.up), run: moveLineUp },
+        { key: cmKey(keys.down), run: moveLineDown },
+        { key: cmKey(keys.comment), run: toggleLineComment },
+        { key: cmKey(keys.next), run: selectNextOccurrence },
+      ] : []),
+      ...completionKeymap,
+      ...closeBracketsKeymap,
+      ...defaultKeymap,
+      ...searchKeymap,
+      ...historyKeymap,
+      ...foldKeymap,
+      indentWithTab,
+    ])
+  }
   const state = (text: string): EditorState =>
     EditorState.create({
       doc: text,
       extensions: [
-        EditorState.lineSeparator.of(text.includes("\r\n") ? "\r\n" : "\n"),
+        EditorState.lineSeparator.of(text.includes("\r\n") && (!options.page || !/(^|[^\r])\n/.test(text)) ? "\r\n" : "\n"),
+        ...(options.ide ? [EditorState.allowMultipleSelections.of(true)] : []),
         lineNumbers(),
         highlightActiveLineGutter(),
         highlightSpecialChars(),
@@ -149,92 +268,13 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
               fcgLspHoverExtension(options.workspaceRoot, options.path),
               fcgLspSignatureHelpExtension(options.workspaceRoot, options.path),
             ]),
-        keymap.of([
-          { key: "Mod-s", preventDefault: true, run: () => (options.onSave(), true) },
-          {
-            key: "Mod-k",
-            preventDefault: true,
-            run: (view) => {
-              if (options.onInlineSteering === undefined) return false
-              options.onInlineSteering(readSelectionInfo(view))
-              return true
-            },
-          },
-          {
-            key: "Mod-.",
-            preventDefault: true,
-            run: (view) => {
-              if (options.onQuickFix === undefined) return false
-              options.onQuickFix(readSelectionInfo(view))
-              return true
-            },
-          },
-          {
-            key: "Escape",
-            run: (view) => {
-              if (view.state.field(activeHunkTooltipField) === null) return false
-              view.dispatch({ effects: setActiveHunkEffect.of(null) })
-              return true
-            },
-          },
-          {
-            key: "Shift-Alt-f",
-            preventDefault: true,
-            run: () => {
-              if (options.onFormatDocument === undefined) return false
-              options.onFormatDocument()
-              return true
-            },
-          },
-          {
-            key: "F12",
-            preventDefault: true,
-            run: (view) => {
-              const info = readSelectionInfo(view)
-              if (info.symbol === null) return false
-              if (options.onNavigateLocation !== undefined) {
-                options.onNavigateLocation(info.line, info.col, info.symbol)
-                return true
-              }
-              if (options.onNavigateSymbol !== undefined) {
-                options.onNavigateSymbol(info.symbol)
-                return true
-              }
-              return false
-            },
-          },
-          {
-            key: "Shift-F12",
-            preventDefault: true,
-            run: (view) => {
-              if (options.onFindReferences === undefined) return false
-              const info = readSelectionInfo(view)
-              if (info.symbol === null) return false
-              options.onFindReferences(info.line, info.col, info.symbol)
-              return true
-            },
-          },
-          {
-            key: "F2",
-            preventDefault: true,
-            run: (view) => {
-              if (options.onRenameSymbol === undefined) return false
-              const info = readSelectionInfo(view)
-              if (info.symbol === null) return false
-              options.onRenameSymbol(info.line, info.col, info.symbol)
-              return true
-            },
-          },
-          ...completionKeymap,
-          ...closeBracketsKeymap,
-          ...defaultKeymap,
-          ...searchKeymap,
-          ...historyKeymap,
-          ...foldKeymap,
-          indentWithTab,
-        ]),
+        keyboard.of(editorKeys()),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) options.onChange(update.state.sliceDoc())
+          if (update.selectionSet || update.docChanged) {
+            const jumped = !update.docChanged && update.transactions.some((tr) => tr.isUserEvent("select.pointer") || tr.scrollIntoView)
+            reportPosition(update.view, jumped)
+          }
           if (update.selectionSet && options.onCursorChange !== undefined) {
             const head = update.state.selection.main.head
             const lineInfo = update.state.doc.lineAt(head)
@@ -260,7 +300,22 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
       ],
     })
   const view = new EditorView({ state: state(options.text), parent: options.parent })
+  const onScroll = () => reportPosition(view)
+  if (options.onPosition) {
+    view.scrollDOM.addEventListener("scroll", onScroll, { passive: true })
+    window.addEventListener("ide-capture-position", onScroll)
+  }
+  const unsubscribeKeys = options.ide ? useIdeKeymap.subscribe(() => {
+    view.dispatch({ effects: keyboard.reconfigure(editorKeys()) })
+  }) : undefined
   let destroyed = false
+  let restoreTimer: number | undefined
+  const cancelRestore = () => window.clearTimeout(restoreTimer)
+  if (options.onPosition) {
+    view.dom.addEventListener("wheel", cancelRestore, { passive: true })
+    view.dom.addEventListener("pointerdown", cancelRestore)
+    view.dom.addEventListener("keydown", cancelRestore)
+  }
   let pulseTimer: number | undefined
   const onEditEvent = (event: Event): void => {
     if (destroyed || !view.hasFocus) return
@@ -270,6 +325,7 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
   }
   window.addEventListener("runrail:edit", onEditEvent)
   const loadLanguage = async (): Promise<boolean> => {
+    if (options.page) return false
     const extension = await languageFor(options.path).catch(() => undefined)
     if (extension === undefined) return false
     if (!destroyed) view.dispatch({ effects: language.reconfigure(extension) })
@@ -295,6 +351,36 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
         selection: { anchor: info.from },
         effects: EditorView.scrollIntoView(info.from, { y: "center" }),
       })
+    },
+    restorePosition: ({ line, col, top, left }) => {
+      if (destroyed) return
+      const row = view.state.doc.line(Math.max(1, Math.min(view.state.doc.lines, line)))
+      const anchor = Math.max(row.from, Math.min(row.to, row.from + col - 1))
+      view.dispatch({
+        selection: { anchor },
+        ...(top === undefined ? { effects: EditorView.scrollIntoView(anchor, { y: "center" }) } : {}),
+      })
+      window.clearTimeout(restoreTimer)
+      if (top !== undefined) {
+        // Background webviews can suspend animation frames and scroll notifications.
+        const restore = () => {
+          if (destroyed || view.state.selection.main.head !== anchor) return
+          view.scrollDOM.scrollLeft = left ?? 0
+          view.scrollDOM.scrollTop = top
+          reportPosition(view)
+        }
+        restore()
+        // CodeMirror can adjust the scroll anchor again after measuring actual line heights.
+        restoreTimer = window.setTimeout(restore, 100)
+      }
+    },
+    selectText: (start, end) => {
+      if (destroyed) return
+      const position = (offset: number) => view.state.lineBreak === "\r\n"
+        ? view.state.sliceDoc().slice(0, offset).replace(/\r\n/g, "\n").length
+        : offset
+      const anchor = position(start)
+      view.dispatch({ selection: { anchor, head: position(end) }, effects: EditorView.scrollIntoView(anchor, { y: "center" }) })
     },
     setDiagnostics: (items) => {
       if (!destroyed) view.dispatch({ effects: setDiagnosticsEffect.of(items) })
@@ -353,6 +439,10 @@ export function createCodeEditor(options: CodeEditorOptions): CodeEditor {
       if (!destroyed) view.focus()
     },
     destroy: () => {
+      window.clearTimeout(restoreTimer)
+      window.removeEventListener("ide-capture-position", onScroll)
+      view.scrollDOM.removeEventListener("scroll", onScroll)
+      unsubscribeKeys?.()
       destroyed = true
       if (pulseTimer !== undefined) {
         window.clearTimeout(pulseTimer)

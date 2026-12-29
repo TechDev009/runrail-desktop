@@ -3,15 +3,8 @@ import { create } from "zustand"
 import { basename } from "../lib/format"
 import { confirmAction } from "./actions"
 import { PANEL_LIMITS } from "./persist"
-import { get, set, setLayout, threadById, type AppState } from "./store"
-
-/**
- * IDE workspace state (memory-only, per window).
- *
- * The active mode (`workspaceMode: "harness" | "ide"`) lives in persisted `Layout` so the
- * single collapsible sidebar and main stage stay in sync across reloads. Open file tabs,
- * split editor pane, bottom panel tabs, Quick Open overlay, and jump targets live here.
- */
+import { clearSessionCache, configureSplit, switchSession, trackTabs } from "./ideSessions"
+import { get, projectById, set, setLayout, threadById, toast, type AppState } from "./store"
 
 export type WorkspaceMode = "harness" | "ide"
 export type IdeSidebarTab = "files" | "search" | "git" | "outline"
@@ -167,6 +160,45 @@ export const useIde = create<IdeState>()(() => ({
   pinnedContextByThread: {},
 }))
 
+useIde.subscribe(trackTabs)
+
+export function selectIdeCheckout(projectId: string | undefined, threadId: string | undefined) {
+  const project = projectById(projectId)
+  const thread = threadById(threadId)
+  const worktreeId = thread?.worktree?.id
+  const owner = { projectId: projectId ?? "", threadId, worktreeId }
+  const id = project && JSON.stringify([project.id, project.remote?.id, worktreeId, thread?.worktree?.cwd ?? project.path])
+  const scope = threadId ?? `project:${projectId}`
+  const tabs = switchSession(id, owner, (path) => sanitizeIdePath(path) === path && !isSensitiveIdePath(path)
+    && !path.split("/").some((part) => part === ".git" || part === ".runrail"), (path) => ({
+      ...owner, path, key: ideTabKey(worktreeId === undefined ? scope : `${scope}:${worktreeId}`, path),
+      dirty: false, jumpNonce: 0,
+    }))
+  if (tabs) useIde.setState({ ...tabs, quickOpen: false })
+}
+
+export function reorderIdeTab(key: string, target: string, after: boolean) {
+  useIde.setState((state) => {
+    const tab = state.openTabs.find((item) => item.key === key)
+    if (!tab || key === target) return state
+    const tabs = state.openTabs.filter((item) => item !== tab)
+    const index = tabs.findIndex((item) => item.key === target)
+    if (index < 0) return state
+    tabs.splice(index + Number(after), 0, tab)
+    return { openTabs: tabs }
+  })
+}
+
+export function splitIdeTab(key: string, edge: "left" | "right" | "top" | "bottom") {
+  const { openTabs, activeTabKey, splitTabKey } = useIde.getState()
+  if (!openTabs.some((tab) => tab.key === key)) return
+  const other = key === activeTabKey ? splitTabKey ?? openTabs.find((tab) => tab.key !== key)?.key : activeTabKey
+  if (!other) return
+  const first = edge === "left" || edge === "top"
+  configureSplit({ axis: edge === "top" || edge === "bottom" ? "rows" : "columns" })
+  useIde.setState({ activeTabKey: first ? key : other, splitTabKey: first ? other : key })
+}
+
 export function addIdeTerminal(threadId: string): string | null {
   let createdId: string | null = null
   useIde.setState((state) => {
@@ -289,8 +321,16 @@ export function openIdeFile(owner: string | FileWorkspace, rawPath: string, line
   const projectId = typeof owner === "string" ? thread?.projectId : owner.projectId
   if (projectId === undefined || (threadId !== undefined && thread?.projectId !== projectId)) return false
   const worktreeId = thread?.worktree?.id
+  if (typeof owner !== "string" && "worktreeId" in owner && owner.worktreeId !== worktreeId) return false
+  selectIdeCheckout(projectId, threadId)
   const scope = threadId ?? `project:${projectId}`
-  const key = ideTabKey(worktreeId === undefined ? scope : `${scope}:${worktreeId}`, path)
+  const tabs = useIde.getState().openTabs
+  const existingKey = tabs.find((tab) => tab.path === path)?.key
+  if (!existingKey && tabs.length >= MAX_IDE_TABS && tabs.every((tab) => tab.dirty)) {
+    toast("info", "Save or close a tab before opening another file.")
+    return false
+  }
+  const key = existingKey ?? ideTabKey(worktreeId === undefined ? scope : `${scope}:${worktreeId}`, path)
   const targetLine = line !== undefined && Number.isFinite(line) && line >= 1 ? Math.trunc(line) : undefined
   useIde.setState((state) => {
     const existing = state.openTabs.find((tab) => tab.key === key)
@@ -324,11 +364,15 @@ export function openIdeFile(owner: string | FileWorkspace, rawPath: string, line
     if (tabs.length >= MAX_IDE_TABS) {
       const evictIndex = tabs.findIndex((tab) => !tab.dirty && tab.key !== state.activeTabKey && tab.key !== state.splitTabKey)
       if (evictIndex >= 0) tabs = [...tabs.slice(0, evictIndex), ...tabs.slice(evictIndex + 1)]
-      else tabs = tabs.slice(1)
+      else {
+        const clean = tabs.find((item) => !item.dirty)
+        tabs = tabs.filter((tab) => tab !== clean)
+      }
     }
     return {
       openTabs: [...tabs, nextTab],
       activeTabKey: key,
+      ...(tabs.some((item) => item.key === state.splitTabKey) ? {} : { splitTabKey: undefined }),
     }
   })
   return true
@@ -581,6 +625,7 @@ export function clearIdePinnedContext(threadId: string): void {
 }
 
 export function resetIdeStateForTest(): void {
+  clearSessionCache()
   useIde.setState({
     sidebarTab: "files",
     openTabs: [],

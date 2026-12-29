@@ -317,6 +317,11 @@ export function createTauriHost(): Host {
       call<FcgLspRenamePreview>("fcg_lsp_rename_preview", { root, path, line, col, newName }),
     contextPathIgnored: (root, path) => call<boolean>("context_path_ignored", { root, path }),
     testingReadConfig: (root) => call<TestingConfigResponse>("testing_read_config", { root }),
+    ideFilePage: (root, path, index) => call<unknown>("ide_file_page", { root, path, index: index ?? null }),
+    ideFindPage: (root, path, query, from) => call<unknown>("ide_find_page", { root, path, query, from }),
+    ideSavePage: (root, path, index, revision, text) => call<unknown>("ide_save_page", { root, path, index, revision, text }),
+    ideSearch: (input) => call<unknown>("ide_search", input),
+    ideChange: (root, change) => call<void>("ide_change", { root, change }),
     testingRun: ({ root, profile, approvedHash, timeoutSecs }) =>
       call<TestingRunResponse>("testing_run", { root, profile, approvedHash, ...(timeoutSecs === undefined ? {} : { timeoutSecs }) }),
     updateCheck: () => call<unknown>("update_check"),

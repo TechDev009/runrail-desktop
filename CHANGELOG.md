@@ -4,6 +4,17 @@ All notable changes to Runrail Desktop will be documented here.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-28
+
+- Restore IDE tabs, split layout, cursor and scroll positions per checkout.
+  Use Back, Forward and Recent files to revisit code. Drag a tab to reorder it
+  or drop it on an editor edge to split the view.
+- Preview and replace text across saved project files. Create, rename, move
+  and trash files and folders from the IDE tree, including drag-and-drop moves.
+- Choose IntelliJ, VS Code or Eclipse shortcuts in Settings. Search and edit
+  large UTF-8 files one page at a time.
+- Default newly connected accounts to all models the connection reports.
+
 ## [0.9.0] - 2026-12-25
 
 - Add an **Inbox** sidebar view that groups threads by what needs you, what is
